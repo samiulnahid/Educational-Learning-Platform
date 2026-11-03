@@ -29,22 +29,41 @@ Requires Node.js 20.9 or newer (developed on Node 24).
 cd frontend
 npm install
 cp ../.env.example .env.local   # then keep only the "Frontend (Next.js)" section
-npm run dev                      # http://localhost:3000
+npm run dev                      # http://localhost:15300
 ```
 
 ## Commands
 
-| Command                           | What it does                                                               |
-| --------------------------------- | -------------------------------------------------------------------------- |
-| `npm run dev`                     | Development server on port 3000                                            |
-| `npm run build`                   | Production build                                                           |
-| `npm run start`                   | Serve the production build                                                 |
-| `npm run lint`                    | ESLint                                                                     |
-| `npm run typecheck`               | Generates Next.js route types, then `tsc --noEmit`                         |
-| `npm run format` / `format:check` | Prettier write / check                                                     |
-| `npm run test:e2e`                | Builds the app, serves it on port 3100 and runs the Playwright smoke tests |
+| Command                           | What it does                                                             |
+| --------------------------------- | ------------------------------------------------------------------------ |
+| `npm run dev`                     | Development server on `PORT` (default 15300)                             |
+| `npm run build`                   | Production build                                                         |
+| `npm run start`                   | Serve the production build                                               |
+| `npm run lint`                    | ESLint                                                                   |
+| `npm run typecheck`               | Generates Next.js route types, then `tsc --noEmit`                       |
+| `npm run format` / `format:check` | Prettier write / check                                                   |
+| `npm run test:e2e`                | Builds the app, serves it on `E2E_PORT` (default 15400), runs Playwright |
 
 First time only, before `test:e2e`: `npx playwright install chromium`.
+
+### Ports
+
+| Purpose                         | Variable   | Default |
+| ------------------------------- | ---------- | ------- |
+| Dev server (`npm run dev`)      | `PORT`     | 15300   |
+| E2E server (`npm run test:e2e`) | `E2E_PORT` | 15400   |
+
+- The defaults are defined once, in `scripts/ports.mjs`. `scripts/dev.mjs` starts `next dev` with
+  them, and `playwright.config.ts` reads `E2E_PORT`. An explicit `npm run dev -- --port <n>` still
+  wins.
+- Override them in the shell, not in `.env.local`: the port is chosen before Next.js loads env files.
+  Bash: `PORT=3000 npm run dev`. PowerShell: `$env:PORT=3000; npm run dev`.
+- Why not 3000/3100: on the main development machine, Windows' dynamic port range is 1024–15000,
+  and WinNAT/Hyper-V reserves blocks inside it (currently including 3000 and 3100), which fails with
+  `EACCES`. 15300 and 15400 are outside that range. Check with
+  `netsh int ipv4 show excludedportrange protocol=tcp`. Details: `PROJECT_STATUS.md`, note #12.
+- If you change the dev port, the API's development CORS list must include the new origin
+  (`http://localhost:<port>`), once the frontend calls the API from the browser (Step 5).
 
 ## Environment
 

@@ -1,0 +1,25 @@
+// Local port defaults for the frontend: the single place where they are defined.
+//
+// They sit above Windows' dynamic port range on the main development machine, where
+// WinNAT/Hyper-V reserves blocks of ports such as 3000 and 3100 (see PROJECT_STATUS.md, note #12).
+// Override per machine without editing files: PORT for `npm run dev`, E2E_PORT for `npm run test:e2e`.
+
+export const DEFAULT_DEV_PORT = 15300;
+export const DEFAULT_E2E_PORT = 15400;
+
+/**
+ * Reads a TCP port from an environment variable, falling back to the given default.
+ * @param {string} name Environment variable name.
+ * @param {number} fallback Port used when the variable is unset or empty.
+ * @returns {number}
+ */
+export function resolvePort(name, fallback) {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+
+  const port = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!(port >= 1 && port <= 65535)) {
+    throw new Error(`${name} must be a TCP port between 1 and 65535 (got "${raw}").`);
+  }
+  return port;
+}

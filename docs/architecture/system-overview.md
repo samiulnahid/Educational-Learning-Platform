@@ -113,7 +113,7 @@ Rules:
   - `https://api.<domain>`: ASP.NET Core API
 
   This lets the API's authentication cookies be `Secure`, `HttpOnly` and `SameSite=Lax`, scoped so that both apps receive them.
-- During local development, the frontend runs on `http://localhost:3000` and the API on `http://localhost:5080`. The API's CORS policy allows the configured frontend origins **with credentials**.
+- During local development, the frontend dev server runs on `http://localhost:15300` (`PORT`), the Playwright e2e server on `http://localhost:15400` (`E2E_PORT`), and the API on `http://localhost:5080`. The defaults are defined in `frontend/scripts/ports.mjs`; see `frontend/README.md` "Ports". The API's CORS policy allows the configured frontend origins **with credentials**, an explicit list with no wildcard. From Step 5 it lists both the dev and the e2e origin.
 
 ### 7.2 Two call paths
 

@@ -19,12 +19,12 @@ This file records the **actual** state of the project, not the empty-folder temp
 | Infrastructure | **Local Docker Compose (F3):** `infrastructure/docker/compose.yaml` with PostgreSQL 18.6, Redis 8.10.3 and optional pgAdmin 9.19 (`tools` profile), bound to 127.0.0.1, named volumes. Redis is wired into the backend (shared connection + readiness check). **Not yet:** Dockerfiles (API, Worker, frontend), Hangfire, CI. See `infrastructure/README.md`. |
 | API | Platform endpoints only: `/health/live`, `/health/ready` (checks `postgres` + `redis`), `GET /api/v1/system/info`, Swagger (Development) |
 | Business modules | **Not started** (S1–S3, L1–L9, P1–P5 pending) |
-| Tests | Backend: 21 unit + 9 integration = **30 passing**, including 2 Testcontainers tests against real PostgreSQL/Redis (2026-11-03, F3). Frontend: Playwright smoke suite **21 passed, 1 skipped by design** (desktop + mobile; rerun in F3, see the port note in F3). |
+| Tests | Backend: 21 unit + 9 integration = **30 passing**, including 2 Testcontainers tests against real PostgreSQL/Redis (2026-11-03, F3). Frontend: Playwright smoke suite **21 passed, 1 skipped by design** (desktop + mobile) on the new default e2e port 15400 (2026-11-03). |
 | Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `main` in sync with `origin/main` at `aa188bd` (F2 commit, verified 2026-11-03). F3 committed locally as `feat(infrastructure): add local PostgreSQL and Redis setup`; **not pushed**. |
 | F2 (Frontend Foundation, "Step 3") | **Done and reviewed (2026-11-03).** Commit `aa188bd feat(frontend): implement F2 frontend foundation`, pushed. Details in "F2: Frontend Foundation" below. |
 | F3 (Local Infrastructure, "Step 4") | **Implemented, verified and reviewed (2026-11-03).** Committed locally, not pushed. Approved scope: Compose (PostgreSQL, Redis, optional pgAdmin), backend Redis support, Testcontainers tests, docs. Out of scope by decision: Dockerfiles, frontend standalone output, CI, Hangfire, migrations. Details in "F3: Local Infrastructure" below. |
 | Project root | `D:\My Dream\Educational-Learning-Platform` (renamed 2026-11-03, see below) |
-| Known issues | Panels are reachable without login until authentication exists. Windows currently reserves TCP port ranges that include **3000** (`npm run dev`) and **3100** (Playwright); see note #12. See "Open Decisions / Notes". |
+| Known issues | Panels are reachable without login until authentication exists. Windows reserves blocks of TCP ports below 15000 on this machine (including 3000/3100), so the frontend now uses ports 15300 (dev) and 15400 (e2e); see "Development ports" and note #12. |
 | Next step | **S1 (Users, Roles & Authentication)**, the first module with tables and the first migration. It starts only after explicit approval. |
 
 ### Folder rename (2026-11-03): completed
@@ -55,6 +55,30 @@ This file records the **actual** state of the project, not the empty-folder temp
 | Recon | Foundation audit and reconciliation: documentation fixes D1–D6, Decision I3 (persistence via module-specific interfaces), git initialized | Done | 2026-11-03 |
 | F2 | Frontend foundation ("Step 3"): Next.js app, design system, 5 route areas, shared components, API client foundation, Playwright smoke tests | **Done, verified and reviewed** | 2026-11-03 |
 | F3 | Local infrastructure ("Step 4"): Docker Compose (PostgreSQL 18, Redis 8, optional pgAdmin), Redis connection + readiness check, Testcontainers integration tests | **Done, verified and reviewed** | 2026-11-03 |
+
+### Development ports (2026-11-03, approved; between F3 and Step 5)
+
+| Purpose | Default | Override | Defined in |
+|---|---|---|---|
+| Frontend dev server (`npm run dev`) | **15300** | `PORT` (shell env) or `npm run dev -- --port <n>` | `frontend/scripts/ports.mjs` (launcher `scripts/dev.mjs`) |
+| Frontend e2e server (`npm run test:e2e`) | **15400** | `E2E_PORT` (shell env) | `frontend/scripts/ports.mjs` (read by `playwright.config.ts`) |
+| API | 5080 | `launchSettings.json` / `ASPNETCORE_URLS` | unchanged |
+
+- **Why:** see note #12. Windows networking was deliberately left unchanged.
+- **Changed files:**
+  - Code and config: `frontend/scripts/ports.mjs` (new), `frontend/scripts/dev.mjs` (new), `frontend/package.json` (`dev` script), `frontend/playwright.config.ts`.
+  - `.env.example`: `NEXT_PUBLIC_SITE_URL=http://localhost:15300`.
+  - Docs: `frontend/README.md` ("Ports"), `docs/architecture/system-overview.md` §7.1, `infrastructure/README.md` troubleshooting.
+- **Verified:**
+  - `npm run dev`: listens on 15300, HTTP 200. `PORT=15350 npm run dev`: listens on 15350, HTTP 200. Next 16 allows only one `next dev` per project folder.
+  - `npm run test:e2e`: 21 passed, 1 skipped, on 15400 with no wrapper. `E2E_PORT=15450` desktop run: 11 passed. An invalid `E2E_PORT` fails with a clear message.
+  - `format:check`, `lint`, `typecheck`: pass.
+- **Backend CORS changes for Step 5 (approved, not done yet):**
+  1. `backend/src/LearningPlatform.API/appsettings.Development.json`: change `Cors:AllowedOrigins` from `["http://localhost:3000"]` to `["http://localhost:15300", "http://localhost:15400"]`.
+  2. `.env.example`: change `Cors__AllowedOrigins__0=http://localhost:3000` to `http://localhost:15300` and add `Cors__AllowedOrigins__1=http://localhost:15400`. Developers on other ports override these indexed variables.
+  3. Keep an explicit origin list with credentials: no `*`, no `SetIsOriginAllowed(_ => true)`. Check that `CorsExtensions` ignores empty entries and rejects `*`.
+  4. Add an integration test: a preflight from an allowed origin gets `Access-Control-Allow-Origin` + `Allow-Credentials`; one from another origin gets none.
+  5. Always use `localhost`, never `127.0.0.1`, for both the frontend and the API: CORS compares exact origins.
 
 ### F3: Local Infrastructure ("Step 4", 2026-11-03)
 
@@ -474,7 +498,7 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 | 9 | Master Instruction | **Resolved.** It is saved as `docs/MASTER_INSTRUCTION.md`. The Contracts edges are justified and documented in `backend-architecture.md` §4.1. |
 | 11 | Persistence access | **Decided (I3, Option B).** See `backend-architecture.md` §6.1. |
 | 10 | Stale README status | **Resolved in F1.1.** |
-| 12 | Windows reserved ports | Windows (WinNAT/Hyper-V) currently excludes the TCP ranges 2930–3029 and 3030–3129, among others. These include **3000** (`npm run dev`) and **3100** (`npm run test:e2e`), which then fail with `EACCES`. The ranges are dynamic and often change after a reboot. Check with `netsh int ipv4 show excludedportrange protocol=tcp`. Fix: restart `winnat` from an elevated prompt (`net stop winnat && net start winnat`), or pick other ports. No project change was made (frontend changes were out of F3 scope). |
+| 12 | Windows reserved ports | **Worked around in the project (2026-11-03); Windows unchanged by the user's decision.** Cause: `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\MaxUserPort` = 15000 (legacy setting, origin unknown; `ReservedPorts` 1433-1434 suggests a SQL Server install). It makes the dynamic port range 1024–15000 instead of the Windows default 49152–65535. WinNAT/Hyper-V reserves blocks of about 100 ports from that range, re-chosen at boot; currently these include 2930–3129, so 3000 and 3100 fail with `EACCES`. The frontend defaults moved to **15300/15400**, outside the range. MaxUserPort, WinNAT and the dynamic range are **not** to be changed until the reason for MaxUserPort is known. Backend ports (5080, 5433, 6379, 5050) are inside the range and bindable today, but could be reserved after a reboot. If that happens, override them through configuration. |
 | 13 | Local PostgreSQL service | `postgresql-x64-18` (Windows service) runs on 5432 and is untouched. Docker PostgreSQL uses 5433; connection strings must use 5433. |
 
 ## Module Completion Tracker

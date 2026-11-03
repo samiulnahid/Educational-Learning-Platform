@@ -1,11 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
+import { DEFAULT_E2E_PORT, resolvePort } from "./scripts/ports.mjs";
 
-const PORT = 3100;
+const PORT = resolvePort("E2E_PORT", DEFAULT_E2E_PORT);
 const baseURL = `http://localhost:${PORT}`;
 
 /**
- * Smoke tests run against a production build (`next build` + `next start`) on a dedicated port,
- * so they never collide with a running `npm run dev`.
+ * Smoke tests run against a production build (`next build` + `next start`) on a dedicated port
+ * (E2E_PORT, default in scripts/ports.mjs), so they never collide with a running `npm run dev`.
  */
 export default defineConfig({
   testDir: "./tests/e2e",
