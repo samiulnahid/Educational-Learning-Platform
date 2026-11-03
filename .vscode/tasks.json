@@ -1,0 +1,117 @@
+{
+  // Tasks call the root package.json scripts, so the commands live in one place.
+  // Run with Ctrl+Shift+P → "Tasks: Run Task". "Dev: full stack" starts everything.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Infra: up",
+      "detail": "Start PostgreSQL (5433) and Redis (6379) and wait until healthy",
+      "type": "shell",
+      "command": "npm run infra:up",
+      "problemMatcher": []
+    },
+    {
+      "label": "Infra: stop",
+      "detail": "Stop the containers (data is kept)",
+      "type": "shell",
+      "command": "npm run infra:stop",
+      "problemMatcher": []
+    },
+    {
+      "label": "Infra: status",
+      "type": "shell",
+      "command": "npm run infra:ps",
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: build",
+      "type": "shell",
+      "command": "dotnet build backend/LearningPlatform.sln",
+      "group": "build",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Backend: test",
+      "detail": "Unit + integration tests (Docker must be running for Testcontainers)",
+      "type": "shell",
+      "command": "npm run test:backend",
+      "group": "test",
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "API: run",
+      "detail": "ASP.NET Core API on http://localhost:15080 (Swagger at /swagger)",
+      "type": "shell",
+      "command": "npm run api",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "dotnet-run",
+        "pattern": { "regexp": "^\\b$" },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "Building|Using launch settings",
+          "endsPattern": "Now listening on|Application started"
+        }
+      }
+    },
+    {
+      "label": "Frontend: dev",
+      "detail": "Next.js dev server on http://localhost:15300 (PORT to override)",
+      "type": "shell",
+      "command": "npm run web",
+      "isBackground": true,
+      "problemMatcher": {
+        "owner": "next-dev",
+        "pattern": { "regexp": "^\\b$" },
+        "background": {
+          "activeBegins": true,
+          "beginsPattern": "next dev|Next\\.js",
+          "endsPattern": "Ready in"
+        }
+      }
+    },
+    {
+      "label": "Dev: API + frontend",
+      "dependsOn": ["API: run", "Frontend: dev"],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "Dev: full stack",
+      "detail": "Infra up, then API and frontend in parallel",
+      "dependsOn": ["Infra: up", "Dev: API + frontend"],
+      "dependsOrder": "sequence",
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: check",
+      "detail": "Prettier, ESLint and TypeScript",
+      "type": "shell",
+      "command": "npm --prefix frontend run format:check && npm --prefix frontend run lint && npm --prefix frontend run typecheck",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: e2e smoke",
+      "type": "shell",
+      "command": "npm run test:frontend",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: e2e API integration",
+      "detail": "Needs the API running (Infra: up + API: run)",
+      "type": "shell",
+      "command": "npm run test:e2e:api",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "API: generate frontend types",
+      "detail": "Regenerate frontend/src/lib/api/schema.ts from the running API",
+      "type": "shell",
+      "command": "npm run api:types",
+      "problemMatcher": []
+    }
+  ]
+}

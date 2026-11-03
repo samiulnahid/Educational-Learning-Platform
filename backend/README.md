@@ -75,7 +75,7 @@ DOTNET_ENVIRONMENT=Production          # Worker
 Cors__AllowedOrigins__0=https://www.example.com
 ```
 
-The API and the Worker **refuse to start** without `ConnectionStrings:Postgres` or `ConnectionStrings:Redis`.
+The API and the Worker **refuse to start** without `ConnectionStrings:Postgres` or `ConnectionStrings:Redis`. The VS Code debug configurations and `npm run api` (repository root) read the same user-secrets.
 
 Redis: `AddInfrastructure()` registers **one shared `IConnectionMultiplexer`** (singleton, created on first use, `AbortOnConnectFail = false`). If Redis is down, the app still starts, reports Redis as unhealthy and reconnects automatically. There is no cache abstraction yet; modules add one when they have a measured need (L1 academic tree first).
 
@@ -84,7 +84,7 @@ Redis: `AddInfrastructure()` registers **one shared `IConnectionMultiplexer`** (
 | Swagger UI (`Swagger:Enabled`) | on | off |
 | Log format | readable console | compact JSON (one event per line) |
 | Log level | Debug | Information (Microsoft: Warning) |
-| CORS origins | `http://localhost:3000` | from `Cors__AllowedOrigins__N` |
+| CORS origins | `http://localhost:15300` (frontend dev), `http://localhost:15400` (frontend e2e) | from `Cors__AllowedOrigins__N` |
 | HSTS | off | on |
 
 ## Build, Test, Run
@@ -103,7 +103,7 @@ dotnet test
 dotnet test tests/LearningPlatform.UnitTests
 dotnet test tests/LearningPlatform.IntegrationTests
 
-# Run the API (http://localhost:5080, Swagger at /swagger)
+# Run the API (http://localhost:15080, Swagger at /swagger). Profile "https" adds https://localhost:15443.
 dotnet run --project src/LearningPlatform.API --launch-profile http
 
 # Run the Worker
@@ -117,18 +117,26 @@ dotnet run --project src/LearningPlatform.Worker
 | `GET /health/live` | Process is up. Always 200 while running. |
 | `GET /health/ready` | Dependencies are reachable: `postgres` (EF Core `CanConnect`) and `redis` (`PING`). 200 when both are healthy, otherwise 503 with each check's status. |
 | `GET /api/v1/system/info` | Versioned API smoke endpoint: name, build version, server time |
+| `GET /api/v1/system/health` | Same dependency checks as `/health/ready`, as a typed `HealthReportResponse` for applications (documented in Swagger). Always 200 when the API answers; `status` is `Healthy`, `Degraded` or `Unhealthy`. Sanitized: names, states and durations only. |
 | `GET /swagger` | Swagger UI (Development only) |
+
+All three JSON health responses share the `HealthReportResponse` shape (`HealthEndpoints.ToResponse`). Check descriptions, exception messages and connection details are never returned; they stay in the logs.
+
+Full endpoint reference: [docs/api/README.md](../docs/api/README.md).
 
 Quick check:
 
 ```bash
-curl http://localhost:5080/health/live
-curl http://localhost:5080/api/v1/system/info
+curl http://localhost:15080/health/live
+curl http://localhost:15080/api/v1/system/health
 ```
 
 ## Cross-cutting Behavior
 
 - **Errors:** every error is RFC 9457 `application/problem+json` with `code`, `traceId` and `correlationId`. Unhandled exceptions go through `GlobalExceptionHandler`. FluentValidation `ValidationException` becomes a 400 with an `errors` map keyed by camelCase field name. Expected failures are returned as `Result`/`Error` and mapped by `ApiControllerBase.Problem(Error)`.
+- **Request validation:** `FluentValidationActionFilter` is registered globally. Before an action runs, it validates every argument that has a registered `IValidator<T>` (validators live in Application and are registered by `AddApplication()`). Arguments without a validator are skipped. A failure produces the standard 400 `validation.failed` response above. Use cases do not re-validate request DTOs. Malformed JSON and binding errors also return `validation.failed` (ASP.NET Core model validation).
+- **CORS:** only the explicit origins in `Cors:AllowedOrigins`, with credentials. The API refuses to start if an entry is `*`, contains a wildcard, has a path, or isn't an `http(s)` origin. Empty entries are ignored; no origins means no CORS.
+- **OpenAPI:** schemas mirror C# nullability (`SupportNonNullableReferenceTypes`, `NonNullableReferenceTypesAsRequired`), so the generated frontend types are exact. After changing a contract, regenerate them: `npm run api:types` (repository root, API running).
 - **Versioning:** URL segment (`/api/v1/...`), with `api-supported-versions` reported in response headers. There is one Swagger document per version.
 - **Logging:** Serilog, configured from the `Serilog` section of appsettings. Each request is logged once, with its `CorrelationId`.
 - **Correlation:** the `X-Correlation-Id` header is accepted (when safe) or generated, then echoed on the response and added to every log line.

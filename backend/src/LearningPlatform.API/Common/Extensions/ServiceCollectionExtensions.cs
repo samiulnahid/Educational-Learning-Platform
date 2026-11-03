@@ -4,6 +4,7 @@ using LearningPlatform.API.Common.Cors;
 using LearningPlatform.API.Common.ErrorHandling;
 using LearningPlatform.API.Common.OpenApi;
 using LearningPlatform.API.Common.Security;
+using LearningPlatform.API.Common.Validation;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Infrastructure;
 
@@ -17,7 +18,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddApiServices(this IServiceCollection services, IConfiguration configuration)
     {
         services
-            .AddControllers()
+            .AddControllers(options => options.Filters.Add<FluentValidationActionFilter>())
             .AddJsonOptions(options =>
                 options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 

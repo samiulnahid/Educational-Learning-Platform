@@ -20,6 +20,20 @@ public sealed class ReadinessWithContainersTests(ContainersApiFactory factory) :
         Assert.Equal("Healthy", checks["redis"]);
     }
 
+    [Fact]
+    public async Task SystemHealth_WhenPostgresAndRedisAvailable_ReportsHealthy()
+    {
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/system/health");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var (status, checks) = await ReadHealthAsync(response);
+        Assert.Equal("Healthy", status);
+        Assert.Equal("Healthy", checks["postgres"]);
+        Assert.Equal("Healthy", checks["redis"]);
+    }
+
     internal static async Task<(string? Status, Dictionary<string, string?> Checks)> ReadHealthAsync(HttpResponseMessage response)
     {
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

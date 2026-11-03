@@ -25,6 +25,17 @@ export function getPublicEnv(): PublicEnv {
   return cachedPublicEnv;
 }
 
+/**
+ * The configured API base URL for display (e.g. diagnostics), or `undefined` when it is missing or
+ * invalid. Unlike `getPublicEnv()` it never throws; API calls still go through `getPublicEnv()`.
+ */
+export function getConfiguredApiBaseUrl(): string | undefined {
+  const value = publicEnvSchema.shape.NEXT_PUBLIC_API_BASE_URL.safeParse(
+    process.env.NEXT_PUBLIC_API_BASE_URL,
+  );
+  return value.success ? value.data : undefined;
+}
+
 /** The public site origin, used as the metadata base for absolute URLs. Optional in development. */
 export function getSiteUrl(): URL | undefined {
   const value = siteUrlSchema.safeParse(process.env.NEXT_PUBLIC_SITE_URL || undefined);

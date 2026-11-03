@@ -53,7 +53,7 @@ frontend/
 │   │   │   ├── client.ts        # createApiClient() core + browser client: base URL, credentials, ProblemDetails parsing
 │   │   │   ├── server.ts        # Server Component client: API_INTERNAL_URL (server-only); forwards the session from S1
 │   │   │   ├── errors.ts        # ApiError type and helpers mapping `code` and `errors` to UI
-│   │   │   └── schema.ts        # (later) GENERATED from OpenAPI. Do not edit by hand.
+│   │   │   └── schema.ts        # GENERATED from OpenAPI (`npm run api:types`). Do not edit by hand.
 │   │   └── auth/                # roles.ts now; session helpers and role guards from S1
 │   ├── config/
 │   │   ├── site.ts              # Site name and description
@@ -82,7 +82,10 @@ Default to **Server Components**. Add `"use client"` only to the leaf components
 ## 4. API Integration
 
 - All HTTP calls go through `lib/api/client.ts` (browser) or `lib/api/server.ts` (server). Components never call `fetch` directly against the API.
-- Request and response types come from the **generated** `schema.ts`. When the backend contract changes, run `npm run api:types` and fix the resulting type errors. (The script and `schema.ts` are added with API integration; until then no API types exist.)
+- Request and response types come from the **generated** `schema.ts`. When the backend contract changes, run `npm run api:types` (API running) and fix the resulting type errors.
+- Endpoint functions take the client as a parameter, so one function serves both sides: `getSystemHealth(serverApiClient)` in Server Components and `getSystemHealth(apiClient)` in the browser. Cross-module endpoints live in `services/` (for example `services/system.ts`); module endpoints live in `features/<module>/api/`.
+- `API_INTERNAL_URL` is optional; the server client falls back to `NEXT_PUBLIC_API_BASE_URL`.
+- Development-only diagnostics live under `app/dev/` (`/dev/health`). They return 404 in production builds unless `ENABLE_DEV_PAGES=true` is set at build time.
 - The error path: the client parses `application/problem+json` into a typed `ApiError { status, code, title, detail, errors, traceId, correlationId }`.
   - Field errors (`errors`) are mapped into React Hook Form with `setError`.
   - Known `code` values map to friendly messages, for example `subscription.required` shows an upgrade prompt.

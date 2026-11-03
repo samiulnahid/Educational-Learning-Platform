@@ -28,6 +28,11 @@ public sealed class ConfigureSwaggerOptions(IApiVersionDescriptionProvider provi
         // Use full type names so DTOs with the same name in different modules don't collide.
         options.CustomSchemaIds(type => type.FullName?.Replace('+', '.'));
 
+        // Mirror C# nullability in the schema, so generated frontend types are exact:
+        // `string` is required and non-null, `string?` is optional and nullable.
+        options.SupportNonNullableReferenceTypes();
+        options.NonNullableReferenceTypesAsRequired();
+
         foreach (var xmlFile in new[] { "LearningPlatform.API.xml", "LearningPlatform.Contracts.xml" })
         {
             var path = Path.Combine(AppContext.BaseDirectory, xmlFile);

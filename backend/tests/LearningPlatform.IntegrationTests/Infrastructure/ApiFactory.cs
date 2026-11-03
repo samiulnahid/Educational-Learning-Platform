@@ -6,9 +6,10 @@ namespace LearningPlatform.IntegrationTests.Infrastructure;
 /// <summary>
 /// Hosts the real API in memory without Docker. PostgreSQL and Redis point at an unreachable port,
 /// so readiness reports Unhealthy deterministically. Tests that need real dependencies use
-/// <see cref="ContainersApiFactory"/> instead.
+/// <see cref="ContainersApiFactory"/> instead. Subclasses add settings or services on top
+/// (call <c>base.ConfigureWebHost</c> first).
 /// </summary>
-public sealed class ApiFactory : WebApplicationFactory<Program>
+public class ApiFactory : WebApplicationFactory<Program>
 {
     public const string UnreachablePostgres =
         "Host=127.0.0.1;Port=1;Database=learning_platform_tests;Username=test;Password=test;Timeout=2";

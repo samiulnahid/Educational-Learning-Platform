@@ -2,9 +2,9 @@
 
 An educational learning platform for students from **Class 5 to Class 12**: video lessons, notes, question banks, quizzes, tests, progress tracking, revision, and class-wise subscriptions.
 
-This repository is a **monorepo**. The Next.js frontend and the ASP.NET Core backend are developed together in one VS Code workspace.
+This repository is a **monorepo**. The Next.js frontend and the ASP.NET Core backend are developed together: open the repository **root folder** in VS Code.
 
-> Status: **Foundation**. F0 (repository and docs), F1 (backend skeleton) and F1.1 (.NET 10 migration) are done. No business module has been implemented yet, and the frontend starts in F2. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+> Status: **Foundation complete, integration in place.** Backend skeleton (F1, .NET 10), frontend foundation (F2), local PostgreSQL + Redis (F3) and the frontend ↔ API integration (Step 5) are done. No business module has been implemented yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ---
 
@@ -37,7 +37,8 @@ LearningPlatform/
 ├── .gitattributes
 ├── .editorconfig
 ├── .env.example
-└── LearningPlatform.code-workspace
+├── package.json        developer shortcuts (no dependencies)
+└── .vscode/            settings, recommended extensions, tasks, debug configurations
 ```
 
 ## 2. Technology Stack
@@ -63,6 +64,8 @@ LearningPlatform/
 - [Frontend Architecture](docs/architecture/frontend-architecture.md): structure, data fetching, auth handling, TypeScript/React conventions
 - [Database Design Principles](docs/architecture/database-design-principles.md)
 - [Module Roadmap](docs/modules/module-roadmap.md): module order and dependencies for the Learning, Security and Subscription zones
+- [API reference](docs/api/README.md): current endpoints and conventions
+- [Infrastructure](infrastructure/README.md): Docker Compose, pgAdmin, data reset, troubleshooting
 
 ## 4. Prerequisites (for development)
 
@@ -72,33 +75,70 @@ LearningPlatform/
 | Node.js | 24.x (LTS) |
 | Package manager | npm |
 | Docker Desktop | Current stable (runs PostgreSQL and Redis locally) |
-| VS Code | Current stable, using the recommended extensions in the workspace file |
+| VS Code | Current stable; open the root folder and install the recommended extensions (`.vscode/extensions.json`) |
 
-## 5. Getting Started
+## 5. Local Ports
 
-**Backend (available now):** see [backend/README.md](backend/README.md) for configuration, build, test and run commands.
+All local services use `localhost` (not `127.0.0.1`: CORS compares exact origins).
+
+| Service | URL | Configured in | Override |
+|---|---|---|---|
+| Frontend dev server | http://localhost:15300 | `frontend/scripts/ports.mjs` | `PORT` |
+| Frontend e2e server (Playwright) | http://localhost:15400 | `frontend/scripts/ports.mjs` | `E2E_PORT` |
+| API (HTTP) | http://localhost:15080 (Swagger: `/swagger`) | `backend/src/LearningPlatform.API/Properties/launchSettings.json` | `ASPNETCORE_URLS` / `--urls` |
+| API (HTTPS, optional profile `https`) | https://localhost:15443 | same | same |
+| PostgreSQL (Docker) | localhost:5433 | root `.env` (`POSTGRES_PORT`) | `.env` |
+| Redis (Docker) | localhost:6379 | root `.env` (`REDIS_PORT`) | `.env` |
+| pgAdmin (Docker, optional) | http://localhost:5050 | root `.env` (`PGADMIN_PORT`) | `.env` |
+
+Why ports above 15000: on the main development machine, Windows' dynamic port range is 1024–15000 and WinNAT reserves blocks inside it (`PROJECT_STATUS.md`, note #12). If you change the frontend ports, add the new origins to the API's `Cors:AllowedOrigins`.
+
+## 6. Getting Started
+
+**One-time setup**
 
 ```bash
+cp .env.example .env                    # root: Docker settings (placeholders; git-ignored)
+cp .env.example frontend/.env.local     # then keep only the "Frontend (Next.js)" section
+npm --prefix frontend install
+# API connection strings (values from your .env), stored outside the repository:
 cd backend
-dotnet build
-dotnet test
-dotnet run --project src/LearningPlatform.API --launch-profile http   # http://localhost:5080/swagger
+dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Port=5433;Database=learning_platform;Username=lp_app;Password=<POSTGRES_PASSWORD>" --project src/LearningPlatform.API
+dotnet user-secrets set "ConnectionStrings:Redis" "localhost:6379,password=<REDIS_PASSWORD>" --project src/LearningPlatform.API
+cd ..
 ```
 
-**Full stack (local development, since F3):**
+**Start** (three terminals, from the repository root; the same commands work in PowerShell and Bash)
 
 ```bash
-# 1. Copy the environment template (placeholder values; .env is git-ignored)
-cp .env.example .env
-
-# 2. Start PostgreSQL (host port 5433) + Redis (6379)
-docker compose -f infrastructure/docker/compose.yaml --env-file .env up -d --wait
-
-# 3. Backend: set ConnectionStrings:Postgres and :Redis once with dotnet user-secrets (backend/README.md), then
-cd backend && dotnet run --project src/LearningPlatform.API --launch-profile http
-
-# 4. Frontend
-cd frontend && npm install && npm run dev
+npm run infra:up      # PostgreSQL + Redis, waits until healthy
+npm run api           # API on http://localhost:15080 (Swagger: /swagger)
+npm run web           # frontend on http://localhost:15300
 ```
 
-Infrastructure details (pgAdmin, logs, shutdown, data reset, troubleshooting): [infrastructure/README.md](infrastructure/README.md).
+Then open http://localhost:15300/dev/health (development only): it checks the API from the Next.js server and from the browser.
+
+**Stop**
+
+- API and frontend: `Ctrl+C` in their terminals.
+- Containers: `npm run infra:stop` (data is kept). `npm run infra:down` also removes the containers but keeps the data volumes. Never use `down -v` unless you mean to delete all local data ([infrastructure/README.md](infrastructure/README.md)).
+
+**VS Code** (open the root folder)
+
+- *Tasks: Run Task* → **Dev: full stack** starts the containers, the API and the frontend. Other tasks: `Infra: up/stop/status`, `API: run`, `Frontend: dev`, `Backend: build/test`, `Frontend: check`, `Frontend: e2e smoke`, `Frontend: e2e API integration`, `API: generate frontend types`.
+- *Run and Debug* → **Full stack (API + frontend)** debugs the API (.NET) and the Next.js server together; `Frontend: browser (Chrome)` attaches a browser debugger to http://localhost:15300.
+
+**Root scripts** (`package.json`, no dependencies, nothing to install)
+
+| Script | Does |
+|---|---|
+| `infra:up` / `infra:stop` / `infra:down` / `infra:ps` / `infra:logs` / `infra:pgadmin` | Docker Compose for PostgreSQL, Redis, optional pgAdmin |
+| `api` / `worker` | Run the API / the Worker |
+| `web` | Frontend dev server |
+| `api:types` | Regenerate `frontend/src/lib/api/schema.ts` from the running API |
+| `build` | Build the backend and the frontend |
+| `check` | Backend build + frontend format/lint/typecheck |
+| `test` | Backend tests (Docker required) + frontend e2e smoke tests |
+| `test:backend` / `test:frontend` / `test:e2e:api` | Individual suites; `test:e2e:api` needs the API running |
+
+Details: [backend/README.md](backend/README.md), [frontend/README.md](frontend/README.md), [infrastructure/README.md](infrastructure/README.md).

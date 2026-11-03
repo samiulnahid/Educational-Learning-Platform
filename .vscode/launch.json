@@ -1,0 +1,52 @@
+{
+  // Debug configurations. "Full stack" debugs the API and the Next.js server together.
+  // The API reads its connection strings from .NET user-secrets (see backend/README.md).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "API (.NET)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Backend: build",
+      "program": "${workspaceFolder}/backend/src/LearningPlatform.API/bin/Debug/net10.0/LearningPlatform.API.dll",
+      "cwd": "${workspaceFolder}/backend/src/LearningPlatform.API",
+      "launchSettingsProfile": "http",
+      "launchSettingsFilePath": "${workspaceFolder}/backend/src/LearningPlatform.API/Properties/launchSettings.json",
+      "console": "integratedTerminal",
+      "stopAtEntry": false
+    },
+    {
+      "name": "Worker (.NET)",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Backend: build",
+      "program": "${workspaceFolder}/backend/src/LearningPlatform.Worker/bin/Debug/net10.0/LearningPlatform.Worker.dll",
+      "cwd": "${workspaceFolder}/backend/src/LearningPlatform.Worker",
+      "env": { "DOTNET_ENVIRONMENT": "Development" },
+      "console": "integratedTerminal",
+      "stopAtEntry": false
+    },
+    {
+      "name": "Frontend: Next.js server",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run dev",
+      "cwd": "${workspaceFolder}/frontend"
+    },
+    {
+      "name": "Frontend: browser (Chrome)",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:15300",
+      "webRoot": "${workspaceFolder}/frontend"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Full stack (API + frontend)",
+      "configurations": ["API (.NET)", "Frontend: Next.js server"],
+      "preLaunchTask": "Infra: up",
+      "stopAll": true
+    }
+  ]
+}

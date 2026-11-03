@@ -1,0 +1,23 @@
+{
+  "name": "learning-platform-dev",
+  "private": true,
+  "description": "Developer shortcuts for the LearningPlatform monorepo. No dependencies; nothing to install here.",
+  "scripts": {
+    "infra:up": "docker compose -f infrastructure/docker/compose.yaml --env-file .env up -d --wait",
+    "infra:stop": "docker compose -f infrastructure/docker/compose.yaml --env-file .env stop",
+    "infra:down": "docker compose -f infrastructure/docker/compose.yaml --env-file .env down",
+    "infra:ps": "docker compose -f infrastructure/docker/compose.yaml --env-file .env ps",
+    "infra:logs": "docker compose -f infrastructure/docker/compose.yaml --env-file .env logs -f postgres redis",
+    "infra:pgadmin": "docker compose -f infrastructure/docker/compose.yaml --env-file .env --profile tools up -d --wait pgadmin",
+    "api": "dotnet run --project backend/src/LearningPlatform.API --launch-profile http",
+    "worker": "dotnet run --project backend/src/LearningPlatform.Worker",
+    "web": "npm --prefix frontend run dev",
+    "api:types": "npm --prefix frontend run api:types",
+    "build": "dotnet build backend/LearningPlatform.sln && npm --prefix frontend run build",
+    "test": "npm run test:backend && npm run test:frontend",
+    "test:backend": "dotnet test backend/LearningPlatform.sln",
+    "test:frontend": "npm --prefix frontend run test:e2e",
+    "test:e2e:api": "npm --prefix frontend run test:e2e:api",
+    "check": "dotnet build backend/LearningPlatform.sln && npm --prefix frontend run format:check && npm --prefix frontend run lint && npm --prefix frontend run typecheck"
+  }
+}

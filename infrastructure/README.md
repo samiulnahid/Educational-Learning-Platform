@@ -70,7 +70,7 @@ dotnet user-secrets set "ConnectionStrings:Redis" "localhost:6379,password=<REDI
 # Repeat both commands with --project src/LearningPlatform.Worker
 ```
 
-Then `GET http://localhost:5080/health/ready` returns `200` with `postgres` and `redis` both `Healthy`.
+Then `GET http://localhost:15080/health/ready` returns `200` with `postgres` and `redis` both `Healthy`.
 
 Quick manual checks:
 

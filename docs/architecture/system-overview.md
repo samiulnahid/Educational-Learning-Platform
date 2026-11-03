@@ -119,7 +119,7 @@ Rules:
 
 | Caller | Base URL | Credential handling |
 |---|---|---|
-| **Next.js Server Components / Route Handlers / Server Actions** | `API_INTERNAL_URL` (private network URL inside Docker or hosting) | Read the incoming request's auth cookie and forward it as an `Authorization: Bearer` header (or forward the cookie) to the API |
+| **Next.js Server Components / Route Handlers / Server Actions** | `API_INTERNAL_URL` when set (private network URL inside Docker or hosting), otherwise `NEXT_PUBLIC_API_BASE_URL` | Read the incoming request's auth cookie and forward it as an `Authorization: Bearer` header (or forward the cookie) to the API |
 | **Client Components (browser)** | `NEXT_PUBLIC_API_BASE_URL` | `fetch(..., { credentials: "include" })`. The browser sends the `HttpOnly` cookie automatically, so tokens are never readable from JavaScript. |
 
 ### 7.3 Authentication flow (detailed in the Security zone, module S1)
@@ -133,7 +133,7 @@ Rules:
 ### 7.4 Contract synchronization
 
 - The API publishes an OpenAPI document (Swagger) per version.
-- The frontend generates TypeScript types from that document (`openapi-typescript` → `frontend/src/lib/api/schema.ts`).
+- The frontend generates TypeScript types from that document (`openapi-typescript` → `frontend/src/lib/api/schema.ts`) with `npm run api:types` while the API runs in Development. The generated file is committed, and regeneration is deterministic. The schemas mirror C# nullability, so non-nullable members are required, non-null properties in TypeScript.
 - **Rule:** any backend change to a request/response DTO must be followed in the same module by regenerating the frontend types and updating the affected services, hooks, forms and UI. A type error after regeneration is the signal that frontend code needs to change.
 
 ### 7.5 Cross-cutting headers

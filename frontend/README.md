@@ -4,9 +4,9 @@ Next.js frontend of the Educational Learning Platform (Class 5–12). It lives i
 the ASP.NET Core API in `../backend`. Architecture and conventions:
 [docs/architecture/frontend-architecture.md](../docs/architecture/frontend-architecture.md).
 
-**Status: foundation only (roadmap step F2).** The app contains the five route areas, the design
-system, shared components and the API client foundation. It has no business features, no real
-authentication and makes no API calls yet.
+**Status: foundation + API integration (F2, Step 5).** The app contains the five route areas, the
+design system, shared components, the API client with generated API types, and a development-only API
+connection check (`/dev/health`). It has no business features and no real authentication yet.
 
 ## Stack
 
@@ -43,8 +43,15 @@ npm run dev                      # http://localhost:15300
 | `npm run typecheck`               | Generates Next.js route types, then `tsc --noEmit`                       |
 | `npm run format` / `format:check` | Prettier write / check                                                   |
 | `npm run test:e2e`                | Builds the app, serves it on `E2E_PORT` (default 15400), runs Playwright |
+| `npm run test:e2e:api`            | Frontend ↔ API integration tests; the API must be running                |
+| `npm run api:types`               | Regenerates `src/lib/api/schema.ts` from the running API's OpenAPI       |
 
 First time only, before `test:e2e`: `npx playwright install chromium`.
+
+Playwright projects: `desktop` and `mobile` run the smoke tests (`npm run test:e2e`, no API needed).
+`integration` runs `tests/e2e/integration/` (`npm run test:e2e:api`) against the API at
+`NEXT_PUBLIC_API_BASE_URL`, which must allow `http://localhost:<E2E_PORT>` in its CORS settings
+(development default: 15300 and 15400). The e2e build sets `ENABLE_DEV_PAGES=true`.
 
 ### Ports
 
@@ -62,19 +69,21 @@ First time only, before `test:e2e`: `npx playwright install chromium`.
   and WinNAT/Hyper-V reserves blocks inside it (currently including 3000 and 3100), which fails with
   `EACCES`. 15300 and 15400 are outside that range. Check with
   `netsh int ipv4 show excludedportrange protocol=tcp`. Details: `PROJECT_STATUS.md`, note #12.
-- If you change the dev port, the API's development CORS list must include the new origin
-  (`http://localhost:<port>`), once the frontend calls the API from the browser (Step 5).
+- If you change a port, add its origin (`http://localhost:<port>`) to the API's `Cors:AllowedOrigins`
+  (development: `appsettings.Development.json`, or `Cors__AllowedOrigins__N`). Otherwise browser
+  calls to the API fail with a CORS error.
 
 ## Environment
 
 The root [`.env.example`](../.env.example) is the single template. Next.js reads env files only from
 `frontend/`, so copy its **Frontend (Next.js)** section into `frontend/.env.local` (git-ignored).
 
-| Variable                   | Scope       | Purpose                                                                   |
-| -------------------------- | ----------- | ------------------------------------------------------------------------- |
-| `NEXT_PUBLIC_API_BASE_URL` | Browser     | API URL for Client Components (e.g. `http://localhost:5080`)              |
-| `NEXT_PUBLIC_SITE_URL`     | Browser     | Public site origin, used as the metadata base (optional in development)   |
-| `API_INTERNAL_URL`         | Server only | API URL for Server Components (private network address in Docker/hosting) |
+| Variable                   | Scope       | Purpose                                                                                                            |
+| -------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| `NEXT_PUBLIC_API_BASE_URL` | Browser     | **The** API base URL (`http://localhost:15080` locally). Required for API calls.                                   |
+| `NEXT_PUBLIC_SITE_URL`     | Browser     | Public site origin, used as the metadata base (optional in development)                                            |
+| `API_INTERNAL_URL`         | Server only | Optional. Private API address for Server Components (e.g. inside Docker); falls back to `NEXT_PUBLIC_API_BASE_URL` |
+| `ENABLE_DEV_PAGES`         | Server only | `true` builds the `/dev/*` pages into a production build (e2e only). Always on in `next dev`                       |
 
 - Access goes through `src/config/env.ts` (browser-safe) and `src/config/env.server.ts`
   (`server-only`: importing it into client code fails the build). Components never read
@@ -91,6 +100,7 @@ src/
 │   ├── (public)/             Public website: layout (header/footer) + home page
 │   ├── (auth)/               login, register, forgot-password, reset-password
 │   ├── student/ admin/ marketing/   Panels: layout (PanelShell), dashboard, loading, error
+│   ├── dev/                  Development-only pages (404 in production builds): health/
 │   ├── layout.tsx            Root: fonts, metadata, providers
 │   ├── providers.tsx         Client provider composition root (empty for now)
 │   ├── loading.tsx error.tsx global-error.tsx not-found.tsx
@@ -101,16 +111,19 @@ src/
 │   │                         RouteError, FormField
 │   └── layouts/              PublicHeader, PublicMobileNav, PublicFooter, PanelShell, PanelNav,
 │                             PanelTopbar, PanelBreadcrumbs, SiteLogo, SkipLink
-├── features/<module>/        Module code (components, api, hooks, schemas). Now: features/auth
+├── features/<module>/        Module code (components, api, hooks, schemas). Now: features/auth,
+│                             features/diagnostics (API connection check)
 ├── hooks/                    Shared React hooks (empty)
-├── services/                 Cross-feature services (empty)
+├── services/                 Cross-feature API services: system.ts (/api/v1/system/*)
 ├── types/                    Shared types (empty)
 ├── config/                   site.ts, env.ts, env.server.ts, navigation.ts
 ├── lib/
-│   ├── api/                  client.ts (core + browser client), server.ts, errors.ts
+│   ├── api/                  client.ts (core + browser client), server.ts, errors.ts,
+│   │                         schema.ts (GENERATED by `npm run api:types`)
 │   └── auth/                 roles.ts (role and panel-access definitions)
 └── styles/globals.css        Design tokens and base styles
-tests/e2e/                    Playwright smoke tests
+scripts/                      ports.mjs, dev.mjs (npm run dev), api-types.mjs (npm run api:types)
+tests/e2e/                    Playwright smoke tests; integration/ needs the running API
 ```
 
 Deviations from the planned structure: environment config lives in `src/config/` (not
@@ -124,6 +137,7 @@ maintainers; replaces `clsx` + `tailwind-merge`) directly, so a local wrapper wo
 | `/`                                                          | Public | Hero, platform introduction (`#about`), benefits (`#benefits`), features (`#features`), call to action. Static copy, no statistics or testimonials. |
 | `/login`, `/register`, `/forgot-password`, `/reset-password` | Auth   | Form UI only, rendered disabled with an "Accounts are not available yet" notice                                                                     |
 | `/student`, `/admin`, `/marketing`                           | Panels | Shell + dashboard with an empty state. `noindex`. **Not access-protected yet.**                                                                     |
+| `/dev/health`                                                | Dev    | API connection check: server → API and browser → API (CORS). Development only (404 in production builds unless `ENABLE_DEV_PAGES=true`), `noindex`  |
 | anything else                                                | –      | Custom 404                                                                                                                                          |
 
 ## Design system
@@ -168,18 +182,28 @@ Module pages add their own nav entries.
   (`NEXT_PUBLIC_API_BASE_URL`, `credentials: "include"`). JSON bodies (or `FormData`), query
   parameters, custom headers, `AbortSignal`, Next.js fetch cache options, 204 handling. Every
   request carries an `X-Correlation-Id`.
-- `lib/api/server.ts`: `serverApiClient` for Server Components (`API_INTERNAL_URL`, `server-only`).
+- `lib/api/server.ts`: `serverApiClient` for Server Components (`server-only`; `API_INTERNAL_URL`
+  when set, otherwise `NEXT_PUBLIC_API_BASE_URL`).
 - `lib/api/errors.ts`: `ApiError` with `status`, `code`, `title`, `detail`, `fieldErrors`,
   `traceId` and `correlationId`, parsed from the API's ProblemDetails. Network failures, timeouts and
   aborts become `ApiError`s with `status: 0` and a `client.*` code. `getUserFacingMessage()` never
   exposes internals.
 - Tokens are never stored in `localStorage`; authentication will use HttpOnly cookies set by the API.
+- **Types:** `lib/api/schema.ts` is generated from the API's OpenAPI document by
+  `npm run api:types` (API running in Development) and committed. Never write API response types by
+  hand; derive them from `components["schemas"][...]`. Regenerating is deterministic, so a diff means
+  the backend contract changed. The file is excluded from Prettier and ESLint.
+  `openapi-typescript` 7.13 declares `typescript ^5` as a peer dependency. `package.json` `overrides`
+  points it at the project's TypeScript 6.0, and the generated output was verified with it.
+- **Services:** one function per endpoint, taking the client as a parameter
+  (`getSystemHealth(serverApiClient)` on the server, `getSystemHealth(apiClient)` in the browser), e.g.
+  `src/services/system.ts`. Module endpoints go in `features/<module>/api/`.
 
 ## Deferred work
 
-| Later step                     | Frontend work                                                                                                                                                                                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F3 (Docker, PostgreSQL, Redis) | Frontend Dockerfile, CI running lint/typecheck/build/e2e                                                                                                                                                                                                |
-| S1 / API integration           | Real login/registration, session handling, route-area guard (`proxy.ts`) and role checks using `lib/auth/roles.ts`, session forwarding in `lib/api/server.ts`, TanStack Query provider, React Hook Form, OpenAPI type generation (`openapi-typescript`) |
-| Business modules (L, P, S2–S3) | Module pages under `features/`, their navigation entries, real dashboard content                                                                                                                                                                        |
-| Later                          | Theme toggle (`next-themes`), sitemap/robots, structured data, CMS-managed public pages, final brand name and copy                                                                                                                                      |
+| Later step                     | Frontend work                                                                                                                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deployment step (TBD)          | Frontend Dockerfile, CI running lint/typecheck/build/e2e                                                                                                                                                |
+| S1                             | Real login/registration, session handling, route-area guard (`proxy.ts`) and role checks using `lib/auth/roles.ts`, session forwarding in `lib/api/server.ts`, TanStack Query provider, React Hook Form |
+| Business modules (L, P, S2–S3) | Module pages under `features/`, their navigation entries, real dashboard content                                                                                                                        |
+| Later                          | Theme toggle (`next-themes`), sitemap/robots, structured data, CMS-managed public pages, final brand name and copy                                                                                      |

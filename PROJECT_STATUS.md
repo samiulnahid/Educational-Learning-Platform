@@ -1,6 +1,6 @@
 # Project Status
 
-_Last updated: 2026-11-03_
+_Last updated: 2026-11-04_
 
 ## Status Summary
 
@@ -10,21 +10,22 @@ This file records the **actual** state of the project, not the empty-folder temp
 |---|---|
 | Project | Educational Learning Platform (`LearningPlatform`) |
 | Master Instruction | Created and verified: `docs/MASTER_INSTRUCTION.md` |
-| Current phase | **Phase 0: Foundation.** F0, F1, F1.1 (approved 2026-11-03) and the foundation reconciliation are done. F2 (Step 3, frontend foundation) is done and reviewed. **F3 (Step 4, local infrastructure: Docker PostgreSQL + Redis) is implemented, verified and reviewed (2026-11-03).** |
+| Current phase | **Phase 0: Foundation.** F0, F1, F1.1, F2 (Step 3) and F3 (Step 4) are done and reviewed. **Step 5 (frontend ↔ backend integration) is implemented, verified and approved (2026-11-04).** |
 | Monorepo foundation (F0) | **Completed.** `frontend/`, `backend/`, `database/`, `infrastructure/`, `docs/`, root files and architecture docs exist. |
 | Backend foundation (F1) | **Completed.** 8 projects, Clean Architecture references, DI, EF Core + Npgsql wiring, error handling, logging, versioning, Swagger, health checks. |
 | .NET 10 migration (F1.1) | **Completed.** net10.0, SDK 10.0.114 |
-| Frontend | **Foundation implemented (F2).** Next.js 16.4 + React 19.3 + TypeScript 6.0 + Tailwind 4.3 + shadcn/ui. Public home page, auth page UI (disabled), Student/Admin/Marketing panel shells with empty dashboards, design system, shared states, API client foundation. No business features, no real auth, no API calls. See `frontend/README.md`. |
+| Frontend | **Foundation (F2) + API integration (Step 5).** Next.js 16.4 + React 19.3 + TypeScript 6.0 + Tailwind 4.3 + shadcn/ui. Public home page, auth page UI (disabled), Student/Admin/Marketing panel shells, design system, shared states. API client with generated OpenAPI types (`npm run api:types`), `services/system.ts`, development-only `/dev/health` page that calls the API from the server and from the browser. No business features, no real auth. See `frontend/README.md`. |
 | Database | **PostgreSQL 18.6 runs in Docker** (host port 5433). The API connects to it, and `/health/ready` checks it. **No tables, entities or migrations**: the first migration arrives with S1 (approved decision; no empty migration). |
 | Infrastructure | **Local Docker Compose (F3):** `infrastructure/docker/compose.yaml` with PostgreSQL 18.6, Redis 8.10.3 and optional pgAdmin 9.19 (`tools` profile), bound to 127.0.0.1, named volumes. Redis is wired into the backend (shared connection + readiness check). **Not yet:** Dockerfiles (API, Worker, frontend), Hangfire, CI. See `infrastructure/README.md`. |
-| API | Platform endpoints only: `/health/live`, `/health/ready` (checks `postgres` + `redis`), `GET /api/v1/system/info`, Swagger (Development) |
+| API | Platform endpoints only, on **http://localhost:15080**: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, `GET /api/v1/system/health` (typed, sanitized), Swagger (Development). Global FluentValidation action filter; CORS restricted to explicit origins (dev 15300, e2e 15400). See `docs/api/README.md`. |
 | Business modules | **Not started** (S1–S3, L1–L9, P1–P5 pending) |
-| Tests | Backend: 21 unit + 9 integration = **30 passing**, including 2 Testcontainers tests against real PostgreSQL/Redis (2026-11-03, F3). Frontend: Playwright smoke suite **21 passed, 1 skipped by design** (desktop + mobile) on the new default e2e port 15400 (2026-11-03). |
+| Tests | Backend: 21 unit + 29 integration = **50 passing** (2026-11-03, Step 5), including Testcontainers tests. Frontend: smoke **21 passed, 1 skipped by design** (desktop + mobile, port 15400); API integration **1 passed** (`npm run test:e2e:api`). |
 | Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `main` in sync with `origin/main` at `aa188bd` (F2 commit, verified 2026-11-03). F3 committed locally as `feat(infrastructure): add local PostgreSQL and Redis setup`; **not pushed**. |
 | F2 (Frontend Foundation, "Step 3") | **Done and reviewed (2026-11-03).** Commit `aa188bd feat(frontend): implement F2 frontend foundation`, pushed. Details in "F2: Frontend Foundation" below. |
+| Step 5 (Frontend ↔ backend integration) | **Implemented, verified and approved (2026-11-04).** Committed locally as `feat(integration): connect Next.js frontend with ASP.NET Core API`; not pushed. Details in "Step 5: Frontend and Backend Integration" below. |
 | F3 (Local Infrastructure, "Step 4") | **Implemented, verified and reviewed (2026-11-03).** Committed locally, not pushed. Approved scope: Compose (PostgreSQL, Redis, optional pgAdmin), backend Redis support, Testcontainers tests, docs. Out of scope by decision: Dockerfiles, frontend standalone output, CI, Hangfire, migrations. Details in "F3: Local Infrastructure" below. |
 | Project root | `D:\My Dream\Educational-Learning-Platform` (renamed 2026-11-03, see below) |
-| Known issues | Panels are reachable without login until authentication exists. Windows reserves blocks of TCP ports below 15000 on this machine (including 3000/3100), so the frontend now uses ports 15300 (dev) and 15400 (e2e); see "Development ports" and note #12. |
+| Known issues | Panels are reachable without login until authentication exists. Windows reserves TCP port blocks below 15000 on this machine, so all app ports are above 15000 (note #12); the Docker ports 5433/6379/5050 are below it and could be reserved after a reboot (override in `.env`). |
 | Next step | **S1 (Users, Roles & Authentication)**, the first module with tables and the first migration. It starts only after explicit approval. |
 
 ### Folder rename (2026-11-03): completed
@@ -54,7 +55,83 @@ This file records the **actual** state of the project, not the empty-folder temp
 | Doc | Original Master Instruction saved verbatim as `docs/MASTER_INSTRUCTION.md`; `CLAUDE.md` references it as the primary specification | Done (verified) | 2026-11-03 |
 | Recon | Foundation audit and reconciliation: documentation fixes D1–D6, Decision I3 (persistence via module-specific interfaces), git initialized | Done | 2026-11-03 |
 | F2 | Frontend foundation ("Step 3"): Next.js app, design system, 5 route areas, shared components, API client foundation, Playwright smoke tests | **Done, verified and reviewed** | 2026-11-03 |
+| Step 5 | Frontend ↔ backend integration: API on 15080, CORS, validation filter, `/api/v1/system/health`, generated API types, `/dev/health`, root scripts, `.vscode/` | **Done, verified and approved** | 2026-11-04 |
 | F3 | Local infrastructure ("Step 4"): Docker Compose (PostgreSQL 18, Redis 8, optional pgAdmin), Redis connection + readiness check, Testcontainers integration tests | **Done, verified and reviewed** | 2026-11-03 |
+
+### Step 5: Frontend and Backend Integration (2026-11-03)
+
+**Approved decisions:**
+- API on `http://localhost:15080`; the HTTPS profile on 15443 is kept.
+- New `GET /api/v1/system/health` with a shared `HealthReportResponse`; `/health/live` and `/health/ready` stay as they are.
+- `openapi-typescript` is a dev dependency; `schema.ts` is generated and committed.
+- Root `.vscode/` replaces `LearningPlatform.code-workspace` (deleted after migration).
+- Root `package.json` with no dependencies.
+- API user-secrets were set from the local `.env`.
+
+**Backend**
+- `launchSettings.json`: http 15080, https 15443/15080.
+- `appsettings.Development.json`: `Cors:AllowedOrigins` = 15300 + 15400.
+- `CorsExtensions`: validates origins at startup (no `*`, no wildcards, no paths, http(s) only) and ignores empty entries.
+- `FluentValidationActionFilter` (new, global): validates arguments that have a registered `IValidator<T>` and reuses the existing `ValidationException` → 400 `validation.failed` format.
+- Contracts: `HealthReportResponse`, `HealthCheckResponse`, `HealthState`.
+- `HealthEndpoints.ToResponse`: one sanitizing mapper, shared by `/health/*` and the new `SystemController.GetHealth`.
+- `ConfigureSwaggerOptions`: nullability-aware schemas (`SupportNonNullableReferenceTypes`, `NonNullableReferenceTypesAsRequired`).
+- No migrations, no business modules, no authentication.
+
+**Frontend**
+- `env.server.ts`: `API_INTERNAL_URL` optional, falls back to `NEXT_PUBLIC_API_BASE_URL`; adds `areDevPagesEnabled()`.
+- `server.ts` uses the resolved URL.
+- `scripts/api-types.mjs` + `npm run api:types`: generates `src/lib/api/schema.ts`. Reproducible: two consecutive generations are byte-identical.
+- `services/system.ts`: types derived from the schema.
+- `app/dev/layout.tsx` + `app/dev/health/page.tsx`: server check through `connection()` + `Suspense`.
+- `features/diagnostics/components/` (`ApiCheckResult`, `BrowserApiCheck`).
+- Playwright projects `desktop`/`mobile` (smoke) and `integration` (`tests/e2e/integration/api-connection.spec.ts`); the e2e build sets `ENABLE_DEV_PAGES=true`.
+- `openapi-typescript` 7.13 declares a `typescript ^5` peer dependency. A targeted `overrides` entry points it at TypeScript 6.0.3: no `--force`/`--legacy-peer-deps`, output verified. It brings 2 more moderate dev-only `minimatch` audit findings (via `@redocly/openapi-core`); `npm audit --omit=dev`: 0.
+
+**Developer experience**
+- Root `package.json`: `infra:*`, `api`, `worker`, `web`, `api:types`, `build`, `check`, `test*`.
+- `.vscode/`: settings (migrated), extensions (migrated), tasks (calling the root scripts; "Dev: full stack"), launch (API, Worker, Next.js server, Chrome, compound "Full stack").
+- `LearningPlatform.code-workspace` deleted after checking that every setting and recommendation was migrated.
+
+**Local machine setup (not in git):**
+- API user-secrets `ConnectionStrings:Postgres`/`:Redis`, set from the root `.env` without printing values (stored in `%APPDATA%\Microsoft\UserSecrets`).
+- `frontend/.env.local` with `NEXT_PUBLIC_API_BASE_URL=http://localhost:15080`.
+- The Worker has no user-secrets yet (approval covered the API only).
+- The local root `.env` still contains the old frontend/CORS/`ASPNETCORE_URLS` values from the earlier template. Nothing reads them (Compose uses only the Docker variables), but it no longer matches `.env.example`.
+
+**Verification** (2026-11-03)
+
+| Check | Result |
+|---|---|
+| `dotnet build` | 0 warnings, 0 errors |
+| `dotnet test` | **21/21 unit + 29/29 integration** (new: CORS 11, validation 4, system health 5) |
+| API on 15080 against Docker | Swagger UI 200; `/swagger/v1/swagger.json` lists `/api/v1/system/info` and `/api/v1/system/health`; `/health/live`, `/health/ready`, `/api/v1/system/health` all Healthy; responses contain only `status`, `totalDurationMs`, `checks[name,status,durationMs]` |
+| CORS (curl preflight) | `localhost:15300` and `localhost:15400`: `Access-Control-Allow-Origin` + `Allow-Credentials: true`; `localhost:3000`, `127.0.0.1:15300`, `https://evil.example`: no CORS headers. `X-Correlation-Id` exposed. |
+| Unhealthy and sanitized responses | Integration tests: unreachable dependencies give `/api/v1/system/health` 200 + `Unhealthy`, `/health/ready` 503; no host, password or exception text in the body |
+| Generated types | `npm run api:types` from bash and PowerShell; every property required and non-null as in C#; consecutive generations identical |
+| Frontend checks | `format:check`, `lint`, `typecheck`: pass |
+| E2E | Smoke **21 passed, 1 skipped**; integration (server → API and browser → API through CORS on 15400) **1 passed** |
+| Dev server (root `npm run web`) | `/dev/health` on 15300 at 1440 px and 390 px: both server and browser checks Healthy, browser response `ACAO=http://localhost:15300`, 0 console errors |
+| Normal production build | `/` 200, `/dev/health` **404** |
+| Root scripts | `infra:ps` (PowerShell and bash), `api:types` (PowerShell), `check` (PowerShell, exit 0), `test:backend` (bash, 50 passed), `web`, `api` |
+| VS Code | Both `.vscode` files parse; every task, `preLaunchTask` and compound reference resolves, as does every `npm run` script used by the tasks. Launch `program` DLLs exist after build, and the `http` profile resolves to 15080. Background-task patterns match the real output (`Now listening on`, `Ready in`). Not run inside VS Code itself (F5 can't be pressed from this session). |
+
+**Final review (2026-11-03)**
+- **Fixed:** `/dev/health` read `process.env.NEXT_PUBLIC_API_BASE_URL` directly. It now uses the new non-throwing `getConfiguredApiBaseUrl()` in `config/env.ts`; no `process.env` reads remain outside `src/config/`.
+- **Security:**
+  - CORS is limited to explicit origins.
+  - The validation filter reuses the standard 400 format.
+  - Errors are ProblemDetails (404/405/500 checked) with no internal details.
+  - Health responses are sanitized.
+  - Anonymous endpoints are unchanged except the new `GET /api/v1/system/health`, which is anonymous like `/health/*`.
+  - Production mode (checked on a scratch port): Swagger 404, no CORS origins, health still public and sanitized.
+- **`minimatch` audit:** GHSA-g3hv-75wg-m249 (moderate ReDoS via glob patterns) affects every `minimatch` < 11.0.1.
+  - Chain: `openapi-typescript@7.13.0` → `@redocly/openapi-core@1.34.23` → `minimatch@5.1.9` (exact pin). The same advisory already covered ESLint's `minimatch` 3.1.5/10.2.6.
+  - No compatible fix exists: 5.x ends at 5.1.9, and Redocly calls `require("minimatch")(…)`, which 11.x no longer supports. npm's suggested fix is a major ESLint downgrade.
+  - Not applied. Dev/build tooling only, fed our own OpenAPI document and config. `npm audit --omit=dev`: 0.
+- **Local `.env`** (git-ignored) still had the old values: `ASPNETCORE_URLS`, `Cors__AllowedOrigins__0`, `Jwt__Issuer`, `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SITE_URL`, plus an obsolete `API_INTERNAL_URL`, and no `Cors__AllowedOrigins__1`. None of these values are read by anything (Compose uses only the Docker variables). Update instructions were given to the user; credentials untouched.
+- **User-secrets:** the API has `ConnectionStrings:Postgres` and `:Redis`; the Worker has none yet.
+- **VS Code:** configuration statically verified; the user manually verified the "Dev: full stack" task and the "Full stack (API + frontend)" debug configuration (2026-11-04).
 
 ### Development ports (2026-11-03, approved; between F3 and Step 5)
 
@@ -62,7 +139,7 @@ This file records the **actual** state of the project, not the empty-folder temp
 |---|---|---|---|
 | Frontend dev server (`npm run dev`) | **15300** | `PORT` (shell env) or `npm run dev -- --port <n>` | `frontend/scripts/ports.mjs` (launcher `scripts/dev.mjs`) |
 | Frontend e2e server (`npm run test:e2e`) | **15400** | `E2E_PORT` (shell env) | `frontend/scripts/ports.mjs` (read by `playwright.config.ts`) |
-| API | 5080 | `launchSettings.json` / `ASPNETCORE_URLS` | unchanged |
+| API | 5080 → **15080** in Step 5 (HTTPS profile 15443) | `launchSettings.json` / `ASPNETCORE_URLS` | see Step 5 |
 
 - **Why:** see note #12. Windows networking was deliberately left unchanged.
 - **Changed files:**
@@ -73,7 +150,7 @@ This file records the **actual** state of the project, not the empty-folder temp
   - `npm run dev`: listens on 15300, HTTP 200. `PORT=15350 npm run dev`: listens on 15350, HTTP 200. Next 16 allows only one `next dev` per project folder.
   - `npm run test:e2e`: 21 passed, 1 skipped, on 15400 with no wrapper. `E2E_PORT=15450` desktop run: 11 passed. An invalid `E2E_PORT` fails with a clear message.
   - `format:check`, `lint`, `typecheck`: pass.
-- **Backend CORS changes for Step 5 (approved, not done yet):**
+- **Backend CORS changes for Step 5: done in Step 5** (see below). Original plan:
   1. `backend/src/LearningPlatform.API/appsettings.Development.json`: change `Cors:AllowedOrigins` from `["http://localhost:3000"]` to `["http://localhost:15300", "http://localhost:15400"]`.
   2. `.env.example`: change `Cors__AllowedOrigins__0=http://localhost:3000` to `http://localhost:15300` and add `Cors__AllowedOrigins__1=http://localhost:15400`. Developers on other ports override these indexed variables.
   3. Keep an explicit origin list with credentials: no `*`, no `SetIsOriginAllowed(_ => true)`. Check that `CorsExtensions` ignores empty entries and rejects `*`.
