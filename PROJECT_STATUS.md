@@ -1,0 +1,357 @@
+# Project Status
+
+_Last updated: 2026-11-03_
+
+## Status Summary
+
+This file records the **actual** state of the project, not the empty-folder template in Master Instruction §1.3 (see "Master Instruction saved" below).
+
+| Area (Master Instruction §1.3 / Part 17) | Status |
+|---|---|
+| Project | Educational Learning Platform (`LearningPlatform`) |
+| Master Instruction | Created and verified: `docs/MASTER_INSTRUCTION.md` |
+| Current phase | **Phase 0: Foundation.** F0, F1, F1.1 and the foundation reconciliation are done. **F2 has not started**; it waits for approval. |
+| Monorepo foundation (F0) | **Completed.** `frontend/`, `backend/`, `database/`, `infrastructure/`, `docs/`, root files and architecture docs exist. |
+| Backend foundation (F1) | **Completed.** 8 projects, Clean Architecture references, DI, EF Core + Npgsql wiring, error handling, logging, versioning, Swagger, health checks. |
+| .NET 10 migration (F1.1) | **Completed.** net10.0, SDK 10.0.114 |
+| Frontend | **Not implemented.** `frontend/` is empty. Planned for F2. |
+| Database | **Connection and conventions only.** No tables, entities or migrations. The first ones arrive with F3/S1. |
+| Infrastructure | **Not implemented.** No Docker Compose, Dockerfiles or CI. Planned for F3. Docker is not installed. |
+| API | Platform endpoints only: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, Swagger (Development) |
+| Business modules | **Not started** (S1–S3, L1–L9, P1–P5 pending) |
+| Tests | Backend: 21 unit + 7 integration = **28 passing** (2026-11-03). Frontend and E2E tests: not started. |
+| Source control | Git initialized locally with an initial commit (2026-11-03). No remote. |
+| Known issues | Docker not installed (blocks F3). See "Open Decisions / Notes". |
+| Next step | **F2: Frontend Skeleton & Design System**, after approval |
+
+### Completed / in progress / pending
+
+| Completed | In progress | Pending |
+|---|---|---|
+| F0, F1, F1.1, Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init) | – | F2 (frontend skeleton), F3 (Docker, Hangfire, CI, first migration), S1–S3, L1–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
+
+## Completed Steps
+
+| Step | Description | Status | Date |
+|---|---|---|---|
+| F0 | Monorepo folder structure, root files, architecture and convention docs, module roadmap | Done | 2026-11-03 |
+| F1 | ASP.NET Core solution with 8 projects, cross-cutting API setup, EF Core/PostgreSQL wiring, tests | Done | 2026-11-03 |
+| Audit | Context recovery and foundation audit (new session); `CLAUDE.md` created | Done | 2026-11-03 |
+| F1.1 | Migrate the backend from net8.0 to net10.0 (.NET 10 LTS) | Done, awaiting approval | 2026-11-03 |
+| Doc | Original Master Instruction saved verbatim as `docs/MASTER_INSTRUCTION.md`; `CLAUDE.md` references it as the primary specification | Done (verified) | 2026-11-03 |
+| Recon | Foundation audit and reconciliation: documentation fixes D1–D6, Decision I3 (persistence via module-specific interfaces), git initialized | Done | 2026-11-03 |
+
+### Foundation reconciliation (2026-11-03)
+
+- **Audit result:** no critical findings. Re-verified on .NET 10:
+  - build: 0 warnings and 0 errors;
+  - tests: 28/28 passing;
+  - API: Development and Production behave as configured (Swagger 404 in Production);
+  - Worker: starts, and fails fast without a connection string.
+- **D1:** status summary above.
+- **D2:** the reasons for the Contracts dependencies are documented in `backend-architecture.md` §4.1, `system-overview.md` §2, `backend/README.md` and `CLAUDE.md`.
+- **D3:** `correlationId` vs `traceId` corrected in `system-overview.md` §7.5, `backend-architecture.md` §7.5 (error example) and `frontend-architecture.md` §4.
+- **D4:** settings validation clarified in `system-overview.md` §6: a manual fail-fast check today; Options + `ValidateOnStart` for new settings sections from S1.
+- **D5:** Swagger environments corrected in `backend-architecture.md` §7.8: Development only; there is no Staging configuration yet.
+- **D6:** integration-test database strategy documented in `backend-architecture.md` §3.1: unreachable-port connection now; Testcontainers PostgreSQL from F3.
+- **Decision I3 (Option B, approved):** Application uses module-specific persistence interfaces implemented by Infrastructure. There is no EF Core in Application and no generic repositories. Documented in `backend-architecture.md` §6.1 and `CLAUDE.md`.
+  - **Follow-ups for the first database-dependent module:** fix the obsolete XML comment on `IAppDbContext`, which mentions `DbSet`s. Optionally (with approval) add EF Core and Dapper to the forbidden Application dependencies in `LayerDependencyTests`.
+- **Git:** repository initialized at the project root (branch `main`) with an initial commit. The commit uses the existing global git identity; global git configuration was not changed. `.gitignore` now also excludes `*.pem` and `*.p12`.
+- No application source code, project files or project references were changed.
+
+### Master Instruction saved (2026-11-03)
+
+- The file is `docs/MASTER_INSTRUCTION.md` (900 lines). It contains the full text the user provided, with no changes.
+- **Verified:**
+  - All 20 PART headings are present, in order.
+  - All 9 ZONE sections are present.
+  - The subsection counts match the original: 1.1–1.4, 3.1–3.5, 8.1–8.2, 9.1–9.4, Steps 1–5, and 11 completion-report items.
+  - Spot-checked passages and the final line are intact.
+- `CLAUDE.md` now names it as the primary specification. It includes the permanent rules from Master Instruction §1.2 and the required reading order: Master Instruction → `PROJECT_STATUS.md` → architecture and module docs.
+- **Conflict noted:** Master Instruction §1.3 and Part 20 describe initializing from an *empty* folder. They ask for an initial status of "Backend: Not Implemented" and say not to create the solution yet. That describes the original Step 0, which is now in the past: F0, F1 and F1.1 are done. This file therefore keeps the **actual** status instead of resetting to "Not Implemented", following Part 17 ("Never mark incomplete work as completed… Keep the status accurate"). Nothing was deleted.
+
+---
+
+## F1.1: .NET 10 Migration (2026-11-03)
+
+### Environment
+
+| Item | Value |
+|---|---|
+| .NET 10 SDK installed (`dotnet --list-sdks`) | 10.0.114 |
+| SDK selected in `backend/` (`dotnet --version`) | **10.0.114** |
+| Runtimes used | Microsoft.NETCore.App / Microsoft.AspNetCore.App 10.0.14 |
+| `TargetFramework` of all 8 projects | **net10.0**, inherited from `Directory.Build.props`. No `.csproj` sets its own TFM, so no `.csproj` needed changes. |
+
+### Files changed
+
+| File | Change |
+|---|---|
+| `backend/global.json` | SDK `8.0.413` → `10.0.114` (`rollForward: latestFeature` unchanged) |
+| `backend/Directory.Build.props` | `net8.0` → `net10.0`; comment no longer names a specific version |
+| `backend/Directory.Packages.props` | Package versions (table below) |
+| `backend/.config/dotnet-tools.json` | dotnet-ef `8.0.33` → `10.0.14` |
+| `src/LearningPlatform.API/Common/OpenApi/ConfigureSwaggerOptions.cs` | `using Microsoft.OpenApi.Models;` → `using Microsoft.OpenApi;` (Swashbuckle 10 uses Microsoft.OpenApi 2.x). `OpenApiInfo` usage is unchanged. |
+| `src/LearningPlatform.API/Common/Extensions/ServiceCollectionExtensions.cs` | Removed `options.AssumeDefaultVersionWhenUnspecified = true;`, which the Asp.Versioning 10 analyzer AV0016 flags as an error. With URL-segment versioning it had no effect. `DefaultApiVersion`, `ReportApiVersions`, `UrlSegmentApiVersionReader`, the ApiExplorer group format and URL substitution are unchanged. |
+| Docs | `README.md`, `backend/README.md`, `CLAUDE.md`, `docs/architecture/backend-architecture.md`, `docs/architecture/database-design-principles.md`, this file. `system-overview.md` has no framework-version references and was not changed. |
+
+No analyzer was disabled and no warning was suppressed. `TreatWarningsAsErrors` stays on.
+
+### Package versions
+
+| Package | Old | New |
+|---|---|---|
+| Microsoft.EntityFrameworkCore | 8.0.33 | 10.0.14 |
+| Microsoft.EntityFrameworkCore.Design | 8.0.33 | 10.0.14 |
+| Npgsql.EntityFrameworkCore.PostgreSQL | 8.0.11 | 10.0.3 |
+| EFCore.NamingConventions | 8.0.3 | 10.0.1 |
+| Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore | 8.0.33 | 10.0.14 |
+| Asp.Versioning.Mvc | 8.1.1 | 10.2.1 |
+| Asp.Versioning.Mvc.ApiExplorer | 8.1.1 | 10.2.1 |
+| Swashbuckle.AspNetCore | 8.1.4 | 10.3.1 |
+| Microsoft.Extensions.Hosting | 8.0.1 | 10.0.14 |
+| Serilog.AspNetCore | 8.0.3 | 10.0.0 |
+| Serilog.Extensions.Hosting | 8.0.0 | 10.0.0 |
+| Serilog.Settings.Configuration | 8.0.4 | 10.0.1 |
+| Microsoft.AspNetCore.Mvc.Testing | 8.0.33 | 10.0.14 |
+| dotnet-ef (local tool) | 8.0.33 | 10.0.14 |
+
+**Unchanged (compatible with net10.0, verified by build and tests):** FluentValidation 11.12.0, FluentValidation.DependencyInjectionExtensions 11.12.0, Serilog.Sinks.Console 6.1.1, Serilog.Formatting.Compact 3.0.0, Microsoft.NET.Test.Sdk 17.14.1, xunit 2.9.3, xunit.runner.visualstudio 3.1.5, coverlet.collector 6.0.4, NetArchTest.Rules 1.3.2. TestHost is not referenced directly; it comes transitively through Mvc.Testing 10.0.14. All versions are stable releases; there are no previews or RCs.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `dotnet --version` | 10.0.114 |
+| `dotnet tool restore` | Succeeded (dotnet-ef 10.0.14) |
+| `dotnet restore` | Succeeded: all 8 projects |
+| `dotnet build --no-incremental` | **Succeeded: 0 warnings, 0 errors**. All outputs are in `bin/Debug/net10.0/`. |
+| UnitTests | **21/21 passed**, 0 skipped. This includes all 5 `LayerDependencyTests` architecture tests. |
+| IntegrationTests | **7/7 passed**, 0 skipped |
+| API (`dotnet run --project src/LearningPlatform.API --launch-profile http`, Development, placeholder connection string, no PostgreSQL running) | `/health/live` **200**. `/health/ready` **503** `{"status":"Unhealthy",...,"postgres":"Unhealthy"}`, as expected with no PostgreSQL running; this is not a migration failure. `/api/v1/system/info` **200**, with `api-supported-versions: 1.0`. `/swagger/index.html` **200**. `/swagger/v1/swagger.json` **200** (OpenAPI 3.0.4, `/api/v1/system/info` listed). Unknown route **404** `application/problem+json` with `code`, `traceId` and `correlationId`. `X-Correlation-Id` is echoed. |
+| Worker with a connection string | Started: Serilog initialized, DI built, "Application started", Development environment. Stopped manually. |
+| Worker without a connection string | Logs `FTL LearningPlatform.Worker terminated unexpectedly` with `InvalidOperationException: Connection string 'Postgres' is not configured...` and exits with a non-zero code (0xE0434352, the unhandled CLR exception from the rethrow in `Program.cs`). Same behavior as before. |
+
+### Commands executed (from `backend/`)
+
+```bash
+dotnet --list-sdks
+dotnet --version                     # 10.0.114 after the global.json change
+# edits: global.json, Directory.Build.props, Directory.Packages.props, .config/dotnet-tools.json,
+#        ConfigureSwaggerOptions.cs, ServiceCollectionExtensions.cs
+dotnet tool restore
+dotnet restore
+dotnet build --no-restore --no-incremental
+dotnet test --no-build --logger "console;verbosity=normal"
+ConnectionStrings__Postgres="Host=localhost;...;Timeout=2" dotnet run --no-build --project src/LearningPlatform.API --launch-profile http
+ConnectionStrings__Postgres="Host=localhost;..." dotnet run --no-build --project src/LearningPlatform.Worker
+dotnet run --no-build --project src/LearningPlatform.Worker   # without a connection string
+```
+
+### Remaining notes
+
+- `SequentialGuid.NewGuid()` is unchanged. `Guid.CreateVersion7()` is available on .NET 10; switching is an optional follow-up, not part of this migration.
+- Microsoft.NET.Test.Sdk (17.14.1) and xUnit (2.x) work on net10.0 and were deliberately not upgraded, because newer major lines are not required.
+
+---
+
+## Foundation Audit (2026-11-03, before F1.1)
+
+> This section records the state **before** the migration. The current state is described in F1.1 above.
+
+### Current .NET state
+
+| Item | Value |
+|---|---|
+| Installed SDKs (`dotnet --list-sdks`) | 3.1.113, 6.0.413, 8.0.204, 8.0.413, 9.0.102, 9.0.305, **10.0.114** |
+| Installed runtimes | Includes Microsoft.NETCore.App and Microsoft.AspNetCore.App **10.0.14** |
+| SDK selected in `backend/` (`dotnet --version`) | **8.0.413**, because `global.json` pins `8.0.413` with `rollForward: latestFeature` (stays on 8.0.x) |
+| `TargetFramework` (all 8 projects, set once in `Directory.Build.props`) | **net8.0** |
+| `Directory.Packages.props` | All on 8.x lines (EF Core 8.0.33, Npgsql 8.0.11, Asp.Versioning 8.1.1, Swashbuckle 8.1.4, Serilog.AspNetCore 8.0.3) |
+| `.config/dotnet-tools.json` | dotnet-ef 8.0.33 |
+
+**Result: the .NET 10 migration has NOT been done.** The .NET 10 SDK is installed, but the solution still pins and targets .NET 8.
+
+### Verification of the current (net8.0) solution
+
+| Check | Result |
+|---|---|
+| `dotnet restore` | Succeeded (8 projects) |
+| `dotnet build` (warnings as errors) | Succeeded: 0 warnings, 0 errors |
+| `dotnet test`: UnitTests | 21/21 passed |
+| `dotnet test`: IntegrationTests | 7/7 passed |
+| API start (`--launch-profile http`, placeholder connection string, no DB) | `/health/live` 200, `/health/ready` 503 (expected, no PostgreSQL), `/api/v1/system/info` 200, `/swagger/v1/swagger.json` 200, unknown route 404 |
+| Solution structure | Exactly 8 projects. References match `docs/architecture/backend-architecture.md` §4 and are enforced by `LayerDependencyTests`. |
+
+### .NET 10 trial upgrade (on a throwaway copy, NOT applied to the repo)
+
+The documented upgrade steps were applied to a scratch copy of `backend/` to find the exact changes the migration needs. Result: **builds with 0 warnings, 28/28 tests pass, and the API boots with Swagger working on net10.0**, once the changes below are made.
+
+| File | Change |
+|---|---|
+| `backend/global.json` | `"version": "8.0.413"` → `"10.0.114"` |
+| `backend/Directory.Build.props` | `net8.0` → `net10.0` (and update the comment) |
+| `backend/Directory.Packages.props` | EF Core, EF Core Design, HealthChecks.EntityFrameworkCore, Microsoft.Extensions.Hosting, Mvc.Testing 8.0.x → **10.0.14**; Npgsql.EntityFrameworkCore.PostgreSQL → **10.0.3**; EFCore.NamingConventions → **10.0.1**; Asp.Versioning.Mvc / .ApiExplorer → **10.2.1**; Swashbuckle.AspNetCore → **10.3.1**; Serilog.AspNetCore → **10.0.0**; Serilog.Extensions.Hosting → **10.0.0**; Serilog.Settings.Configuration → **10.0.1** |
+| `backend/.config/dotnet-tools.json` | dotnet-ef 8.0.33 → 10.0.14 |
+| `src/LearningPlatform.API/Common/OpenApi/ConfigureSwaggerOptions.cs` | **Required code change:** `using Microsoft.OpenApi.Models;` → `using Microsoft.OpenApi;` (Swashbuckle 10 uses Microsoft.OpenApi 2.x) |
+| `src/LearningPlatform.API/Common/Extensions/ServiceCollectionExtensions.cs` | **Required code change:** remove `options.AssumeDefaultVersionWhenUnspecified = true;`. The Asp.Versioning 10 analyzer AV0016 fails the build because of warnings-as-errors, and the option has no effect with URL-segment versioning. |
+| `src/LearningPlatform.Domain/Common/SequentialGuid.cs` | Optional: switch callers to `Guid.CreateVersion7()` (planned in `backend/README.md`) |
+| Docs | `README.md`, `backend/README.md`, `docs/architecture/backend-architecture.md`: replace "net8.0 / 8.0.4xx" with net10.0 / 10.0.1xx |
+
+Test packages (xUnit 2.9.3, Microsoft.NET.Test.Sdk 17.14.1, NetArchTest 1.3.2) and FluentValidation 11.12.0 work unchanged on net10.0.
+
+### Documentation consistency findings
+
+- `README.md` still says "Status: **Foundation (Step 0)**. Only documentation...". This is stale, because F1 is done.
+- `README.md`, `backend/README.md` and `backend-architecture.md` describe .NET 8. This is correct for now, and must change with the migration.
+- `CLAUDE.md` did not exist. It was created in this audit from the existing docs and code.
+- The complete original **Master Instruction** is not stored in the repository. `CLAUDE.md` contains only rules that are verifiable from the existing docs and code.
+
+### Current project structure
+
+```
+Lreaning Platform/                 (folder name typo on disk; project name is LearningPlatform)
+├── backend/                       LearningPlatform.sln, 8 projects (src × 6, tests × 2)
+├── frontend/                      empty (.gitkeep): F2 not started
+├── database/{seeds,scripts}/      empty
+├── infrastructure/docker/         empty: F3
+├── docs/architecture/             4 docs
+├── docs/modules/                  module-roadmap.md
+├── docs/api/                      empty
+├── CLAUDE.md, README.md, PROJECT_STATUS.md, .env.example, .editorconfig, .gitignore, .gitattributes
+└── LearningPlatform.code-workspace
+```
+
+---
+
+## F1: Backend Solution Skeleton
+
+### What was created
+
+- `backend/LearningPlatform.sln` with **exactly 8 projects** (`src/` × 6, `tests/` × 2), target framework **net8.0 (LTS)**
+- Build configuration:
+  - `global.json`: SDK 8.0.413
+  - `nuget.config`: nuget.org only
+  - `Directory.Build.props`: nullable, implicit usings, warnings as errors
+  - `Directory.Packages.props`: central package versions
+  - `.config/dotnet-tools.json`: dotnet-ef 8.0.33
+- Project references follow Clean Architecture and are enforced by architecture tests
+- **Domain:** `Entity`, `AuditableEntity`, `SequentialGuid` (UUID v7). No business entities.
+- **Contracts:** `PagedResponse<T>`, `PagingDefaults`, `ErrorCodes`, `SystemInfoResponse`
+- **Application:** `IAppDbContext`, `ICurrentUser`, `Result`/`Result<T>`/`Error`, `AddApplication()` (FluentValidation registration)
+- **Infrastructure:**
+  - `AppDbContext` using Npgsql and snake_case naming
+  - `AuditableEntityInterceptor`
+  - `AddInfrastructure()`, which fails fast if `ConnectionStrings:Postgres` is missing
+  - PostgreSQL readiness health check
+- **API:**
+  - Serilog structured logging
+  - URL-segment API versioning
+  - Swagger (one document per version, with XML comments)
+  - ProblemDetails with `code`, `traceId` and `correlationId`
+  - `GlobalExceptionHandler`
+  - Correlation-ID middleware
+  - CORS policy for the frontend
+  - `/health/live` and `/health/ready`
+  - `GET /api/v1/system/info`
+  - Development and Production settings
+- **Worker:** a generic host with Serilog, the Application and Infrastructure layers, and `SystemCurrentUser`. Hangfire comes in F3.
+- `backend/README.md`: build, run, configure, migrate, and upgrade the target framework
+
+### Database migrations
+
+None. No business entities exist yet. The migration commands are documented in `backend/README.md`.
+
+### APIs
+
+| Method | Route | Auth |
+|---|---|---|
+| GET | `/health/live` | Anonymous |
+| GET | `/health/ready` | Anonymous |
+| GET | `/api/v1/system/info` | Anonymous |
+| GET | `/swagger` (Development only) | – |
+
+### Frontend pages
+
+None. The frontend starts in F2.
+
+### Tests performed
+
+| Suite | Result |
+|---|---|
+| `dotnet build` (clean, warnings-as-errors) | Succeeded: 0 warnings, 0 errors |
+| UnitTests (architecture rules, SequentialGuid, AuditableEntity, Result, PagedResponse) | 21 passed |
+| IntegrationTests (health live/ready, versioned endpoint, ProblemDetails 404, correlation ID, OpenAPI doc) | 7 passed |
+| Manual run: `dotnet run` API on :5080 | live 200, ready 503 (no DB, as expected), info 200, swagger 200, 404 as problem+json |
+| Manual run: Worker | Starts with a connection string. Exits with a fatal log when the connection string is missing. |
+
+### Commands used
+
+```bash
+# Scaffolding (from backend/)
+dotnet new sln -n LearningPlatform
+dotnet new webapi    -n LearningPlatform.API              -o src/LearningPlatform.API -f net8.0 --use-controllers
+dotnet new classlib  -n LearningPlatform.Application      -o src/LearningPlatform.Application -f net8.0
+dotnet new classlib  -n LearningPlatform.Domain           -o src/LearningPlatform.Domain -f net8.0
+dotnet new classlib  -n LearningPlatform.Infrastructure   -o src/LearningPlatform.Infrastructure -f net8.0
+dotnet new classlib  -n LearningPlatform.Contracts        -o src/LearningPlatform.Contracts -f net8.0
+dotnet new worker    -n LearningPlatform.Worker           -o src/LearningPlatform.Worker -f net8.0
+dotnet new xunit     -n LearningPlatform.UnitTests        -o tests/LearningPlatform.UnitTests -f net8.0
+dotnet new xunit     -n LearningPlatform.IntegrationTests -o tests/LearningPlatform.IntegrationTests -f net8.0
+dotnet sln add --solution-folder src   src/*/*.csproj
+dotnet sln add --solution-folder tests tests/*/*.csproj
+dotnet new tool-manifest
+dotnet tool install dotnet-ef --version 8.0.33
+# Project references and package versions were then written directly into the .csproj files
+# and Directory.Packages.props (central package management).
+
+# Verification
+dotnet restore
+dotnet build --no-incremental
+dotnet test
+dotnet run --project src/LearningPlatform.API --launch-profile http
+dotnet run --project src/LearningPlatform.Worker
+```
+
+### How to run
+
+```bash
+cd backend
+dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Port=5432;Database=learning_platform;Username=lp_app;Password=<local>" --project src/LearningPlatform.API
+dotnet run --project src/LearningPlatform.API --launch-profile http
+# open http://localhost:5080/swagger
+```
+
+---
+
+## F0: Monorepo Foundation
+
+- Root folders: `frontend/`, `backend/`, `database/`, `infrastructure/`, `docs/`
+- Root files: `README.md`, `PROJECT_STATUS.md`, `.gitignore`, `.gitattributes`, `.editorconfig`, `.env.example`, `LearningPlatform.code-workspace`
+- Architecture docs in `docs/architecture/` and the roadmap in `docs/modules/module-roadmap.md`
+
+## Next Planned Step
+
+**F2: Frontend Skeleton & Design System.** This covers the Next.js app, Tailwind, shadcn/ui, the four layout shells, the API client, and OpenAPI type generation from `/swagger/v1/swagger.json`. It starts **only after explicit approval** from the user.
+
+## Open Decisions / Notes
+
+| # | Topic | Notes |
+|---|---|---|
+| 1 | .NET version | **Resolved in F1.1.** The solution targets net10.0 with SDK 10.0.114. |
+| 2 | Docker | Docker is not installed on this machine. It is needed for F3 (PostgreSQL/Redis via Compose, and Testcontainers-based integration tests). |
+| 3 | Machine NuGet feed | A machine-wide feed (`sitecore.myget.org`) is unreachable. `backend/nuget.config` bypasses it for this repo. |
+| 4 | Authentication | `AddAuthentication()`/`AddAuthorization()` are registered with no schemes. JWT, cookies and the secure-by-default fallback policy come in S1. |
+| 5 | Payment gateway | Not chosen yet. Decide before P4. |
+| 6 | Email/SMS providers | Not chosen yet. Needed for Zone 5, and possibly for password reset in S1. |
+| 7 | Source control | **Resolved.** Git is initialized locally (branch `main`). No remote is configured. |
+| 8 | Root folder name | The folder on disk is `Lreaning Platform`; the project name is `LearningPlatform`. |
+| 9 | Master Instruction | **Resolved.** It is saved as `docs/MASTER_INSTRUCTION.md`. The Contracts edges are justified and documented in `backend-architecture.md` §4.1. |
+| 11 | Persistence access | **Decided (I3, Option B).** See `backend-architecture.md` §6.1. |
+| 10 | Stale README status | **Resolved in F1.1.** |
+
+## Module Completion Tracker
+
+| Module | Backend | Frontend | Tests | Docs |
+|---|---|---|---|---|
+| _(no business modules yet)_ | | | | |

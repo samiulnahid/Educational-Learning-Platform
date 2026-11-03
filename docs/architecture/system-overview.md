@@ -1,0 +1,152 @@
+# System Overview
+
+## 1. Purpose
+
+LearningPlatform is an EdTech platform for students from **Class 5 to Class 12**. At full scale it will hold:
+
+- 1,000+ videos of about 10–12 minutes each, organized by class → subject → chapter → topic → subtopic
+- Study notes, PDFs, worked examples and formula sheets
+- Question banks (MCQ, CQ), quizzes, tests and examinations
+- Student progress, results, mistakes and revision
+- Class-wise subscriptions, payments and coupons, plus marketing referral attribution
+- SuperAdmin, AcademicAdmin, Marketing and Student panels
+
+The system must be able to scale toward **20,000+ concurrent users**. That capacity is a target that must be **proven with k6 load tests**; we do not assume it.
+
+## 2. High-Level Architecture
+
+```mermaid
+flowchart LR
+    U[Browser / Mobile Browser] -->|HTTPS| CF[Cloudflare<br/>DNS · CDN · WAF]
+    CF --> FE[Next.js<br/>frontend]
+    CF --> API[ASP.NET Core API<br/>modular monolith]
+    FE -->|Server Components:<br/>internal HTTP| API
+    API --> PG[(PostgreSQL)]
+    API --> R[(Redis)]
+    API -->|enqueue jobs| PG
+    W[Worker<br/>Hangfire server] --> PG
+    W --> R
+    U -->|signed playback URL| CFS[Cloudflare Stream]
+    API -->|issue signed token| CFS
+```
+
+Key points:
+
+- **One backend deployable (API)** plus **one Worker deployable**. Both are built from the same solution. The backend is a modular monolith, not microservices.
+- **Video bytes never pass through the API or the Next.js server.** The API only authorizes the request and issues a short-lived signed Cloudflare Stream token. The browser then streams directly from Cloudflare.
+- **The frontend is never a security boundary.** Every protected operation is authorized by the API.
+- **Backend project dependencies** follow [Master Instruction](../MASTER_INSTRUCTION.md) §5.1. They add two edges to the dependency-free `LearningPlatform.Contracts` assembly (API → Contracts, Application → Contracts), which holds the public request/response DTOs that the frontend types are generated from. Database access stays inside Infrastructure, behind module-specific interfaces. See [backend-architecture.md §4.1 and §6.1](backend-architecture.md#41-relationship-to-the-master-instruction-and-the-role-of-contracts).
+
+## 3. Platform Zones
+
+| Zone | Name | Scope | Status |
+|---|---|---|---|
+| 1 | Learning | Academic structure, chapter content, video learning, notes, question bank, quiz, tests, results, revision, student tools, previous exams, learning dashboard | Planned |
+| 2 | Security | Users & roles, authentication, sessions, RBAC, class-based access, marketing hierarchy, audit logs, advanced security | Planned |
+| 3 | Subscription | Plans, pricing, academic duration, coupons, student subscriptions, payments, access control, renewals, invoices, reports | Planned |
+| 4 | Platform Management | Global settings, academic configuration, admin & feature configuration, module activation / feature flags, maintenance mode | Planned (after core zones) |
+| 5 | Notification & Communication | In-app, email, SMS, templates, automated reminders, delivery tracking | Planned (after core zones) |
+| 6 | Website & CMS | Public page management, dynamic sections, blog, FAQ, SEO, website media | Planned (after core zones) |
+| 7 | Marketing & Commission | Referral tracking, commission rules/engine/ledger, approval, payouts, reversals, reports | **Future**: only after Zone 3 is complete and approved |
+| 8 | Analytics & Reporting | Learning, academic, revenue, marketing, usage analytics | **Future** |
+| 9 | Helpdesk & Support | Tickets, support team, assignment, help center, reports | **Future** |
+
+Zone 7 is not implemented now. Zones 2 and 3 must still **store the data it will need**: the referring marketer, the coupon owner, and immutable payment and subscription transaction records. See [module-roadmap.md](../modules/module-roadmap.md).
+
+## 4. Roles
+
+| Role | Description |
+|---|---|
+| `SuperAdmin` | Full platform control, including security, subscriptions and configuration |
+| `AcademicAdmin` | Manages academic structure and learning content |
+| `Marketing` | Refers students and owns coupons. Has a two-level hierarchy. |
+| `Student` | Consumes learning content according to their active class subscription |
+
+**Marketing hierarchy rule:** Layer 1 and Layer 2 are **not** separate roles.
+
+```
+User.Role = Marketing
+MarketingProfile.Layer = 1 | 2
+MarketingProfile.ParentMarketingId = null (Layer 1) | <Layer-1 profile id> (Layer 2)
+```
+
+Only two levels are supported in the first version. A Layer 2 marketer's parent must be a Layer 1 marketer.
+
+## 5. Frontend Experiences
+
+| Experience | Route area | Rendering |
+|---|---|---|
+| Public website | `/`, `/about`, `/classes`, `/courses`, `/pricing`, `/demo-lessons`, `/contact` | SSG/ISR + SSR, with full SEO metadata, sitemap, robots and structured data |
+| Student panel | `/student/...` | Authenticated. Server Components for initial data, Client Components for interaction. |
+| Admin panel | `/admin/...` | Authenticated. Data tables, filters, forms. Menu shown according to the user's role (SuperAdmin or AcademicAdmin). |
+| Marketing panel | `/marketing/...` | Authenticated. Dashboard, students, Layer 2 management, referrals, coupons. |
+
+Menu visibility is a UX convenience only. **Authorization is enforced by the backend.**
+
+## 6. Environment Variable Naming Conventions
+
+| Scope | Convention | Examples |
+|---|---|---|
+| Backend (.NET) | `Section__SubSection__Key` in PascalCase with a double underscore. This maps directly onto `appsettings.json` sections and the Options pattern. | `ConnectionStrings__Postgres`, `Jwt__SigningKey`, `Cloudflare__StreamApiToken`, `Cors__AllowedOrigins__0` |
+| Frontend, server-only | `UPPER_SNAKE_CASE`, no prefix. Readable only on the Next.js server. | `API_INTERNAL_URL` |
+| Frontend, browser-exposed | `NEXT_PUBLIC_` + `UPPER_SNAKE_CASE`. Embedded in the JS bundle at build time, so it must never contain a secret. | `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SITE_URL` |
+| Docker / infrastructure | `UPPER_SNAKE_CASE`, prefixed by service | `POSTGRES_DB`, `POSTGRES_USER`, `REDIS_PORT` |
+| Built-in platform vars | Keep the vendor's name | `ASPNETCORE_ENVIRONMENT`, `ASPNETCORE_URLS`, `NODE_ENV` |
+
+Rules:
+
+1. `.env.example` is the single documented template. Every new variable is added there, with a comment, in the same change that introduces it.
+2. Real `.env` files and production secrets are never committed. In production, secrets come from the hosting platform's secret store.
+3. Backend settings must fail fast when required configuration is missing.
+   - **Current (F1):** `AddInfrastructure()` checks `ConnectionStrings:Postgres` manually and throws at startup if it is empty, in both the API and the Worker. `Cors:AllowedOrigins` and `Swagger:Enabled` are read directly from configuration and have safe defaults (no origins; Swagger off).
+   - **Rule for new settings sections (from S1 onward, e.g. `Jwt`, `Redis`, `Cloudflare`, `Hangfire`):** bind each one to a strongly-typed `Options` class with `AddOptions<T>().Bind(...).ValidateDataAnnotations()` (or a validator) and `.ValidateOnStart()`.
+4. Frontend environment access goes through one typed module (`src/config/env.ts`) that validates the values with Zod. Components do not read `process.env` directly.
+5. Environment names: `Development`, `Staging`, `Production`.
+
+## 7. How Next.js and ASP.NET Core Communicate
+
+### 7.1 Transport
+
+- **REST over HTTPS + JSON.** The API is versioned in the URL path (`/api/v1/...`).
+- Both applications are served under the same registrable domain in production, for example:
+  - `https://www.<domain>`: Next.js
+  - `https://api.<domain>`: ASP.NET Core API
+
+  This lets the API's authentication cookies be `Secure`, `HttpOnly` and `SameSite=Lax`, scoped so that both apps receive them.
+- During local development, the frontend runs on `http://localhost:3000` and the API on `http://localhost:5080`. The API's CORS policy allows the configured frontend origins **with credentials**.
+
+### 7.2 Two call paths
+
+| Caller | Base URL | Credential handling |
+|---|---|---|
+| **Next.js Server Components / Route Handlers / Server Actions** | `API_INTERNAL_URL` (private network URL inside Docker or hosting) | Read the incoming request's auth cookie and forward it as an `Authorization: Bearer` header (or forward the cookie) to the API |
+| **Client Components (browser)** | `NEXT_PUBLIC_API_BASE_URL` | `fetch(..., { credentials: "include" })`. The browser sends the `HttpOnly` cookie automatically, so tokens are never readable from JavaScript. |
+
+### 7.3 Authentication flow (detailed in the Security zone, module S1)
+
+1. The user submits credentials to `POST /api/v1/auth/login`.
+2. The API returns a short-lived **access token** (JWT) and a rotating **refresh token**. Both are set as `HttpOnly`, `Secure` cookies, and the refresh cookie is path-restricted to `/api/v1/auth/refresh`.
+3. When an API call returns `401`, the frontend calls `/api/v1/auth/refresh` once, then retries. If the refresh fails, the user is redirected to `/login`.
+4. Sessions are recorded server-side so they can be listed and revoked (logout, logout-all-devices, admin revoke).
+5. Next.js `middleware.ts` performs only a **coarse** check for route areas (is there a session cookie? does the role claim match the area?), to redirect early. Real authorization happens in the API.
+
+### 7.4 Contract synchronization
+
+- The API publishes an OpenAPI document (Swagger) per version.
+- The frontend generates TypeScript types from that document (`openapi-typescript` → `frontend/src/lib/api/schema.ts`).
+- **Rule:** any backend change to a request/response DTO must be followed in the same module by regenerating the frontend types and updating the affected services, hooks, forms and UI. A type error after regeneration is the signal that frontend code needs to change.
+
+### 7.5 Cross-cutting headers
+
+| Header | Direction | Purpose |
+|---|---|---|
+| `X-Correlation-Id` | request → response | Sent by the frontend server when available. The API accepts it if it is safe (at most 64 characters, `[A-Za-z0-9._-]`), otherwise generates one. It is logged on both sides, echoed in the `X-Correlation-Id` response header (exposed via CORS), and included in every error body as `ProblemDetails.correlationId`. This is separate from `ProblemDetails.traceId`, which is the W3C trace ID. |
+| `Idempotency-Key` | request | Required on payment-initiation and other non-repeatable POSTs |
+| `Accept-Language` | request | Reserved for future localization (Bangla/English) |
+
+## 8. Non-Functional Principles
+
+- **Performance:** paginate every list, index according to real query patterns, use Redis only for measured hot paths, and avoid chatty APIs by shaping endpoints around screens where it matters.
+- **Security:** RBAC plus class-based access checks in the API, audit logs for sensitive operations, rate limiting on authentication and payment endpoints, WAF at Cloudflare.
+- **Observability:** structured logs (Serilog, JSON), correlation IDs, health checks (`/health/live`, `/health/ready`).
+- **Scalability:** a stateless API (no in-memory session state) so instances can scale horizontally behind Cloudflare. Background work runs in the Worker. Video delivery is offloaded to Cloudflare Stream.

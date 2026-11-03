@@ -1,0 +1,92 @@
+using System.Reflection;
+using LearningPlatform.Contracts.Common;
+using LearningPlatform.Domain.Common;
+using NetArchTest.Rules;
+
+namespace LearningPlatform.UnitTests.Architecture;
+
+/// <summary>
+/// Enforces the Clean Architecture dependency rules documented in docs/architecture/backend-architecture.md §4.
+/// </summary>
+public sealed class LayerDependencyTests
+{
+    private const string DomainNamespace = "LearningPlatform.Domain";
+    private const string ApplicationNamespace = "LearningPlatform.Application";
+    private const string ContractsNamespace = "LearningPlatform.Contracts";
+    private const string InfrastructureNamespace = "LearningPlatform.Infrastructure";
+    private const string ApiNamespace = "LearningPlatform.API";
+    private const string WorkerNamespace = "LearningPlatform.Worker";
+
+    private static readonly Assembly DomainAssembly = typeof(Entity).Assembly;
+    private static readonly Assembly ApplicationAssembly = typeof(global::LearningPlatform.Application.DependencyInjection).Assembly;
+    private static readonly Assembly ContractsAssembly = typeof(PagedResponse<>).Assembly;
+
+    [Fact]
+    public void Domain_DoesNotDependOnOtherLayersOrFrameworks()
+    {
+        var result = Types.InAssembly(DomainAssembly)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                ApplicationNamespace,
+                ContractsNamespace,
+                InfrastructureNamespace,
+                ApiNamespace,
+                WorkerNamespace,
+                "Microsoft.EntityFrameworkCore",
+                "Microsoft.AspNetCore",
+                "Npgsql")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, Describe(result));
+    }
+
+    [Fact]
+    public void Application_DoesNotDependOnInfrastructureOrHosts()
+    {
+        var result = Types.InAssembly(ApplicationAssembly)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                InfrastructureNamespace,
+                ApiNamespace,
+                WorkerNamespace,
+                "Microsoft.AspNetCore",
+                "Npgsql")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, Describe(result));
+    }
+
+    [Fact]
+    public void Contracts_DependOnNothingInTheSolution()
+    {
+        var result = Types.InAssembly(ContractsAssembly)
+            .ShouldNot()
+            .HaveDependencyOnAny(
+                DomainNamespace,
+                ApplicationNamespace,
+                InfrastructureNamespace,
+                ApiNamespace,
+                WorkerNamespace)
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, Describe(result));
+    }
+
+    [Theory]
+    [InlineData(typeof(Entity))]
+    [InlineData(typeof(PagedResponse<>))]
+    public void DomainAndContracts_ReferenceNoSolutionAssemblies(Type marker)
+    {
+        var references = marker.Assembly.GetReferencedAssemblies()
+            .Where(a => a.Name?.StartsWith("LearningPlatform.", StringComparison.Ordinal) == true)
+            .Select(a => a.Name)
+            .ToList();
+
+        Assert.Empty(references);
+    }
+
+    private static string Describe(TestResult result) =>
+        result.IsSuccessful
+            ? string.Empty
+            : "Violating types: " + string.Join(", ", result.FailingTypeNames ?? []);
+}

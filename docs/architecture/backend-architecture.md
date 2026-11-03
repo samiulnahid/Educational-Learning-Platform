@@ -1,0 +1,336 @@
+# Backend Architecture
+
+## 1. Style
+
+- **Clean Architecture**: dependencies point inward toward the Domain.
+- **Modular Monolith**: one deployable API (plus a Worker), internally divided into business modules such as Academic, Identity, Subscription and Billing. No microservices.
+- **Feature-based organization**: inside each project, code is grouped by module and then by feature or use case, not into global `Services/` or `Repositories/` folders.
+
+## 2. Solution Layout (`backend/`)
+
+```
+backend/
+├── LearningPlatform.sln
+├── global.json                    # SDK pin (10.0.114, rolls forward within 10.0.x)
+├── nuget.config                   # nuget.org only
+├── Directory.Build.props          # shared: TargetFramework (net10.0), Nullable, ImplicitUsings, TreatWarningsAsErrors
+├── Directory.Packages.props       # central package version management
+├── .config/dotnet-tools.json      # local tools (dotnet-ef)
+├── src/
+│   ├── LearningPlatform.Domain/
+│   ├── LearningPlatform.Application/
+│   ├── LearningPlatform.Contracts/
+│   ├── LearningPlatform.Infrastructure/
+│   ├── LearningPlatform.API/
+│   └── LearningPlatform.Worker/
+└── tests/
+    ├── LearningPlatform.UnitTests/
+    └── LearningPlatform.IntegrationTests/
+```
+
+**Exactly 8 projects.** New modules are added as folders inside these projects, never as new projects.
+
+Target framework: **net10.0 (.NET 10 LTS)**. It is set once in `Directory.Build.props`, and every project inherits it. The solution was migrated from net8.0 in step F1.1 (see `PROJECT_STATUS.md`). Future upgrades follow [backend/README.md](../../backend/README.md#upgrading-the-target-framework).
+
+HTTP endpoints use **attribute-routed controllers** that derive from `ApiControllerBase`. Controllers were chosen over minimal APIs for consistent versioning, filters and OpenAPI metadata across many modules.
+
+## 3. The Eight Projects
+
+| # | Project | Type | Responsibility | Must NOT contain |
+|---|---|---|---|---|
+| 1 | `LearningPlatform.Domain` | Class library | Entities, value objects, enums, domain rules and invariants, domain errors. Pure C#. | EF Core, ASP.NET, any NuGet infrastructure package, DTOs |
+| 2 | `LearningPlatform.Application` | Class library | Use cases (commands/queries and their handlers or services), validators (FluentValidation), authorization policies and permission checks, **module-specific persistence interfaces** (repositories and read queries, see §6), other interfaces for infrastructure (`ICacheService`, `IVideoStreamService`, `ICurrentUser`), mapping from entities to response DTOs | HTTP concerns, **EF Core** (`DbContext`, `DbSet`, EF `IQueryable`), Npgsql, Dapper, Redis client code |
+| 3 | `LearningPlatform.Contracts` | Class library | Public API request and response DTOs, shared enums exposed to clients, the paging contract, error codes. These are the shapes the frontend generates types from. | Any logic, any reference to Domain entities |
+| 4 | `LearningPlatform.Infrastructure` | Class library | EF Core `AppDbContext`, entity configurations, migrations, **implementations of the Application persistence interfaces** (EF Core and Dapper), Redis cache, Hangfire client, Cloudflare Stream client, email/SMS/payment gateway adapters, password hashing, token generation | Business rules |
+| 5 | `LearningPlatform.API` | ASP.NET Core Web API | HTTP endpoints, API versioning, authentication and authorization middleware, Swagger/OpenAPI, global exception handling and ProblemDetails, rate limiting, CORS, health checks, composition root | Business logic, direct `DbContext` queries |
+| 6 | `LearningPlatform.Worker` | .NET Worker Service | Hangfire **server**: runs background and recurring jobs (subscription expiry, reminders, video status sync, report generation) | HTTP endpoints for clients |
+| 7 | `LearningPlatform.UnitTests` | xUnit | Domain rule tests, validator tests, Application handler tests (using fakes or in-memory doubles) | Real database or network |
+| 8 | `LearningPlatform.IntegrationTests` | xUnit | API tests through `WebApplicationFactory`. From F3 onward they run against real PostgreSQL (and Redis) started by Testcontainers (see §3.1). | Mocks of the database |
+
+### 3.1 Integration-test database strategy
+
+- **Now (F1–F2, no Docker):** `ApiFactory` hosts the real API in memory with a connection string pointing at an unreachable port (`127.0.0.1:1`). Nothing needs a database yet, and `/health/ready` reports Unhealthy every time, so the readiness tests have a fixed, predictable result.
+- **From F3 (Docker available):**
+  - Tests use **Testcontainers** to start a throwaway PostgreSQL container (PostgreSQL 16+, matching production) once per test collection. Redis gets the same treatment when it is introduced.
+  - `ApiFactory` overrides `ConnectionStrings:Postgres` with the container's connection string.
+  - Migrations are applied before the first test, and data is reset between tests (for example with Respawn or per-test transactions, decided in F3).
+- The database is **never mocked** in integration tests. Unit tests use fakes of the Application persistence interfaces instead.
+- CI runs both suites. Integration tests need a Docker-capable runner.
+
+## 4. Dependency Rules
+
+```mermaid
+flowchart TD
+    API[API] --> APP[Application]
+    API --> INF[Infrastructure]
+    API --> CON[Contracts]
+    WRK[Worker] --> APP
+    WRK --> INF
+    INF --> APP
+    INF --> DOM[Domain]
+    APP --> DOM
+    APP --> CON
+    UT[UnitTests] --> APP
+    UT --> DOM
+    IT[IntegrationTests] --> API
+    IT --> INF
+    IT --> CON
+```
+
+| Project | May reference |
+|---|---|
+| Domain | _nothing_ (BCL only) |
+| Contracts | _nothing_ (BCL only) |
+| Application | Domain, Contracts |
+| Infrastructure | Application, Domain |
+| API | Application, Infrastructure, Contracts |
+| Worker | Application, Infrastructure |
+| UnitTests | Domain, Application (and Contracts where needed) |
+| IntegrationTests | API, Infrastructure, Contracts |
+
+Enforcement: the project references above are the only ones allowed. Architecture tests in `UnitTests/Architecture/LayerDependencyTests.cs` (NetArchTest) fail if:
+
+- Domain depends on any other layer, on EF Core, on ASP.NET Core or on Npgsql;
+- Application depends on Infrastructure, API, Worker, ASP.NET Core or Npgsql;
+- Contracts depends on anything in the solution.
+
+### 4.1 Relationship to the Master Instruction and the role of Contracts
+
+[Master Instruction §5.1](../MASTER_INSTRUCTION.md) defines the core rules: Domain → nothing; Application → Domain; Infrastructure → Application, Domain; API and Worker → Application, Infrastructure. All of these hold.
+
+The table above **adds** exactly two edges, both pointing to `LearningPlatform.Contracts`:
+
+| Edge | Why |
+|---|---|
+| API → Contracts | Master Instruction Part 6 requires DTOs for API requests and responses. Contracts *is* that DTO assembly. Controllers accept and return Contracts types, so the published OpenAPI document (and the frontend types generated from it) is defined by Contracts alone. |
+| Application → Contracts | Use cases return response DTOs directly and validate request DTOs. This avoids a parallel set of Application models plus a second mapping step. |
+
+These edges are safe because Contracts depends on **nothing** (BCL only, enforced by tests). Adding them creates no cycles and no inward violation, and Domain stays fully independent. The trade-off is that Application is aware of the public API shape. That is acceptable for a single-API modular monolith. Infrastructure and Worker do **not** reference Contracts directly.
+
+## 5. Module Organization Inside Projects
+
+Every module uses the **same module name** in every project:
+
+```
+Domain/
+  Academic/            Class.cs, Subject.cs, Chapter.cs, Topic.cs ...
+  Identity/
+  Subscriptions/
+  Common/              Entity base, AuditableEntity, DomainError ...
+
+Application/
+  Academic/
+    Classes/
+      CreateClass/     CreateClassCommand.cs, CreateClassHandler.cs, CreateClassValidator.cs
+      GetClasses/      GetClassesQuery.cs, GetClassesHandler.cs
+  Common/              Interfaces, Behaviors, Paging, Result types
+
+Contracts/
+  Academic/            ClassResponse.cs, CreateClassRequest.cs ...
+  Common/              PagedResponse.cs, ErrorCodes.cs
+
+Infrastructure/
+  Persistence/
+    AppDbContext.cs
+    Configurations/Academic/ClassConfiguration.cs
+    Migrations/
+  Academic/            Dapper read queries for the Academic module (only where justified)
+  Caching/ Video/ Payments/ ...
+
+API/
+  Controllers/V1/      (attribute-routed controllers, one folder per API version)
+    Academic/          ClassesController.cs
+```
+
+Rules:
+
+- **Persistence goes through module-specific interfaces** (see §6, Decision I3). Application never touches EF Core or a `DbContext`. There is **no generic repository** (`IRepository<T>`).
+- **MediatR is optional.** The default pattern is plain handler classes registered in DI (one class per use case). We will adopt a mediator only if pipeline behaviors become worth it.
+- Modules communicate through Application-level interfaces, never by reaching into another module's internals. Cross-module reads (for example, Learning checking subscription access) go through a defined interface such as `IClassAccessService`.
+
+## 6. Persistence Approach
+
+| Use | Tool (always inside Infrastructure) |
+|---|---|
+| Writes, CRUD, transactional consistency | EF Core (Npgsql), behind module repository interfaces |
+| Standard reads | EF Core projections (`AsNoTracking` + `Select`), behind module read-query interfaces |
+| Complex or performance-sensitive reads (dashboards, progress aggregates, reports) | Dapper over the same connection string, behind module read-query interfaces, returning DTOs directly |
+| Caching of hot, slowly-changing reads (academic tree, plan catalog) | Redis, with explicit invalidation on writes |
+
+There is **one `AppDbContext`**, with one PostgreSQL **schema per module** (see [database-design-principles.md](database-design-principles.md)).
+
+### 6.1 Decision I3: persistence access through module-specific interfaces (approved 2026-11-03)
+
+This implements [Master Instruction](../MASTER_INSTRUCTION.md) Part 6, rule 6 ("Keep database access inside the infrastructure layer") and rule 2 ("Do not create a generic repository for every entity without a real need"). It is **binding for every future database-dependent module.**
+
+Rules:
+
+1. **Application does not depend on EF Core.** It has no reference to the `Microsoft.EntityFrameworkCore` package and no use of `DbContext`, `DbSet<T>`, EF `IQueryable` or Dapper.
+2. **Application does not access a `DbContext`**, directly or through an abstraction that exposes `DbSet<T>`.
+3. Each module defines **purpose-built persistence interfaces** in Application, shaped by its actual use cases. For example:
+   - a **repository** for aggregates the module writes (`IChapterRepository` with `GetByIdAsync`, `ExistsByNameAsync(subjectId, name)`, `Add`);
+   - a **read-query interface** for screens and reports (`IChapterReadQueries.GetPagedAsync(...)` returning Contracts DTOs or `PagedResponse<T>`).
+
+   Only the methods a use case really needs are added. There are no "just in case" CRUD methods.
+4. **Infrastructure implements them** using `AppDbContext` (EF Core) or Dapper, and registers them in `AddInfrastructure()`.
+5. **No generic repositories** (`IRepository<T>`, `IReadRepository<T>`).
+6. **Committing changes:** the existing `IAppDbContext` abstraction in Application exposes only `SaveChangesAsync` and acts as the unit of work. It must **never** expose `DbSet<T>` or `IQueryable`. Its current XML comment still says module `DbSet`s will be added there; that comment is obsolete. The first database-dependent module will correct it, and may rename the interface (for example to `IUnitOfWork`), with approval. Operations that need an explicit transaction get a purpose-built abstraction defined at that time.
+7. Unit tests use fakes of these interfaces. Integration tests exercise the real Infrastructure implementations against PostgreSQL (§3.1).
+
+Suggested folder layout:
+
+```
+Application/<Module>/Abstractions/      I<Entity>Repository.cs, I<Module>ReadQueries.cs
+Infrastructure/<Module>/Persistence/    <Entity>Repository.cs, <Module>ReadQueries.cs (EF or Dapper)
+Infrastructure/Persistence/Configurations/<Module>/   EF entity configurations
+```
+
+Enforcement follow-up (needs approval, test-only): add `"Microsoft.EntityFrameworkCore"` and `"Dapper"` to the forbidden dependencies in `LayerDependencyTests.Application_DoesNotDependOnInfrastructureOrHosts`.
+
+## 7. API Conventions
+
+### 7.1 URLs and verbs
+
+- Base path: `/api/v{version}/...`, starting at `v1`. Versioning uses `Asp.Versioning`, with URL segment versioning.
+- Resource names are **plural, kebab-case nouns**: `/api/v1/classes`, `/api/v1/subscription-plans`.
+- Nested resources only express true containment, at most two levels deep: `/api/v1/subjects/{subjectId}/chapters`.
+- Current-user resources live under `/api/v1/me/...`, for example `/api/v1/me/subscriptions` and `/api/v1/me/progress`.
+- Actions that are not CRUD use a verb sub-resource: `POST /api/v1/subscriptions/{id}/cancel`.
+- Admin-only operations use the same resource URLs, protected by authorization policies. There is no separate `/admin` API tree unless the response shape truly differs.
+- Route parameters are `camelCase` (`{subjectId}`). IDs are GUIDs (UUID v7).
+
+| Operation | Verb | Success status |
+|---|---|---|
+| List | `GET /resources` | 200 |
+| Get one | `GET /resources/{id}` | 200 |
+| Create | `POST /resources` | 201 + `Location` header + body |
+| Full update | `PUT /resources/{id}` | 200 + body (or 204) |
+| Partial/state change | `PATCH /resources/{id}` or `POST /resources/{id}/{action}` | 200 / 204 |
+| Delete | `DELETE /resources/{id}` | 204 |
+
+### 7.2 JSON format
+
+- Property names use `camelCase`.
+- Enums are serialized as **strings** (`"status": "Active"`).
+- Dates and times are ISO 8601 in UTC (`"2026-11-03T08:30:00Z"`). Date-only values use `"2026-11-03"`.
+- Money is a decimal `amount` plus an ISO 4217 `currency` (`{ "amount": 1500.00, "currency": "BDT" }`).
+- Null properties are omitted only where documented. By default they are serialized as `null`.
+
+### 7.3 Success response format
+
+Single resources are returned **unwrapped**:
+
+```json
+{ "id": "0193...", "name": "Class 8", "displayOrder": 4 }
+```
+
+Lists are always paginated and use the shared `PagedResponse<T>` contract:
+
+```json
+{
+  "items": [ { "id": "...", "name": "..." } ],
+  "page": 1,
+  "pageSize": 20,
+  "totalCount": 143,
+  "totalPages": 8
+}
+```
+
+Small, bounded lookup lists (for example, the list of classes 5–12) may return a plain array. This exception is documented per endpoint.
+
+### 7.4 Pagination, filtering and sorting
+
+| Query parameter | Meaning | Default / limits |
+|---|---|---|
+| `page` | 1-based page number | 1 |
+| `pageSize` | Items per page | 20; max 100 (values above are rejected with 400) |
+| `sort` | Comma-separated fields; prefix `-` for descending | e.g. `sort=-createdAt,name` |
+| `search` | Free-text search on documented fields | optional |
+| Filters | Field names in camelCase | e.g. `?classId=...&status=Active` |
+
+- Sort fields are **whitelisted** per endpoint. An unknown field returns 400.
+- Large or append-only feeds (activity, audit logs) may use **cursor pagination** (`cursor`, `limit`, response `nextCursor`), documented per endpoint.
+
+### 7.5 Error format: RFC 9457 ProblemDetails
+
+Every error response is `application/problem+json`:
+
+```json
+{
+  "type": "https://httpstatuses.io/400",
+  "title": "Validation failed",
+  "status": 400,
+  "detail": "One or more fields are invalid.",
+  "instance": "/api/v1/classes",
+  "code": "validation.failed",
+  "traceId": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "correlationId": "8ea7f8f4b53e4e2a8f809f45ec64fc51",
+  "errors": {
+    "name": ["Name is required."],
+    "displayOrder": ["Display order must be between 1 and 100."]
+  }
+}
+```
+
+| Status | When | `code` example |
+|---|---|---|
+| 400 | Validation failure, malformed input | `validation.failed` |
+| 401 | Not authenticated / token expired | `auth.unauthenticated` |
+| 403 | Authenticated but not permitted, or no active subscription for that class | `auth.forbidden`, `subscription.required` |
+| 404 | Resource not found (or hidden from this user) | `academic.chapter.not_found` |
+| 409 | Conflict: duplicate, concurrency, invalid state transition | `subscription.already_active` |
+| 422 | Request is valid but violates a business rule | `coupon.expired` |
+| 429 | Rate limited | `rate_limit.exceeded` |
+| 500 | Unhandled error. A generic message only; never leak stack traces. | `server.error` |
+
+- `traceId` is the W3C trace ID of the request (from `Activity`), used for distributed tracing. `correlationId` is the value of the `X-Correlation-Id` header. The API accepts it from the client when it is safe (at most 64 characters, `[A-Za-z0-9._-]`), otherwise generates it. It is echoed in the response header, added to every log line, and included in every ProblemDetails body. Both fields are added by `ProblemDetailsEnricher`.
+- `code` is a stable, dot-separated, lower_snake identifier (`<module>.<entity>.<reason>`). The frontend branches on `code`, never on `title` or `detail`.
+- `errors` keys are camelCase property paths matching the request DTO (`items[0].quantity`).
+- One global exception handler (`IExceptionHandler`) maps known exceptions and `Result` failures to ProblemDetails, and logs 5xx errors with the correlation ID.
+
+### 7.6 Validation
+
+- **Backend is the authority.** Every request DTO has a FluentValidation validator in the Application layer, executed before the handler runs.
+- Business-rule validation (for example, "coupon already used", "parent marketer must be Layer 1") lives in the Domain or Application layer and returns 409/422 with a specific `code`.
+- The frontend mirrors field-level rules with Zod for instant feedback. Server errors are mapped back to form fields using the `errors` keys.
+
+### 7.7 Authorization
+
+- Policies are role-based (`SuperAdmin`, `AcademicAdmin`, `Marketing`, `Student`) plus permission-based, for finer admin control.
+- Resource-based checks happen in the handler: class-based access for students, and ownership for marketers (a marketer can see only their own students and coupons).
+- Every endpoint is **secure by default**, using a fallback policy that requires authentication. Public endpoints opt out explicitly with `[AllowAnonymous]` / `.AllowAnonymous()`.
+
+### 7.8 Other cross-cutting concerns
+
+- **Logging:** Serilog with structured JSON output, enriched with `CorrelationId`, `UserId` and `Module`. Never log passwords, tokens or payment secrets.
+- **OpenAPI:** Swagger UI and `/swagger/{version}/swagger.json` are controlled by `Swagger:Enabled`. It is `true` only in `appsettings.Development.json` (and forced on in integration tests by `ApiFactory`). The base `appsettings.json` and Production set it to `false`, so Production returns 404. No Staging configuration exists yet. If a Staging environment is added, it decides explicitly whether to enable Swagger. There is one document per API version.
+- **Health:** `/health/live` (process is up) and `/health/ready` (PostgreSQL and Redis are reachable).
+- **Rate limiting:** ASP.NET Core rate limiter on authentication, OTP, coupon validation and payment endpoints.
+- **Idempotency:** payment initiation requires an `Idempotency-Key` header.
+
+## 8. Background Jobs
+
+- **The API** enqueues jobs only (as a Hangfire client).
+- **The Worker** hosts the Hangfire server and recurring jobs.
+- Storage: PostgreSQL (`hangfire` schema).
+- Jobs must be **idempotent** and safe to retry.
+- The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
+
+## 9. C# Coding Conventions
+
+| Topic | Rule |
+|---|---|
+| Language | Latest C# for the target framework. `Nullable` enabled and `ImplicitUsings` enabled. Warnings are treated as errors in CI. |
+| Namespaces | File-scoped. They match the folder path: `LearningPlatform.Application.Academic.Classes.CreateClass`. |
+| Naming | `PascalCase` for types, methods, properties and constants. `camelCase` for locals and parameters. `_camelCase` for private fields. `I` prefix for interfaces. `Async` suffix on async methods. |
+| One type per file | Exceptions: a small request record together with its validator, or a private nested type |
+| Async | Async all the way. Pass a `CancellationToken` through every I/O call. No `.Result` or `.Wait()`. |
+| DTOs | `sealed record` types in Contracts. Requests and responses are immutable. |
+| Entities | Private setters. State changes go through methods that enforce invariants (`subscription.Activate(...)`). Collections are exposed as `IReadOnlyCollection<T>`. |
+| Errors | Expected failures are returned as a `Result`/`Result<T>` with a typed error. Exceptions are only for exceptional situations. |
+| Time | Never `DateTime.Now`. Use the injected `TimeProvider` (registered as `TimeProvider.System`) and UTC `DateTimeOffset`. |
+| Mapping | Explicit mapping methods or extension methods. No reflection-based auto-mapper. |
+| Queries | Use `AsNoTracking()` for reads, and project to DTOs with `Select` instead of loading full graphs. |
+| Comments | Explain *why*, not *what*. XML docs on public Contracts so they flow into OpenAPI. |
+| Formatting | `.editorconfig` at the repo root, plus `dotnet format` in CI |
+| Tests | Name tests `Method_Scenario_ExpectedResult`. Use the Arrange/Act/Assert structure. |
