@@ -2,14 +2,20 @@
 
 ## 1. Stack
 
-- **Next.js** (App Router), **React**, **TypeScript** (`strict: true`)
-- **Tailwind CSS** + **shadcn/ui** (components copied into the repo and owned by us)
-- **TanStack Query** for client-side server state (mutations, polling, cache invalidation)
-- **React Hook Form** + **Zod** for forms and client-side validation
-- **openapi-typescript** for API types generated from the backend's OpenAPI document
-- **Playwright** for end-to-end tests
+- **Next.js 16** (App Router, Turbopack, Cache Components), **React 19**, **TypeScript 6.0** (`strict: true`)
+- **Tailwind CSS v4** (CSS-first configuration, no `tailwind.config`) + **shadcn/ui** (Radix primitives; components copied into the repo and owned by us) + **Lucide** icons
+- **Zod** for environment validation now, and form schemas later
+- **TanStack Query** for client-side server state (mutations, polling, cache invalidation): *added with API integration*
+- **React Hook Form** for forms: *added with the first real form (S1)*
+- **openapi-typescript** for API types generated from the backend's OpenAPI document: *added with API integration*
+- **ESLint** (flat config, `eslint-config-next`) and **Prettier** (+ Tailwind class sorting)
+- **Playwright** for end-to-end tests (smoke suite since F2)
+
+Installed versions and commands: [frontend/README.md](../../frontend/README.md). F2 status: `PROJECT_STATUS.md`.
 
 ## 2. Folder Structure (`frontend/`)
+
+Items marked *(later)* do not exist yet; they arrive with the step named.
 
 ```
 frontend/
@@ -18,21 +24,20 @@ frontend/
 │   ├── app/
 │   │   ├── (public)/            # Public website, SEO pages (SSG/ISR/SSR)
 │   │   │   ├── page.tsx         # Home
-│   │   │   ├── about/ classes/ courses/ pricing/ demo-lessons/ contact/
+│   │   │   ├── about/ classes/ courses/ pricing/ demo-lessons/ contact/   (later, with their modules)
 │   │   │   └── layout.tsx       # Public header/footer
-│   │   ├── (auth)/              # login, register, forgot-password
-│   │   ├── student/             # Student panel  -> StudentShell layout
-│   │   ├── admin/               # Admin panel    -> AdminShell layout
-│   │   ├── marketing/           # Marketing panel -> MarketingShell layout
-│   │   ├── sitemap.ts
-│   │   ├── robots.ts
-│   │   ├── layout.tsx           # Root: fonts, theme, providers
-│   │   ├── not-found.tsx
-│   │   └── error.tsx
+│   │   ├── (auth)/              # login, register, forgot-password, reset-password
+│   │   ├── student/             # Student panel   -> PanelShell area="student"
+│   │   ├── admin/               # Admin panel     -> PanelShell area="admin"
+│   │   ├── marketing/           # Marketing panel -> PanelShell area="marketing"
+│   │   ├── sitemap.ts robots.ts # (later) panels already set `robots: noindex` in their layouts
+│   │   ├── layout.tsx           # Root: fonts, metadata, providers
+│   │   ├── providers.tsx        # Client provider composition root
+│   │   ├── loading.tsx  error.tsx  global-error.tsx  not-found.tsx
 │   ├── components/
 │   │   ├── ui/                  # shadcn/ui primitives (Button, Input, Dialog, Table ...)
-│   │   ├── layout/              # Shells, Sidebar, Topbar, Breadcrumbs, PageHeader
-│   │   └── shared/              # DataTable, EmptyState, ErrorState, LoadingSkeleton, ConfirmDialog ...
+│   │   ├── layouts/             # PanelShell, PanelNav, PanelTopbar, PanelBreadcrumbs, Public header/footer, SiteLogo
+│   │   └── shared/              # PageHeader, EmptyState, ErrorState, LoadingState, LoadingSkeleton, FormField ...
 │   ├── features/                # One folder per business module
 │   │   └── <module>/
 │   │       ├── api/             # Typed API functions for this module
@@ -40,22 +45,28 @@ frontend/
 │   │       ├── components/      # Module-specific UI
 │   │       ├── schemas/         # Zod schemas for forms
 │   │       └── types.ts         # Module types derived from generated API types
+│   ├── hooks/                   # Shared hooks used by several features
+│   ├── services/                # Cross-feature services that belong to no single module
+│   ├── types/                   # Shared types
 │   ├── lib/
 │   │   ├── api/
-│   │   │   ├── client.ts        # fetch wrapper: base URL, credentials, ProblemDetails parsing, refresh-on-401
-│   │   │   ├── server-client.ts # Server Component variant: forwards auth cookie, uses API_INTERNAL_URL
+│   │   │   ├── client.ts        # createApiClient() core + browser client: base URL, credentials, ProblemDetails parsing
+│   │   │   ├── server.ts        # Server Component client: API_INTERNAL_URL (server-only); forwards the session from S1
 │   │   │   ├── errors.ts        # ApiError type and helpers mapping `code` and `errors` to UI
-│   │   │   └── schema.ts        # GENERATED from OpenAPI. Do not edit by hand.
-│   │   ├── auth/                # Session helpers, role guards
-│   │   └── utils.ts             # cn() and small pure helpers
+│   │   │   └── schema.ts        # (later) GENERATED from OpenAPI. Do not edit by hand.
+│   │   └── auth/                # roles.ts now; session helpers and role guards from S1
 │   ├── config/
-│   │   ├── env.ts               # Zod-validated env access
-│   │   └── navigation.ts        # Menu definitions per role/panel
-│   ├── styles/globals.css       # Tailwind layers, design tokens (CSS variables)
-│   └── middleware.ts            # Coarse route-area guard (redirects only)
+│   │   ├── site.ts              # Site name and description
+│   │   ├── env.ts               # Zod-validated browser-safe env access
+│   │   ├── env.server.ts        # Zod-validated server-only env access
+│   │   └── navigation.ts        # Menu definitions per area
+│   ├── styles/globals.css       # Tailwind v4 @theme, design tokens (CSS variables), base styles
+│   └── proxy.ts                 # (later, S1) Coarse route-area guard (redirects only). Next 16 renamed middleware.ts to proxy.ts.
 ├── tests/e2e/                   # Playwright
 └── ...config files
 ```
+
+`cn()` comes from the `cn` package that shadcn/ui now uses directly, so there is no local `lib/utils.ts`.
 
 ## 3. Rendering Strategy
 
@@ -70,8 +81,8 @@ Default to **Server Components**. Add `"use client"` only to the leaf components
 
 ## 4. API Integration
 
-- All HTTP calls go through `lib/api/client.ts` (browser) or `lib/api/server-client.ts` (server). Components never call `fetch` directly against the API.
-- Request and response types come from the **generated** `schema.ts`. When the backend contract changes, run `npm run api:types` and fix the resulting type errors.
+- All HTTP calls go through `lib/api/client.ts` (browser) or `lib/api/server.ts` (server). Components never call `fetch` directly against the API.
+- Request and response types come from the **generated** `schema.ts`. When the backend contract changes, run `npm run api:types` and fix the resulting type errors. (The script and `schema.ts` are added with API integration; until then no API types exist.)
 - The error path: the client parses `application/problem+json` into a typed `ApiError { status, code, title, detail, errors, traceId, correlationId }`.
   - Field errors (`errors`) are mapped into React Hook Form with `setError`.
   - Known `code` values map to friendly messages, for example `subscription.required` shows an upgrade prompt.
@@ -81,12 +92,12 @@ Default to **Server Components**. Add `"use client"` only to the leaf components
 ## 5. Auth Handling on the Frontend
 
 - Tokens live in `HttpOnly` cookies set by the API. They are never stored in `localStorage` and never readable by JS.
-- `middleware.ts` redirects unauthenticated users away from `/student`, `/admin` and `/marketing`, and redirects users whose role claim doesn't match the area. This is a UX convenience, not security.
+- `proxy.ts` (Next 16's name for `middleware.ts`; added in S1) redirects unauthenticated users away from `/student`, `/admin` and `/marketing`, and redirects users whose role claim doesn't match the area. This is a UX convenience, not security.
 - Menus are built from `config/navigation.ts`, filtered by role or permission. Hidden menu items are **not** a security measure. The API enforces every rule.
 
 ## 6. Design System
 
-- Design tokens (colors, radius, spacing, typography) are CSS variables in `globals.css`, consumed by Tailwind and shadcn/ui. Light mode first; dark mode is supported through the same tokens.
+- Design tokens (colors, radius, spacing, typography) are CSS variables in `styles/globals.css`, exposed to Tailwind v4 through `@theme`, and consumed by shadcn/ui. Light mode first; dark mode is supported through the same tokens (`.dark` class). Token list and contrast results: [frontend/README.md](../../frontend/README.md#design-system).
 - Each panel has its own shell (Public, Student, Admin, Marketing). The shells share primitives but have distinct layouts:
   - **Public:** marketing header and footer, wide hero and content sections.
   - **Student:** a friendly sidebar with progress cues, large readable content, a focused learning view for videos and quizzes.

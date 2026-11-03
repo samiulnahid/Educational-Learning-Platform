@@ -1,0 +1,253 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/*
+ * Design system: Tailwind v4 CSS-first configuration.
+ *
+ * Every color is a semantic token (CSS variable) defined in :root (light) and .dark (dark).
+ * Components use the Tailwind utilities generated from @theme (bg-primary, text-muted-foreground,
+ * border-border, bg-success/10 ...), never raw color values. Dark mode is enabled by adding the
+ * `dark` class to <html>; there is no theme toggle yet.
+ * See frontend/README.md → "Design system".
+ */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* Typography: fonts are loaded with next/font in app/layout.tsx. */
+  --font-sans: var(--font-sans);
+  --font-heading: var(--font-heading);
+
+  /* Core palette */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Status colors */
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+
+  /* Data visualisation (reserved for dashboards) */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Panel sidebar */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Radius scale, derived from one base value */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+
+  /* Elevation: `shadow-card` for resting surfaces, `shadow-raised` for hover/overlays */
+  --shadow-card: var(--shadow-card);
+  --shadow-raised: var(--shadow-raised);
+}
+
+:root {
+  --radius: 0.75rem;
+
+  --background: oklch(0.99 0.003 250);
+  --foreground: oklch(0.22 0.03 264);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.22 0.03 264);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.03 264);
+
+  /* Primary: confident indigo-blue (white text ≥ 4.5:1) */
+  --primary: oklch(0.5 0.19 263);
+  --primary-foreground: oklch(0.99 0.003 250);
+  /* Secondary: soft blue-grey surface */
+  --secondary: oklch(0.955 0.014 256);
+  --secondary-foreground: oklch(0.3 0.06 263);
+  /* Accent: calm teal tint, used for highlights and hover surfaces */
+  --accent: oklch(0.95 0.03 190);
+  --accent-foreground: oklch(0.34 0.07 195);
+  /* Neutrals */
+  --muted: oklch(0.965 0.006 256);
+  --muted-foreground: oklch(0.49 0.025 260);
+  --border: oklch(0.91 0.01 256);
+  --input: oklch(0.88 0.012 256);
+  --ring: oklch(0.5 0.19 263);
+
+  /* Status (each foreground meets AA on its own background) */
+  --destructive: oklch(0.55 0.21 27);
+  --destructive-foreground: oklch(0.99 0 0);
+  --success: oklch(0.52 0.13 155);
+  --success-foreground: oklch(0.99 0 0);
+  --warning: oklch(0.78 0.15 75);
+  --warning-foreground: oklch(0.29 0.07 60);
+  --info: oklch(0.53 0.13 237);
+  --info-foreground: oklch(0.99 0 0);
+
+  --chart-1: oklch(0.5 0.19 263);
+  --chart-2: oklch(0.6 0.11 190);
+  --chart-3: oklch(0.72 0.15 75);
+  --chart-4: oklch(0.58 0.15 320);
+  --chart-5: oklch(0.55 0.13 155);
+
+  --sidebar: oklch(0.985 0.004 256);
+  --sidebar-foreground: oklch(0.3 0.03 264);
+  --sidebar-primary: oklch(0.5 0.19 263);
+  --sidebar-primary-foreground: oklch(0.99 0.003 250);
+  --sidebar-accent: oklch(0.95 0.025 263);
+  --sidebar-accent-foreground: oklch(0.4 0.17 263);
+  --sidebar-border: oklch(0.92 0.01 256);
+  --sidebar-ring: oklch(0.5 0.19 263);
+
+  --shadow-card: 0 1px 2px oklch(0.22 0.03 264 / 0.05), 0 1px 3px oklch(0.22 0.03 264 / 0.06);
+  --shadow-raised:
+    0 4px 12px -2px oklch(0.22 0.03 264 / 0.08), 0 2px 4px -2px oklch(0.22 0.03 264 / 0.06);
+}
+
+.dark {
+  --background: oklch(0.17 0.02 264);
+  --foreground: oklch(0.96 0.006 256);
+  --card: oklch(0.21 0.024 264);
+  --card-foreground: oklch(0.96 0.006 256);
+  --popover: oklch(0.21 0.024 264);
+  --popover-foreground: oklch(0.96 0.006 256);
+
+  --primary: oklch(0.7 0.14 263);
+  --primary-foreground: oklch(0.17 0.02 264);
+  --secondary: oklch(0.27 0.03 263);
+  --secondary-foreground: oklch(0.94 0.01 256);
+  --accent: oklch(0.3 0.045 195);
+  --accent-foreground: oklch(0.9 0.05 190);
+  --muted: oklch(0.25 0.022 264);
+  --muted-foreground: oklch(0.72 0.02 260);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.7 0.14 263);
+
+  --destructive: oklch(0.7 0.18 25);
+  --destructive-foreground: oklch(0.17 0.02 264);
+  --success: oklch(0.72 0.14 155);
+  --success-foreground: oklch(0.17 0.02 264);
+  --warning: oklch(0.8 0.14 75);
+  --warning-foreground: oklch(0.2 0.04 60);
+  --info: oklch(0.72 0.11 237);
+  --info-foreground: oklch(0.17 0.02 264);
+
+  --chart-1: oklch(0.7 0.14 263);
+  --chart-2: oklch(0.72 0.1 190);
+  --chart-3: oklch(0.8 0.14 75);
+  --chart-4: oklch(0.7 0.14 320);
+  --chart-5: oklch(0.72 0.14 155);
+
+  --sidebar: oklch(0.2 0.022 264);
+  --sidebar-foreground: oklch(0.92 0.01 256);
+  --sidebar-primary: oklch(0.7 0.14 263);
+  --sidebar-primary-foreground: oklch(0.17 0.02 264);
+  --sidebar-accent: oklch(0.28 0.05 263);
+  --sidebar-accent-foreground: oklch(0.92 0.04 263);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.7 0.14 263);
+
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3);
+  --shadow-raised: 0 4px 12px -2px oklch(0 0 0 / 0.45);
+}
+
+/* Responsive page container: one max width and gutter scale for every area. */
+@utility page-container {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 80rem;
+  padding-inline: 1rem;
+
+  @variant sm {
+    padding-inline: 1.5rem;
+  }
+
+  @variant lg {
+    padding-inline: 2rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply scroll-smooth font-sans;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-heading text-balance;
+  }
+
+  /* Tight tracking only suits display sizes; it crowds word spacing in small headings. */
+  h1,
+  h2 {
+    @apply tracking-tight;
+  }
+
+  /* Visible keyboard focus for plain links and other elements without their own ring styles. */
+  a:focus-visible,
+  [tabindex]:focus-visible,
+  summary:focus-visible {
+    @apply rounded-sm outline-2 outline-offset-2 outline-ring;
+  }
+
+  /* Leave room for the sticky header when jumping to in-page anchors. */
+  [id] {
+    scroll-margin-top: 5rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

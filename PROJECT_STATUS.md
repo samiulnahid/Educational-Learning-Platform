@@ -10,21 +10,21 @@ This file records the **actual** state of the project, not the empty-folder temp
 |---|---|
 | Project | Educational Learning Platform (`LearningPlatform`) |
 | Master Instruction | Created and verified: `docs/MASTER_INSTRUCTION.md` |
-| Current phase | **Phase 0: Foundation.** F0, F1, F1.1 and the foundation reconciliation are done. **F2 has not started**; it waits for approval. |
+| Current phase | **Phase 0: Foundation.** F0, F1, F1.1 (approved 2026-11-03) and the foundation reconciliation are done. **F2 (Step 3, frontend foundation) is implemented, verified and reviewed by the user (2026-11-03).** |
 | Monorepo foundation (F0) | **Completed.** `frontend/`, `backend/`, `database/`, `infrastructure/`, `docs/`, root files and architecture docs exist. |
 | Backend foundation (F1) | **Completed.** 8 projects, Clean Architecture references, DI, EF Core + Npgsql wiring, error handling, logging, versioning, Swagger, health checks. |
 | .NET 10 migration (F1.1) | **Completed.** net10.0, SDK 10.0.114 |
-| Frontend | **Not implemented.** `frontend/` is empty. Planned for F2. |
+| Frontend | **Foundation implemented (F2).** Next.js 16.4 + React 19.3 + TypeScript 6.0 + Tailwind 4.3 + shadcn/ui. Public home page, auth page UI (disabled), Student/Admin/Marketing panel shells with empty dashboards, design system, shared states, API client foundation. No business features, no real auth, no API calls. See `frontend/README.md`. |
 | Database | **Connection and conventions only.** No tables, entities or migrations. The first ones arrive with F3/S1. |
 | Infrastructure | **Not implemented.** No Docker Compose, Dockerfiles or CI. Planned for F3. Docker is not installed. |
 | API | Platform endpoints only: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, Swagger (Development) |
 | Business modules | **Not started** (S1–S3, L1–L9, P1–P5 pending) |
-| Tests | Backend: 21 unit + 7 integration = **28 passing** (2026-11-03). Frontend and E2E tests: not started. |
-| Source control | **Git repository initialized** (branch `main`). **Initial commit: `cff27ca`.** **GitHub remote: not configured yet.** Nothing has been pushed. |
-| F2 (Frontend Foundation) | **Not started.** It waits for explicit approval. |
+| Tests | Backend: 21 unit + 7 integration = **28 passing** (2026-11-03). Frontend: Playwright smoke suite **21 passed, 1 skipped by design** (desktop + mobile, 2026-11-03). |
+| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `main` pushed and in sync with `origin/main` at `30f27d1` (verified 2026-11-03). |
+| F2 (Frontend Foundation, "Step 3") | **Implemented, verified and reviewed (2026-11-03).** Committed as `feat(frontend): implement F2 frontend foundation`; not pushed yet. Details in "F2: Frontend Foundation" below. |
 | Project root | `D:\My Dream\Educational-Learning-Platform` (renamed 2026-11-03, see below) |
-| Known issues | Docker not installed (blocks F3). See "Open Decisions / Notes". |
-| Next step | **1. Configure the GitHub remote** (on the user's instruction). **2. F2**, after approval. |
+| Known issues | Docker not installed (blocks F3). Panels are reachable without login until authentication exists. See "Open Decisions / Notes". |
+| Next step | **F3 ("Step 4"): PostgreSQL, Redis and Docker setup**, after the user reviews F2 and approves F3. |
 
 ### Folder rename (2026-11-03): completed
 
@@ -34,13 +34,13 @@ This file records the **actual** state of the project, not the empty-folder temp
   - `dotnet restore`: succeeded. `dotnet build --no-incremental`: **0 warnings, 0 errors**; all outputs are under the new path in `bin/Debug/net10.0/`. No old-path references remain in `obj/`.
   - `dotnet test`: **21/21 unit + 7/7 integration passed**.
   - Folder-name references updated in `CLAUDE.md` §1, the structure tree and note #8. No other tracked file referenced the old name.
-- **GitHub (next):** create an empty repository, add it as `origin`, and push `main`. Do this only on the user's instruction. Check that no secrets are tracked before the first push.
+- **GitHub: done.** The tracked files were checked for secrets before the first push (none found; `.env.example` holds placeholders only). `origin` is `https://github.com/samiulnahid/Educational-Learning-Platform.git`, and `main` is pushed (`cff27ca`, then `30f27d1`).
 
 ### Completed / in progress / pending
 
 | Completed | In progress | Pending |
 |---|---|---|
-| F0, F1, F1.1, Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init) | – | F2 (frontend skeleton), F3 (Docker, Hangfire, CI, first migration), S1–S3, L1–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
+| F0, F1, F1.1 (approved), Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init), folder rename, GitHub remote, F2 (reviewed) | – | F3 (Docker, PostgreSQL, Redis, Hangfire, CI, first migration), S1–S3, L1–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
 
 ## Completed Steps
 
@@ -49,9 +49,76 @@ This file records the **actual** state of the project, not the empty-folder temp
 | F0 | Monorepo folder structure, root files, architecture and convention docs, module roadmap | Done | 2026-11-03 |
 | F1 | ASP.NET Core solution with 8 projects, cross-cutting API setup, EF Core/PostgreSQL wiring, tests | Done | 2026-11-03 |
 | Audit | Context recovery and foundation audit (new session); `CLAUDE.md` created | Done | 2026-11-03 |
-| F1.1 | Migrate the backend from net8.0 to net10.0 (.NET 10 LTS) | Done, awaiting approval | 2026-11-03 |
+| F1.1 | Migrate the backend from net8.0 to net10.0 (.NET 10 LTS) | **Done and approved** (final verification below) | 2026-11-03 |
 | Doc | Original Master Instruction saved verbatim as `docs/MASTER_INSTRUCTION.md`; `CLAUDE.md` references it as the primary specification | Done (verified) | 2026-11-03 |
 | Recon | Foundation audit and reconciliation: documentation fixes D1–D6, Decision I3 (persistence via module-specific interfaces), git initialized | Done | 2026-11-03 |
+| F2 | Frontend foundation ("Step 3"): Next.js app, design system, 5 route areas, shared components, API client foundation, Playwright smoke tests | **Done, verified and reviewed** | 2026-11-03 |
+
+### F2: Frontend Foundation ("Step 3", 2026-11-03)
+
+**Step numbering.** The user's task numbering maps onto the roadmap as follows: Step 3 = **F2**; Step 4 (PostgreSQL, Redis, Docker) = **F3**; Step 5 (frontend–backend integration: real auth, sessions, API-driven screens) starts with **S1**; Step 7 (zone-wise modules) = the S/L/P modules.
+
+**Built**
+
+- Scaffolded with `create-next-app@16.4.4` in `frontend/` (npm, `src/`, App Router, Tailwind, ESLint). The `frontend/.gitkeep` placeholder was removed so the scaffold could run.
+- **Routes:** `/` (public home: hero, introduction, benefits, features, call to action; static copy, no statistics), `/login`, `/register`, `/forgot-password`, `/reset-password` (UI only; forms rendered disabled with an "Accounts are not available yet" notice), `/student`, `/admin`, `/marketing` (panel shell + dashboard empty state, `noindex`), custom 404, root `loading`/`error`/`global-error`, per-panel `loading`/`error`.
+- **Layouts:** public header with desktop nav and mobile drawer, footer; `PanelShell` with a sidebar (from `lg`), a mobile drawer, a top bar, active-link state (`aria-current`) and breadcrumbs. Navigation is configured per area in `src/config/navigation.ts`, and only existing pages are linked.
+- **Design system** (`src/styles/globals.css`, Tailwind v4 `@theme`): primary, secondary, accent, neutral, border/input/ring, and destructive/success/warning/info tokens for light and dark (`.dark`); Inter + Plus Jakarta Sans; radius scale; `shadow-card`/`shadow-raised`; `page-container`; focus styles; reduced-motion support. All checked text/background pairs meet WCAG AA in both themes (computed).
+- **Components:** 17 shadcn/ui primitives (the 15 requested + alert + breadcrumb); shared `PageHeader`, `EmptyState`, `LoadingState`, `LoadingSkeleton`, `ErrorState`, `RouteError`, `FormField`.
+- **API foundation:** `lib/api/client.ts` (fetch core + browser client, JSON, query, headers, `AbortSignal`, `X-Correlation-Id`, `credentials: "include"`), `lib/api/server.ts` (`server-only`, `API_INTERNAL_URL`), `lib/api/errors.ts` (`ApiError` preserving `code`, `traceId`, `correlationId`, field errors). Zod-validated env in `config/env.ts` / `config/env.server.ts`. No endpoint is called.
+- **Auth integration points:** `lib/auth/roles.ts` (the 4 roles and panel-access mapping). Not enforced yet.
+- **No backend changes.** The root `.env.example` gained one comment (copy the frontend section to `frontend/.env.local`).
+
+**Packages** (exact versions in `frontend/package-lock.json`): runtime `next` 16.4.4, `react`/`react-dom` 19.3.0, `radix-ui` 1.8.1, `lucide-react` 1.67, `class-variance-authority` 0.7.1, `cn` 0.5.2, `tw-animate-css` 1.4.0, `zod` 4.6.7, `server-only` 0.0.1; dev `typescript` 6.0.3, `tailwindcss` + `@tailwindcss/turbopack` 4.3.4, `eslint` 9.39.5 + `eslint-config-next` 16.4.4, `prettier` 3.9.10 + `prettier-plugin-tailwindcss` 0.8.1, `shadcn` 4.23.0 (CLI + its Tailwind CSS import), `@playwright/test` 1.64.1, `@types/*`.
+
+**Verification** (from `frontend/`, 2026-11-03)
+
+| Check | Result |
+|---|---|
+| `npm run format:check` | All files use Prettier code style |
+| `npm run lint` | 0 problems |
+| `npm run typecheck` (`next typegen && tsc --noEmit`, strict + `noUncheckedIndexedAccess`) | 0 errors |
+| `npm run build` | Succeeded; all 10 routes prerendered as static |
+| `npm run test:e2e` (production build; desktop Chrome + Pixel 7) | **21 passed, 1 skipped by design** (the link crawl runs on desktop only). Covers: home page, header nav and mobile drawer, 4 auth pages, 3 panel layouts with active nav and breadcrumbs (including the mobile drawer), custom 404 (HTTP 404), every internal link resolves, no browser console errors. |
+| Dev server console check (all pages, 1440px and 390px) | No console errors or warnings |
+| Visual check (screenshots, desktop and mobile) | Two issues fixed: panel name truncated in the sidebar logo; over-tight word spacing in small headings |
+| `npm audit --omit=dev` | 0 vulnerabilities in runtime dependencies |
+
+**Known limitations**
+
+- Panels are open to anyone until authentication exists (no guard, `noindex` only).
+- Auth pages are non-functional by design.
+- The API client has not been exercised against the running API (no endpoint is called in this step).
+- ESLint stays on v9: `eslint-plugin-react`, `-import` and `-jsx-a11y` (via `eslint-config-next`) do not support ESLint 10 yet. npm reports ESLint 9 as no longer maintained.
+- `npm audit` lists 21 low/moderate advisories in dev-only tooling (e.g. `minimatch`, `deepmerge` via lint and shadcn CLI dependencies); none in runtime dependencies.
+- Brand name, logo and marketing copy are placeholders in `src/config/site.ts` and the home page.
+- No dark-mode toggle, sitemap/robots or structured data yet.
+
+**Deferred:** F3 adds the frontend Dockerfile and CI. S1/API integration adds real auth, the `proxy.ts` route guard, session forwarding, TanStack Query, React Hook Form and OpenAPI type generation. Module pages and their navigation come with their modules.
+
+### F1.1 final verification (2026-11-03): approved
+
+Reviewed on commit `30f27d1`; no backend code was changed.
+
+| Area | Result |
+|---|---|
+| .NET 10 | `net10.0` set once in `Directory.Build.props`; SDK 10.0.114 pinned in `global.json`; central package versions on the 10.x lines |
+| Projects and layering | Exactly 8 projects; references match `backend-architecture.md` §4 and are enforced by `LayerDependencyTests` |
+| DI | `AddApplication()` → `AddInfrastructure()` → `AddApiServices()`; the Worker uses the same Application/Infrastructure registrations |
+| EF Core / PostgreSQL | One `AppDbContext`, Npgsql, snake_case, `__ef_migrations_history` in `public`, audit interceptor, fail-fast on a missing connection string |
+| Errors | `GlobalExceptionHandler` + `ProblemDetailsEnricher`: unknown route → 404 `application/problem+json` with `code`, `traceId` and `correlationId` |
+| Logging / correlation | Serilog (console template in Development, compact JSON in Production), request logging, `X-Correlation-Id` accepted, validated and echoed |
+| Versioning / Swagger | URL-segment versioning; `/swagger/v1/swagger.json` 200 in Development only |
+| Health | `/health/live` 200; `/health/ready` 503 with no PostgreSQL (expected) |
+| CORS / environments | Preflight from `http://localhost:3000` allowed with credentials in Development; no origins in base/Production settings |
+| Build / tests | `dotnet build --no-incremental`: **0 warnings, 0 errors**. **21/21 unit + 7/7 integration passed.** |
+
+Non-critical observations, deferred to the module that needs them:
+
+1. `IAppDbContext` XML comment still mentions `DbSet`s (known; fixed in the first database-dependent module, Decision I3).
+2. `ProblemDetailsEnricher` summary lists `code`, `traceId` and `instance` but not `correlationId` (comment only).
+3. `UseForwardedHeaders` has no `KnownProxies`/`KnownNetworks`, so only loopback proxies are trusted. That default is safe; trusted proxies get configured with the deployment (F3).
+4. Serilog is not yet enriched with `UserId`/`Module` (planned from S1); `/health/ready` checks PostgreSQL only (Redis arrives in F3).
 
 ### Foundation reconciliation (2026-11-03)
 
@@ -344,8 +411,7 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 
 ## Next Planned Step
 
-1. **Configure the GitHub remote**, on the user's instruction. (The root folder rename is done; see "Folder rename" above.)
-2. **F2: Frontend Skeleton & Design System.** This covers the Next.js app, Tailwind, shadcn/ui, the four layout shells, the API client, and OpenAPI type generation from `/swagger/v1/swagger.json`. It starts **only after explicit approval** from the user.
+**F3 ("Step 4"): PostgreSQL, Redis and Docker setup.** It starts **only after the user reviews F2 and explicitly approves F3**. Docker must be installed first (note #2).
 
 ## Open Decisions / Notes
 
@@ -357,7 +423,7 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 | 4 | Authentication | `AddAuthentication()`/`AddAuthorization()` are registered with no schemes. JWT, cookies and the secure-by-default fallback policy come in S1. |
 | 5 | Payment gateway | Not chosen yet. Decide before P4. |
 | 6 | Email/SMS providers | Not chosen yet. Needed for Zone 5, and possibly for password reset in S1. |
-| 7 | Source control | Git is initialized locally (branch `main`, initial commit `cff27ca`). **The GitHub remote is not configured yet.** This is the next task. |
+| 7 | Source control | **Resolved.** `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`; `main` pushed. |
 | 8 | Root folder name | **Resolved (2026-11-03).** Renamed `Lreaning Platform` → `Educational-Learning-Platform`, verified by git, build and tests. The project and solution name stays `LearningPlatform`. |
 | 9 | Master Instruction | **Resolved.** It is saved as `docs/MASTER_INSTRUCTION.md`. The Contracts edges are justified and documented in `backend-architecture.md` §4.1. |
 | 11 | Persistence access | **Decided (I3, Option B).** See `backend-architecture.md` §6.1. |

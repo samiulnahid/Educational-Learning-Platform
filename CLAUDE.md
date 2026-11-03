@@ -117,4 +117,4 @@ For each step:
 
 - Do not delete existing files or make destructive database or configuration changes without explicit approval.
 - Do not implement Zone 7 (Marketing & Commission) before Zone 3 is complete and approved. Still record the attribution data listed in roadmap §4.
-- The repository is under git (local only, no remote). Commit or push only when the user asks. Never commit `.env`, secrets or build output.
+- The repository is under git, with `origin` on GitHub (`samiulnahid/Educational-Learning-Platform`). Commit or push only when the user asks. Never commit `.env`, secrets or build output.
