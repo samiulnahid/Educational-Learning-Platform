@@ -49,11 +49,12 @@ HTTP endpoints use **attribute-routed controllers** that derive from `ApiControl
 
 ### 3.1 Integration-test database strategy
 
-- **Now (F1–F2, no Docker):** `ApiFactory` hosts the real API in memory with a connection string pointing at an unreachable port (`127.0.0.1:1`). Nothing needs a database yet, and `/health/ready` reports Unhealthy every time, so the readiness tests have a fixed, predictable result.
-- **From F3 (Docker available):**
-  - Tests use **Testcontainers** to start a throwaway PostgreSQL container (PostgreSQL 16+, matching production) once per test collection. Redis gets the same treatment when it is introduced.
-  - `ApiFactory` overrides `ConnectionStrings:Postgres` with the container's connection string.
-  - Migrations are applied before the first test, and data is reset between tests (for example with Respawn or per-test transactions, decided in F3).
+Implemented in F3. There are two test hosts in `tests/LearningPlatform.IntegrationTests/Infrastructure/`:
+
+- **`ApiFactory`** (no Docker): PostgreSQL and Redis point at an unreachable port (`127.0.0.1:1`). Used for tests that need no dependencies (API conventions, liveness), and to prove that `/health/ready` returns 503 when both dependencies are down.
+- **`ContainersApiFactory`** (Docker required): **Testcontainers** starts throwaway `postgres:18.6-alpine` and `redis:8.10.3-alpine` containers (the same images as `infrastructure/docker/compose.yaml`) once per test class, and overrides `ConnectionStrings:Postgres` and `ConnectionStrings:Redis` with their connection strings. `RedisUnavailableApiFactory` starts PostgreSQL only, to verify that readiness reports Redis separately.
+- **Deferred to the first module with tables (S1):** apply migrations before the first test, and reset data between tests (Respawn or per-test transactions, decided then). With no tables, there is nothing to migrate or reset yet.
+- `dotnet test` therefore needs a running Docker engine.
 - The database is **never mocked** in integration tests. Unit tests use fakes of the Application persistence interfaces instead.
 - CI runs both suites. Integration tests need a Docker-capable runner.
 
@@ -304,11 +305,14 @@ Every error response is `application/problem+json`:
 
 - **Logging:** Serilog with structured JSON output, enriched with `CorrelationId`, `UserId` and `Module`. Never log passwords, tokens or payment secrets.
 - **OpenAPI:** Swagger UI and `/swagger/{version}/swagger.json` are controlled by `Swagger:Enabled`. It is `true` only in `appsettings.Development.json` (and forced on in integration tests by `ApiFactory`). The base `appsettings.json` and Production set it to `false`, so Production returns 404. No Staging configuration exists yet. If a Staging environment is added, it decides explicitly whether to enable Swagger. There is one document per API version.
-- **Health:** `/health/live` (process is up) and `/health/ready` (PostgreSQL and Redis are reachable).
+- **Health:** `/health/live` (process is up) and `/health/ready` (PostgreSQL and Redis are reachable). The checks are `postgres` (EF Core `AddDbContextCheck`) and `redis` (`Infrastructure/Caching/RedisHealthCheck`, a `PING` over the shared connection), both tagged `ready`, and registered in `AddInfrastructureHealthChecks()`.
+- **Redis connection (F3):** `AddInfrastructure()` requires `ConnectionStrings:Redis` (fail fast, like PostgreSQL) and registers one shared `IConnectionMultiplexer` singleton with `AbortOnConnectFail = false`, so a Redis outage never blocks startup and the client reconnects on its own. Redis is a cache only (never a source of truth). A cache abstraction is added in Application (`ICacheService`) only when a module has a measured need.
 - **Rate limiting:** ASP.NET Core rate limiter on authentication, OTP, coupon validation and payment endpoints.
 - **Idempotency:** payment initiation requires an `Idempotency-Key` header.
 
 ## 8. Background Jobs
+
+> **Status:** planned, not implemented. Hangfire was explicitly kept out of F3. It is added when the first background-job requirement is defined. Until then the Worker is a plain host, and no `hangfire` schema exists.
 
 - **The API** enqueues jobs only (as a Hangfire client).
 - **The Worker** hosts the Hangfire server and recurring jobs.

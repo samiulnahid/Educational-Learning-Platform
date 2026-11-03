@@ -8,7 +8,7 @@ Architecture and conventions: [docs/architecture/backend-architecture.md](../doc
 | Tool | Version | Notes |
 |---|---|---|
 | .NET SDK | 10.0.1xx | Pinned in `global.json` (`10.0.114`, `rollForward: latestFeature`, so any later 10.0.x SDK also works). Check with `dotnet --version` from `backend/`. |
-| PostgreSQL | 16+ | Needed for `/health/ready` and, later, for migrations. Docker Compose arrives in step F3. |
+| Docker | Docker Desktop / Compose v2 | Runs PostgreSQL 18 and Redis 8 locally ([infrastructure/README.md](../infrastructure/README.md)). Also required by `dotnet test`: the integration tests start throwaway containers with Testcontainers. |
 
 Target framework: **net10.0 (.NET 10 LTS)**. It is set once in `Directory.Build.props`, and all eight projects inherit it (no `.csproj` sets its own). See "Upgrading the target framework" below.
 
@@ -28,12 +28,12 @@ backend/
 │   ├── LearningPlatform.Domain/          Common/ (Entity, AuditableEntity, SequentialGuid)
 │   ├── LearningPlatform.Contracts/       Common/ (PagedResponse, PagingDefaults, ErrorCodes), System/
 │   ├── LearningPlatform.Application/     Common/Abstractions, Common/Results, DependencyInjection.cs
-│   ├── LearningPlatform.Infrastructure/  Persistence/ (AppDbContext, Interceptors, Configurations, Migrations)
+│   ├── LearningPlatform.Infrastructure/  Persistence/ (AppDbContext, Interceptors, Configurations, Migrations), Caching/ (Redis health check)
 │   ├── LearningPlatform.API/             Common/ (error handling, OpenAPI, health, CORS, middleware), Controllers/V1
 │   └── LearningPlatform.Worker/          Background-job host (Hangfire from F3)
 └── tests/
     ├── LearningPlatform.UnitTests/         Architecture rules, Domain, Application, Contracts
-    └── LearningPlatform.IntegrationTests/  In-memory API host via WebApplicationFactory
+    └── LearningPlatform.IntegrationTests/  In-memory API host via WebApplicationFactory (+ Testcontainers)
 ```
 
 Project references (enforced by `tests/LearningPlatform.UnitTests/Architecture`):
@@ -55,24 +55,29 @@ These follow [Master Instruction §5.1](../docs/MASTER_INSTRUCTION.md). The only
 
 Connection strings and secrets are **never** stored in `appsettings*.json`. Provide them through either:
 
-**User secrets (recommended for local development):**
+**User secrets (recommended for local development).** Start the Docker services first ([infrastructure/README.md](../infrastructure/README.md)); the values match the root `.env` (`POSTGRES_PASSWORD`, `REDIS_PASSWORD`). Docker PostgreSQL listens on host port **5433**:
 
 ```bash
 cd backend
-dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Port=5432;Database=learning_platform;Username=lp_app;Password=<local-password>" --project src/LearningPlatform.API
-dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Port=5432;Database=learning_platform;Username=lp_app;Password=<local-password>" --project src/LearningPlatform.Worker
+dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Port=5433;Database=learning_platform;Username=lp_app;Password=<POSTGRES_PASSWORD>" --project src/LearningPlatform.API
+dotnet user-secrets set "ConnectionStrings:Redis" "localhost:6379,password=<REDIS_PASSWORD>" --project src/LearningPlatform.API
+dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Port=5433;Database=learning_platform;Username=lp_app;Password=<POSTGRES_PASSWORD>" --project src/LearningPlatform.Worker
+dotnet user-secrets set "ConnectionStrings:Redis" "localhost:6379,password=<REDIS_PASSWORD>" --project src/LearningPlatform.Worker
 ```
 
 **Environment variables (containers, CI, production):**
 
 ```bash
 ConnectionStrings__Postgres="Host=...;Port=5432;Database=...;Username=...;Password=..."
+ConnectionStrings__Redis="host:6379,password=...,ssl=true"   # StackExchange.Redis format
 ASPNETCORE_ENVIRONMENT=Production      # API
 DOTNET_ENVIRONMENT=Production          # Worker
 Cors__AllowedOrigins__0=https://www.example.com
 ```
 
-The API and the Worker **refuse to start** without `ConnectionStrings:Postgres`.
+The API and the Worker **refuse to start** without `ConnectionStrings:Postgres` or `ConnectionStrings:Redis`.
+
+Redis: `AddInfrastructure()` registers **one shared `IConnectionMultiplexer`** (singleton, created on first use, `AbortOnConnectFail = false`). If Redis is down, the app still starts, reports Redis as unhealthy and reconnects automatically. There is no cache abstraction yet; modules add one when they have a measured need (L1 academic tree first).
 
 | Setting | Development | Production |
 |---|---|---|
@@ -91,7 +96,7 @@ All commands are run from `backend/`.
 dotnet restore
 dotnet build
 
-# Run all tests
+# Run all tests (Docker must be running: the container tests use Testcontainers)
 dotnet test
 
 # Run only unit tests / integration tests
@@ -110,7 +115,7 @@ dotnet run --project src/LearningPlatform.Worker
 | Endpoint | Purpose |
 |---|---|
 | `GET /health/live` | Process is up. Always 200 while running. |
-| `GET /health/ready` | Dependencies are reachable (PostgreSQL). 200 or 503. |
+| `GET /health/ready` | Dependencies are reachable: `postgres` (EF Core `CanConnect`) and `redis` (`PING`). 200 when both are healthy, otherwise 503 with each check's status. |
 | `GET /api/v1/system/info` | Versioned API smoke endpoint: name, build version, server time |
 | `GET /swagger` | Swagger UI (Development only) |
 
@@ -131,7 +136,9 @@ curl http://localhost:5080/api/v1/system/info
 
 ## EF Core Migrations
 
-No migrations exist yet; no business entities have been created. When the first module adds entities:
+No migrations exist yet; no business entities have been created, and F3 deliberately added no empty migration. The first migration arrives with S1 (`Identity_*`). The `dotnet ef` tools build the API host, so they need both connection strings (user-secrets or environment variables), just like `dotnet run`. Verified in F3 against Docker PostgreSQL: `dotnet ef dbcontext info` reports `tcp://localhost:5433`, and `dotnet ef migrations list` reports "No migrations were found".
+
+When the first module adds entities:
 
 ```bash
 dotnet tool restore

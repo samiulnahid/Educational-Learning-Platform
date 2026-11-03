@@ -10,21 +10,22 @@ This file records the **actual** state of the project, not the empty-folder temp
 |---|---|
 | Project | Educational Learning Platform (`LearningPlatform`) |
 | Master Instruction | Created and verified: `docs/MASTER_INSTRUCTION.md` |
-| Current phase | **Phase 0: Foundation.** F0, F1, F1.1 (approved 2026-11-03) and the foundation reconciliation are done. **F2 (Step 3, frontend foundation) is implemented, verified and reviewed by the user (2026-11-03).** |
+| Current phase | **Phase 0: Foundation.** F0, F1, F1.1 (approved 2026-11-03) and the foundation reconciliation are done. F2 (Step 3, frontend foundation) is done and reviewed. **F3 (Step 4, local infrastructure: Docker PostgreSQL + Redis) is implemented, verified and reviewed (2026-11-03).** |
 | Monorepo foundation (F0) | **Completed.** `frontend/`, `backend/`, `database/`, `infrastructure/`, `docs/`, root files and architecture docs exist. |
 | Backend foundation (F1) | **Completed.** 8 projects, Clean Architecture references, DI, EF Core + Npgsql wiring, error handling, logging, versioning, Swagger, health checks. |
 | .NET 10 migration (F1.1) | **Completed.** net10.0, SDK 10.0.114 |
 | Frontend | **Foundation implemented (F2).** Next.js 16.4 + React 19.3 + TypeScript 6.0 + Tailwind 4.3 + shadcn/ui. Public home page, auth page UI (disabled), Student/Admin/Marketing panel shells with empty dashboards, design system, shared states, API client foundation. No business features, no real auth, no API calls. See `frontend/README.md`. |
-| Database | **Connection and conventions only.** No tables, entities or migrations. The first ones arrive with F3/S1. |
-| Infrastructure | **Not implemented.** No Docker Compose, Dockerfiles or CI. Planned for F3. Docker is not installed. |
-| API | Platform endpoints only: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, Swagger (Development) |
+| Database | **PostgreSQL 18.6 runs in Docker** (host port 5433). The API connects to it, and `/health/ready` checks it. **No tables, entities or migrations**: the first migration arrives with S1 (approved decision; no empty migration). |
+| Infrastructure | **Local Docker Compose (F3):** `infrastructure/docker/compose.yaml` with PostgreSQL 18.6, Redis 8.10.3 and optional pgAdmin 9.19 (`tools` profile), bound to 127.0.0.1, named volumes. Redis is wired into the backend (shared connection + readiness check). **Not yet:** Dockerfiles (API, Worker, frontend), Hangfire, CI. See `infrastructure/README.md`. |
+| API | Platform endpoints only: `/health/live`, `/health/ready` (checks `postgres` + `redis`), `GET /api/v1/system/info`, Swagger (Development) |
 | Business modules | **Not started** (S1–S3, L1–L9, P1–P5 pending) |
-| Tests | Backend: 21 unit + 7 integration = **28 passing** (2026-11-03). Frontend: Playwright smoke suite **21 passed, 1 skipped by design** (desktop + mobile, 2026-11-03). |
-| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `main` pushed and in sync with `origin/main` at `30f27d1` (verified 2026-11-03). |
-| F2 (Frontend Foundation, "Step 3") | **Implemented, verified and reviewed (2026-11-03).** Committed as `feat(frontend): implement F2 frontend foundation`; not pushed yet. Details in "F2: Frontend Foundation" below. |
+| Tests | Backend: 21 unit + 9 integration = **30 passing**, including 2 Testcontainers tests against real PostgreSQL/Redis (2026-11-03, F3). Frontend: Playwright smoke suite **21 passed, 1 skipped by design** (desktop + mobile; rerun in F3, see the port note in F3). |
+| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `main` in sync with `origin/main` at `aa188bd` (F2 commit, verified 2026-11-03). F3 committed locally as `feat(infrastructure): add local PostgreSQL and Redis setup`; **not pushed**. |
+| F2 (Frontend Foundation, "Step 3") | **Done and reviewed (2026-11-03).** Commit `aa188bd feat(frontend): implement F2 frontend foundation`, pushed. Details in "F2: Frontend Foundation" below. |
+| F3 (Local Infrastructure, "Step 4") | **Implemented, verified and reviewed (2026-11-03).** Committed locally, not pushed. Approved scope: Compose (PostgreSQL, Redis, optional pgAdmin), backend Redis support, Testcontainers tests, docs. Out of scope by decision: Dockerfiles, frontend standalone output, CI, Hangfire, migrations. Details in "F3: Local Infrastructure" below. |
 | Project root | `D:\My Dream\Educational-Learning-Platform` (renamed 2026-11-03, see below) |
-| Known issues | Docker not installed (blocks F3). Panels are reachable without login until authentication exists. See "Open Decisions / Notes". |
-| Next step | **F3 ("Step 4"): PostgreSQL, Redis and Docker setup**, after the user reviews F2 and approves F3. |
+| Known issues | Panels are reachable without login until authentication exists. Windows currently reserves TCP port ranges that include **3000** (`npm run dev`) and **3100** (Playwright); see note #12. See "Open Decisions / Notes". |
+| Next step | **S1 (Users, Roles & Authentication)**, the first module with tables and the first migration. It starts only after explicit approval. |
 
 ### Folder rename (2026-11-03): completed
 
@@ -40,7 +41,7 @@ This file records the **actual** state of the project, not the empty-folder temp
 
 | Completed | In progress | Pending |
 |---|---|---|
-| F0, F1, F1.1 (approved), Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init), folder rename, GitHub remote, F2 (reviewed) | – | F3 (Docker, PostgreSQL, Redis, Hangfire, CI, first migration), S1–S3, L1–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
+| F0, F1, F1.1 (approved), Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init), folder rename, GitHub remote, F2 (reviewed), F3 (reviewed) | – | Deferred from F3: Dockerfiles (API, Worker, frontend), CI, Hangfire. Modules: S1–S3, L1–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
 
 ## Completed Steps
 
@@ -53,6 +54,51 @@ This file records the **actual** state of the project, not the empty-folder temp
 | Doc | Original Master Instruction saved verbatim as `docs/MASTER_INSTRUCTION.md`; `CLAUDE.md` references it as the primary specification | Done (verified) | 2026-11-03 |
 | Recon | Foundation audit and reconciliation: documentation fixes D1–D6, Decision I3 (persistence via module-specific interfaces), git initialized | Done | 2026-11-03 |
 | F2 | Frontend foundation ("Step 3"): Next.js app, design system, 5 route areas, shared components, API client foundation, Playwright smoke tests | **Done, verified and reviewed** | 2026-11-03 |
+| F3 | Local infrastructure ("Step 4"): Docker Compose (PostgreSQL 18, Redis 8, optional pgAdmin), Redis connection + readiness check, Testcontainers integration tests | **Done, verified and reviewed** | 2026-11-03 |
+
+### F3: Local Infrastructure ("Step 4", 2026-11-03)
+
+**Approved decisions:**
+- Docker PostgreSQL uses host port **5433**. The existing Windows service `postgresql-x64-18` on 5432 was left untouched.
+- Hangfire is **not** part of F3: no packages, configuration, tables or schema.
+- No empty initial migration. The first migration comes with S1.
+- Out of scope: Dockerfiles, frontend `output: "standalone"`, GitHub Actions, business tables, auth and frontend/backend integration.
+
+**Built**
+
+- **`infrastructure/docker/compose.yaml`** (project `learning-platform`):
+  - `postgres:18.6-alpine`: `pg_isready` health check; volume mounted at `/var/lib/postgresql`, because PostgreSQL 18 images keep data in `/var/lib/postgresql/18/docker`.
+  - `redis:8.10.3-alpine`: `--appendonly yes --requirepass`; authenticated `redis-cli ping` health check, with the password passed through `REDISCLI_AUTH`.
+  - `dpage/pgadmin4:9.19`: profile `tools`, so it is off by default; desktop mode; server pre-registered by `infrastructure/docker/pgadmin/servers.json`.
+  - All ports are bound to `127.0.0.1`. Named volumes `postgres-data`, `redis-data` and `pgadmin-data`. Required variables fail fast (`${VAR:?}`).
+- **Backend:**
+  - `AddInfrastructure()` now also requires `ConnectionStrings:Redis` (fail fast) and registers one shared `IConnectionMultiplexer` (singleton, `AbortOnConnectFail = false`).
+  - New `Infrastructure/Caching/RedisHealthCheck.cs` (`PING`), registered as `redis` with the `ready` tag next to `postgres`.
+  - `appsettings.json` of the API and the Worker gained an empty `ConnectionStrings:Redis` placeholder.
+  - No cache abstraction, no Application changes, no new projects.
+- **Tests:**
+  - `ApiFactory` gained an unreachable Redis.
+  - The readiness test now expects `postgres` and `redis`, both Unhealthy.
+  - New `ContainersApiFactory` (Testcontainers PostgreSQL + Redis, same images as Compose) and `RedisUnavailableApiFactory` (PostgreSQL only).
+  - New tests: `Ready_WhenPostgresAndRedisAvailable_ReturnsOk` and `Ready_WhenRedisUnavailable_ReturnsServiceUnavailableAndReportsRedis`.
+- **`.env.example`:** `POSTGRES_PORT=5433`; the connection string uses port 5433; `REDIS_PASSWORD` placeholder; Redis connection string with password; pgAdmin variables. Placeholders only.
+- **Packages** (central management): `StackExchange.Redis` 3.4.31 (Infrastructure); `Testcontainers.PostgreSql` and `Testcontainers.Redis` 4.16.0 (IntegrationTests). `dotnet list package --vulnerable --include-transitive`: no vulnerable packages.
+
+**Verification** (2026-11-03)
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `docker compose ... up -d --wait` | `postgres` **healthy** (PostgreSQL 18.6; `lp_app`/`learning_platform`; 0 user tables) |
+| 2 | Redis | **healthy**; unauthenticated `PING` → `NOAUTH`/`WRONGPASS`; authenticated → `PONG` |
+| 3 | pgAdmin | Not started by a plain `up`. `--profile tools up -d --wait pgadmin` started it; `/misc/ping` 200; server "LearningPlatform (Docker)" imported; `psql` from the pgAdmin container to `postgres:5432` succeeded. Stopped afterwards. |
+| 4–6 | API (`dotnet run`, connection strings as env vars) against Docker | `/health/live` 200; `/health/ready` **200**, `postgres` + `redis` Healthy; `/api/v1/system/info` 200 |
+| 7 | Readiness with a dependency down | Redis stopped → 503 (`redis` Unhealthy, `postgres` Healthy). Redis restarted → 200 (automatic reconnect). PostgreSQL stopped → 503 (`postgres` Unhealthy). PostgreSQL restarted → 200. Both down: covered by the `ApiFactory` test (503). |
+| – | Worker | Starts with both connection strings; exits with "Connection string 'Redis' is not configured" without the Redis one |
+| – | EF Core tooling against Docker (no migration generated) | `dotnet ef dbcontext info` → Npgsql, `tcp://localhost:5433`, `learning_platform`; `dotnet ef migrations list` → "No migrations were found"; database still has 0 user tables |
+| 8–9 | `dotnet build` / `dotnet test` | **0 warnings, 0 errors**; **21/21 unit + 9/9 integration passed** (Testcontainers tests included) |
+| 10 | Frontend (unchanged) | `format:check`, `lint`, `typecheck` pass. `test:e2e` could not start its server on port 3100 (Windows-reserved, note #12). The same suite, run through a temporary scratchpad config that only changed the port to 3400: **21 passed, 1 skipped**. |
+
+**Not done (by decision):** Dockerfiles, CI, Hangfire, migrations, a cache abstraction. Test data reset (Respawn or transactions) comes with the first tables (S1).
 
 ### F2: Frontend Foundation ("Step 3", 2026-11-03)
 
@@ -411,14 +457,14 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 
 ## Next Planned Step
 
-**F3 ("Step 4"): PostgreSQL, Redis and Docker setup.** It starts **only after the user reviews F2 and explicitly approves F3**. Docker must be installed first (note #2).
+**S1 (Users, Roles & Authentication)**: the first entities, the first migration (`Identity_*`), integration-test data reset, auth pages wired to the API. S1 starts **only after explicit approval**. Dockerfiles, CI and Hangfire are scheduled separately, when the user approves them.
 
 ## Open Decisions / Notes
 
 | # | Topic | Notes |
 |---|---|---|
 | 1 | .NET version | **Resolved in F1.1.** The solution targets net10.0 with SDK 10.0.114. |
-| 2 | Docker | Docker is not installed on this machine. It is needed for F3 (PostgreSQL/Redis via Compose, and Testcontainers-based integration tests). |
+| 2 | Docker | **Resolved.** Docker 29.9.2 / Compose v5.6.1 installed (verified 2026-11-03). `dotnet test` needs Docker running (Testcontainers). |
 | 3 | Machine NuGet feed | A machine-wide feed (`sitecore.myget.org`) is unreachable. `backend/nuget.config` bypasses it for this repo. |
 | 4 | Authentication | `AddAuthentication()`/`AddAuthorization()` are registered with no schemes. JWT, cookies and the secure-by-default fallback policy come in S1. |
 | 5 | Payment gateway | Not chosen yet. Decide before P4. |
@@ -428,6 +474,8 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 | 9 | Master Instruction | **Resolved.** It is saved as `docs/MASTER_INSTRUCTION.md`. The Contracts edges are justified and documented in `backend-architecture.md` §4.1. |
 | 11 | Persistence access | **Decided (I3, Option B).** See `backend-architecture.md` §6.1. |
 | 10 | Stale README status | **Resolved in F1.1.** |
+| 12 | Windows reserved ports | Windows (WinNAT/Hyper-V) currently excludes the TCP ranges 2930–3029 and 3030–3129, among others. These include **3000** (`npm run dev`) and **3100** (`npm run test:e2e`), which then fail with `EACCES`. The ranges are dynamic and often change after a reboot. Check with `netsh int ipv4 show excludedportrange protocol=tcp`. Fix: restart `winnat` from an elevated prompt (`net stop winnat && net start winnat`), or pick other ports. No project change was made (frontend changes were out of F3 scope). |
+| 13 | Local PostgreSQL service | `postgresql-x64-18` (Windows service) runs on 5432 and is untouched. Docker PostgreSQL uses 5433; connection strings must use 5433. |
 
 ## Module Completion Tracker
 

@@ -98,7 +98,7 @@ Rules:
 1. `.env.example` is the single documented template. Every new variable is added there, with a comment, in the same change that introduces it.
 2. Real `.env` files and production secrets are never committed. In production, secrets come from the hosting platform's secret store.
 3. Backend settings must fail fast when required configuration is missing.
-   - **Current (F1):** `AddInfrastructure()` checks `ConnectionStrings:Postgres` manually and throws at startup if it is empty, in both the API and the Worker. `Cors:AllowedOrigins` and `Swagger:Enabled` are read directly from configuration and have safe defaults (no origins; Swagger off).
+   - **Current (F1, F3):** `AddInfrastructure()` checks `ConnectionStrings:Postgres` and `ConnectionStrings:Redis` manually and throws at startup if either is empty, in both the API and the Worker. `Cors:AllowedOrigins` and `Swagger:Enabled` are read directly from configuration and have safe defaults (no origins; Swagger off).
    - **Rule for new settings sections (from S1 onward, e.g. `Jwt`, `Redis`, `Cloudflare`, `Hangfire`):** bind each one to a strongly-typed `Options` class with `AddOptions<T>().Bind(...).ValidateDataAnnotations()` (or a validator) and `.ValidateOnStart()`.
 4. Frontend environment access goes through one typed module (`src/config/env.ts`) that validates the values with Zod. Components do not read `process.env` directly.
 5. Environment names: `Development`, `Staging`, `Production`.

@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "LearningPlatform (Docker)",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "learning_platform",
+      "Username": "lp_app",
+      "SSLMode": "prefer"
+    }
+  }
+}

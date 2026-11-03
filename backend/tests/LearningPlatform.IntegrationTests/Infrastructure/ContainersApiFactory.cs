@@ -1,0 +1,65 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Testcontainers.PostgreSql;
+using Testcontainers.Redis;
+
+namespace LearningPlatform.IntegrationTests.Infrastructure;
+
+/// <summary>
+/// Hosts the real API in memory against throwaway PostgreSQL and Redis containers started by
+/// Testcontainers (requires a running Docker engine). The images match infrastructure/docker/compose.yaml.
+/// The containers are started once per test class and removed afterwards.
+/// </summary>
+public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    public const string PostgresImage = "postgres:18.6-alpine";
+    public const string RedisImage = "redis:8.10.3-alpine";
+
+    private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(PostgresImage)
+        .WithDatabase("learning_platform_tests")
+        .Build();
+
+    private readonly RedisContainer? _redis;
+
+    public ContainersApiFactory()
+    {
+        _redis = StartRedis ? new RedisBuilder(RedisImage).Build() : null;
+    }
+
+    /// <summary>
+    /// When false, Redis points at an unreachable port so tests can observe a partially unhealthy API.
+    /// </summary>
+    protected virtual bool StartRedis => true;
+
+    public async Task InitializeAsync()
+    {
+        await Task.WhenAll(
+            _postgres.StartAsync(),
+            _redis?.StartAsync() ?? Task.CompletedTask);
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+        builder.UseSetting("ConnectionStrings:Postgres", _postgres.GetConnectionString());
+        builder.UseSetting("ConnectionStrings:Redis", _redis?.GetConnectionString() ?? ApiFactory.UnreachableRedis);
+    }
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await _postgres.DisposeAsync();
+        if (_redis is not null)
+        {
+            await _redis.DisposeAsync();
+        }
+    }
+}
+
+/// <summary>
+/// Real PostgreSQL container, unreachable Redis.
+/// </summary>
+public sealed class RedisUnavailableApiFactory : ContainersApiFactory
+{
+    protected override bool StartRedis => false;
+}

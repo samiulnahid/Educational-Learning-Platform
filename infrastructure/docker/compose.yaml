@@ -1,0 +1,77 @@
+# LearningPlatform: local development infrastructure (step F3).
+#
+# Run from the repository root so the root .env is used for variable substitution:
+#   docker compose -f infrastructure/docker/compose.yaml --env-file .env up -d
+#
+# Services:
+#   postgres  PostgreSQL 18      127.0.0.1:${POSTGRES_PORT} (default 5433; 5432 is left to a local install)
+#   redis     Redis 8            127.0.0.1:${REDIS_PORT}    (default 6379)
+#   pgadmin   pgAdmin 4          127.0.0.1:${PGADMIN_PORT}  (default 5050), only with --profile tools
+#
+# Data lives in named volumes. `docker compose ... down` keeps it; `down -v` DELETES it.
+# See infrastructure/README.md.
+
+name: learning-platform
+
+services:
+  postgres:
+    image: postgres:18.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>/docker, so mount the parent.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:8.10.3-alpine
+    restart: unless-stopped
+    environment:
+      # Read by redis-cli in the health check, so the password never appears on a command line.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    # Append-only persistence; password required even though the port is bound to localhost only.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$${REDISCLI_AUTH}\""]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  pgadmin:
+    image: dpage/pgadmin4:9.19
+    profiles: ["tools"]
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:?Set PGADMIN_DEFAULT_EMAIL in .env}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:?Set PGADMIN_DEFAULT_PASSWORD in .env}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "127.0.0.1:${PGADMIN_PORT:-5050}:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+      # Pre-registers the "LearningPlatform (Docker)" server; the password is entered on first connect.
+      - ./pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  redis-data:
+  pgadmin-data:

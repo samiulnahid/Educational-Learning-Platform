@@ -19,7 +19,7 @@ public sealed class HealthEndpointTests(ApiFactory factory) : IClassFixture<ApiF
     }
 
     [Fact]
-    public async Task Ready_WhenDatabaseUnreachable_ReturnsServiceUnavailable()
+    public async Task Ready_WhenDependenciesUnreachable_ReturnsServiceUnavailable()
     {
         using var client = factory.CreateClient();
 
@@ -28,7 +28,9 @@ public sealed class HealthEndpointTests(ApiFactory factory) : IClassFixture<ApiF
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("Unhealthy", body.RootElement.GetProperty("status").GetString());
-        var check = Assert.Single(body.RootElement.GetProperty("checks").EnumerateArray());
-        Assert.Equal("postgres", check.GetProperty("name").GetString());
+        var checks = body.RootElement.GetProperty("checks").EnumerateArray()
+            .ToDictionary(c => c.GetProperty("name").GetString()!, c => c.GetProperty("status").GetString());
+        Assert.Equal(["postgres", "redis"], checks.Keys.Order());
+        Assert.All(checks.Values, status => Assert.Equal("Unhealthy", status));
     }
 }

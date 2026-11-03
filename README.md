@@ -85,20 +85,20 @@ dotnet test
 dotnet run --project src/LearningPlatform.API --launch-profile http   # http://localhost:5080/swagger
 ```
 
-**Full stack (after F2/F3):** local development will look like this:
+**Full stack (local development, since F3):**
 
 ```bash
-# 1. Copy environment template
+# 1. Copy the environment template (placeholder values; .env is git-ignored)
 cp .env.example .env
 
-# 2. Start PostgreSQL + Redis
-docker compose -f infrastructure/docker/docker-compose.yml up -d
+# 2. Start PostgreSQL (host port 5433) + Redis (6379)
+docker compose -f infrastructure/docker/compose.yaml --env-file .env up -d --wait
 
-# 3. Backend
-dotnet run --project backend/src/LearningPlatform.API
+# 3. Backend: set ConnectionStrings:Postgres and :Redis once with dotnet user-secrets (backend/README.md), then
+cd backend && dotnet run --project src/LearningPlatform.API --launch-profile http
 
 # 4. Frontend
 cd frontend && npm install && npm run dev
 ```
 
-These commands will be confirmed and kept up to date in this README and in `PROJECT_STATUS.md` as each step lands.
+Infrastructure details (pgAdmin, logs, shutdown, data reset, troubleshooting): [infrastructure/README.md](infrastructure/README.md).
