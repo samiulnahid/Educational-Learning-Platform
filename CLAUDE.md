@@ -8,7 +8,7 @@ Permanent instructions for Claude Code sessions on this repository.
 
 An educational learning platform for students from **Class 5 to Class 12**. It covers video lessons, notes, question banks, quizzes, tests, progress tracking, revision, and class-wise subscriptions. It is a **monorepo**: `frontend/` (Next.js) and `backend/` (ASP.NET Core) are developed together.
 
-The folder on disk is named `Lreaning Platform` (a typo). The project name is `LearningPlatform`. Do not rename the folder unless asked.
+The project root folder is **`D:\My Dream\Educational-Learning-Platform`**. It was renamed on 2026-11-03 from `Lreaning Platform` (a typo); see `PROJECT_STATUS.md` → "Folder rename". The project and solution name is `LearningPlatform`. Do not rename anything else.
 
 ## 2. Before Any Change (every session, every task)
 

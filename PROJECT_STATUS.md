@@ -20,9 +20,21 @@ This file records the **actual** state of the project, not the empty-folder temp
 | API | Platform endpoints only: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, Swagger (Development) |
 | Business modules | **Not started** (S1–S3, L1–L9, P1–P5 pending) |
 | Tests | Backend: 21 unit + 7 integration = **28 passing** (2026-11-03). Frontend and E2E tests: not started. |
-| Source control | Git initialized locally with an initial commit (2026-11-03). No remote. |
+| Source control | **Git repository initialized** (branch `main`). **Initial commit: `cff27ca`.** **GitHub remote: not configured yet.** Nothing has been pushed. |
+| F2 (Frontend Foundation) | **Not started.** It waits for explicit approval. |
+| Project root | `D:\My Dream\Educational-Learning-Platform` (renamed 2026-11-03, see below) |
 | Known issues | Docker not installed (blocks F3). See "Open Decisions / Notes". |
-| Next step | **F2: Frontend Skeleton & Design System**, after approval |
+| Next step | **1. Configure the GitHub remote** (on the user's instruction). **2. F2**, after approval. |
+
+### Folder rename (2026-11-03): completed
+
+- The root folder was renamed outside VS Code from `D:\My Dream\Lreaning Platform` to `D:\My Dream\Educational-Learning-Platform`. (An earlier attempt from inside the session failed with "Access to the path is denied", because VS Code held files open.)
+- **Verified after the rename:**
+  - git: branch `main`, HEAD `cff27ca`, one commit, `git fsck --full` clean. The uncommitted `CLAUDE.md` and `PROJECT_STATUS.md` changes were preserved.
+  - `dotnet restore`: succeeded. `dotnet build --no-incremental`: **0 warnings, 0 errors**; all outputs are under the new path in `bin/Debug/net10.0/`. No old-path references remain in `obj/`.
+  - `dotnet test`: **21/21 unit + 7/7 integration passed**.
+  - Folder-name references updated in `CLAUDE.md` §1, the structure tree and note #8. No other tracked file referenced the old name.
+- **GitHub (next):** create an empty repository, add it as `origin`, and push `main`. Do this only on the user's instruction. Check that no secrets are tracked before the first push.
 
 ### Completed / in progress / pending
 
@@ -210,7 +222,7 @@ Test packages (xUnit 2.9.3, Microsoft.NET.Test.Sdk 17.14.1, NetArchTest 1.3.2) a
 ### Current project structure
 
 ```
-Lreaning Platform/                 (folder name typo on disk; project name is LearningPlatform)
+Educational-Learning-Platform/     (project root; project name is LearningPlatform)
 ├── backend/                       LearningPlatform.sln, 8 projects (src × 6, tests × 2)
 ├── frontend/                      empty (.gitkeep): F2 not started
 ├── database/{seeds,scripts}/      empty
@@ -332,7 +344,8 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 
 ## Next Planned Step
 
-**F2: Frontend Skeleton & Design System.** This covers the Next.js app, Tailwind, shadcn/ui, the four layout shells, the API client, and OpenAPI type generation from `/swagger/v1/swagger.json`. It starts **only after explicit approval** from the user.
+1. **Configure the GitHub remote**, on the user's instruction. (The root folder rename is done; see "Folder rename" above.)
+2. **F2: Frontend Skeleton & Design System.** This covers the Next.js app, Tailwind, shadcn/ui, the four layout shells, the API client, and OpenAPI type generation from `/swagger/v1/swagger.json`. It starts **only after explicit approval** from the user.
 
 ## Open Decisions / Notes
 
@@ -344,8 +357,8 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 | 4 | Authentication | `AddAuthentication()`/`AddAuthorization()` are registered with no schemes. JWT, cookies and the secure-by-default fallback policy come in S1. |
 | 5 | Payment gateway | Not chosen yet. Decide before P4. |
 | 6 | Email/SMS providers | Not chosen yet. Needed for Zone 5, and possibly for password reset in S1. |
-| 7 | Source control | **Resolved.** Git is initialized locally (branch `main`). No remote is configured. |
-| 8 | Root folder name | The folder on disk is `Lreaning Platform`; the project name is `LearningPlatform`. |
+| 7 | Source control | Git is initialized locally (branch `main`, initial commit `cff27ca`). **The GitHub remote is not configured yet.** This is the next task. |
+| 8 | Root folder name | **Resolved (2026-11-03).** Renamed `Lreaning Platform` → `Educational-Learning-Platform`, verified by git, build and tests. The project and solution name stays `LearningPlatform`. |
 | 9 | Master Instruction | **Resolved.** It is saved as `docs/MASTER_INSTRUCTION.md`. The Contracts edges are justified and documented in `backend-architecture.md` §4.1. |
 | 11 | Persistence access | **Decided (I3, Option B).** See `backend-architecture.md` §6.1. |
 | 10 | Stale README status | **Resolved in F1.1.** |
