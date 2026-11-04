@@ -10,7 +10,7 @@ This file records the **actual** state of the project, not the empty-folder temp
 |---|---|
 | Project | Educational Learning Platform (`LearningPlatform`) |
 | Master Instruction | Created and verified: `docs/MASTER_INSTRUCTION.md` |
-| Current phase | **Phase 0: Foundation.** F0–F3, Step 5 and S1-00 (architecture) are done and approved. **F4 Localization Foundation completed (F4.1–F4.6, 2026-11-04):** F4.1–F4.5 approved; F4.6 (documentation) verified, awaiting review. Next: S1, after explicit approval. |
+| Current phase | **Phase 0: Foundation.** F0–F3, Step 5 and S1-00 (architecture) are done and approved. **F4 Localization Foundation completed (F4.1–F4.6, 2026-11-04):** all six phases reviewed, approved and committed locally. S1 has **not** started. Next: the S1-00 readiness audit, after explicit approval. |
 | Monorepo foundation (F0) | **Completed.** `frontend/`, `backend/`, `database/`, `infrastructure/`, `docs/`, root files and architecture docs exist. |
 | Backend foundation (F1) | **Completed.** 8 projects, Clean Architecture references, DI, EF Core + Npgsql wiring, error handling, logging, versioning, Swagger, health checks. |
 | .NET 10 migration (F1.1) | **Completed.** net10.0, SDK 10.0.114 |
@@ -20,13 +20,13 @@ This file records the **actual** state of the project, not the empty-folder temp
 | API | Platform endpoints only, on **http://localhost:15080**: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, `GET /api/v1/system/health` (typed, sanitized), `GET /api/v1/localization` (F4), Swagger (Development). Request localization (`Accept-Language` → platform default, `Content-Language`), localized ProblemDetails, NFC input. Global FluentValidation action filter; CORS restricted to explicit origins (dev 15300, e2e 15400). See `docs/api/README.md`. |
 | Business modules | **Not started.** Approved order (F4 done): S1 (SZ-01/02/06) → S2 (SZ-03/07/08) → L1 (LZ-01) → S4 (SZ-04) → S3 (SZ-05) → remaining L → P. See `docs/modules/module-roadmap.md`. |
 | Tests | F4.5, 2026-11-04: backend `npm run test:backend` **84 passed** (37 unit + 47 integration, Testcontainers included). Frontend `npm run test:e2e` **120 passed, 3 skipped by design** (desktop, mobile, proxy) in each of 5 consecutive runs; `npm run test:e2e:api` **5 passed**. The formerly intermittent switcher test is fixed (root cause in `proxy.ts`, see "F4.5" below). |
-| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `origin/main` is at `c2fbb63` (Step 5). Local `main` is 3 commits ahead (approved, **not pushed**): `16b5abf` S1-00 docs, `a72c130` F4.1 route moves, `7604ebe` F4.1–F4.4. F4.5 and F4.6 changes are **uncommitted**. |
+| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `origin/main` is at `c2fbb63` (Step 5). **Checkpoint 2026-11-04:** local `main` is **5 commits ahead**, all approved and committed, **not pushed** (push pending, not yet authorized): `16b5abf` S1-00 docs, `a72c130` F4.1 route moves, `7604ebe` F4.1–F4.4, `dd37f37` F4.5 (proxy fix + bilingual tests), `4803974` F4.6 (documentation). Working tree clean after `4803974`, apart from this checkpoint update of `PROJECT_STATUS.md` (uncommitted). |
 | F2 (Frontend Foundation, "Step 3") | **Done and reviewed (2026-11-03).** Commit `aa188bd feat(frontend): implement F2 frontend foundation`, pushed. Details in "F2: Frontend Foundation" below. |
 | Step 5 (Frontend ↔ backend integration) | **Implemented, verified and approved (2026-11-04).** Committed as `c2fbb63 feat(integration): connect Next.js frontend with ASP.NET Core API` and pushed. Details in "Step 5: Frontend and Backend Integration" below. |
 | F3 (Local Infrastructure, "Step 4") | **Implemented, verified and reviewed (2026-11-03).** Committed (`813a068`) and pushed. Approved scope: Compose (PostgreSQL, Redis, optional pgAdmin), backend Redis support, Testcontainers tests, docs. Out of scope by decision: Dockerfiles, frontend standalone output, CI, Hangfire, migrations. Details in "F3: Local Infrastructure" below. |
 | Project root | `D:\My Dream\Educational-Learning-Platform` (renamed 2026-11-03, see below) |
 | Known issues | Panels are reachable without login until authentication exists. Localization limitations (draft Bangla texts pending native-speaker review, the 404/`/dev/health`/panel title gaps, e2e coverage gaps): `docs/architecture/localization.md` §9. Windows reserves TCP port blocks below 15000 on this machine, so all app ports are above 15000 (note #12); the Docker ports 5433/6379/5050 are below it and could be reserved after a reboot (override in `.env`). |
-| Next step | **User review of F4.6**, then the commit of F4.5 + F4.6 if requested. Then **S1** planning, only after explicit approval. |
+| Next step | **S1-00 readiness audit** (not yet performed; read-only), only after explicit approval; then S1 implementation after approval. Approved order: **F4 (done) → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules.** Pushing the 5 local commits needs separate approval. |
 
 ### Folder rename (2026-11-03): completed
 
@@ -60,8 +60,8 @@ This file records the **actual** state of the project, not the empty-folder temp
 | S1-00 | Security Zone and localization architecture (docs only) | **Approved** | 2026-11-04 |
 | F4.1–F4.3 | Localization PoC, backend localization (first migration), frontend i18n infrastructure | **Approved** | 2026-11-04 |
 | F4.4 | All interface text in Bangla and English, lint rule, content tests | **Completed and approved** | 2026-11-04 |
-| F4.5 | Full tests in both languages; proxy fix for the language-cookie race | **Completed and approved** | 2026-11-04 |
-| F4.6 | Documentation and status for F4 | **Completed (verified), awaiting review** | 2026-11-04 |
+| F4.5 | Full tests in both languages; proxy fix for the language-cookie race | **Completed and approved** (committed `dd37f37`) | 2026-11-04 |
+| F4.6 | Documentation and status for F4 | **Completed and approved** (committed `4803974`) | 2026-11-04 |
 
 ### F4: Localization Foundation (completed 2026-11-04)
 
@@ -72,7 +72,7 @@ This file records the **actual** state of the project, not the empty-folder temp
 | F4.3 | Frontend infrastructure: `next-intl`, `proxy.ts` language routing, `lp_locale` cookie, switcher, SEO alternates, Bengali font, Western-digit formats, `i18n:check` | Approved |
 | F4.4 | Interface text in both languages (below) | **Completed and approved** |
 | F4.5 | Full tests in both languages, plus the approved `proxy.ts` cookie-race fix (below) | **Completed and approved** |
-| F4.6 | Documentation and status (below) | **Completed (verified), awaiting review** |
+| F4.6 | Documentation and status (below) | **Completed and approved** |
 
 #### F4.4: interface text (completed and approved 2026-11-04, after a correction pass)
 
@@ -154,7 +154,7 @@ This file records the **actual** state of the project, not the empty-folder temp
   - **Unchanged known issues:** the 404 title, the `/dev/health` title and the panel titles (see F4.4); the Bangla texts still need native-speaker review.
 - **Not changed in F4.5:** backend, database, migrations, Docker, authentication, API contracts and all other application code; the only application change is the approved `proxy.ts` fix. Nothing committed or pushed.
 
-#### F4.6: documentation and status (completed and verified 2026-11-04, awaiting review)
+#### F4.6: documentation and status (completed and approved 2026-11-04)
 
 - **Approach (decisions D1–D5):**
   - `docs/architecture/localization.md` is the single detailed reference, describing the implementation as built: routing and cookie (§3.1), the cookie-race fix and browser compatibility (§3.2), testing (§8) and known limitations (§9). Other documents summarize and link.
@@ -734,7 +734,7 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 
 ## Next Planned Step
 
-**F4 is completed** (see "F4: Localization Foundation" above). After the review of F4.6 (and the commit, if requested), **S1** planning starts **only after explicit approval**. After F4: **S1** (SZ-01 + SZ-02 + SZ-06) per `docs/modules/security-zone.md`. Dockerfiles, CI and Hangfire are scheduled separately, when the user approves them.
+**F4 is completed and committed** (see "F4: Localization Foundation" above). The next task is the **S1-00 readiness audit** (read-only, not yet performed), which starts **only after explicit approval**; S1 implementation follows only after a further approval. Approved order: F4 → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules. After F4: **S1** (SZ-01 + SZ-02 + SZ-06) per `docs/modules/security-zone.md`. Dockerfiles, CI and Hangfire are scheduled separately, when the user approves them.
 
 ## Open Decisions / Notes
 
