@@ -39,16 +39,23 @@ function SheetOverlay({
   );
 }
 
+/**
+ * The close button's accessible name is passed in by the (localized) caller: `closeLabel` is
+ * required whenever the button is shown, so no untranslated default can reach users.
+ */
+type SheetCloseButtonProps =
+  { showCloseButton?: true; closeLabel: string } | { showCloseButton: false; closeLabel?: string };
+
 function SheetContent({
   className,
   children,
   side = "right",
   showCloseButton = true,
+  closeLabel,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
-  showCloseButton?: boolean;
-}) {
+} & SheetCloseButtonProps) {
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -66,7 +73,7 @@ function SheetContent({
           <SheetPrimitive.Close data-slot="sheet-close" asChild>
             <Button variant="ghost" className="absolute top-3 right-3" size="icon-sm">
               <XIcon />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{closeLabel}</span>
             </Button>
           </SheetPrimitive.Close>
         )}

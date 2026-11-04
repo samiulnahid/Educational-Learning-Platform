@@ -3,10 +3,12 @@ import { cn } from "cn";
 import { Slot } from "radix-ui";
 import { ChevronRightIcon, MoreHorizontalIcon } from "lucide-react";
 
-function Breadcrumb({ className, ...props }: React.ComponentProps<"nav">) {
-  return (
-    <nav aria-label="breadcrumb" data-slot="breadcrumb" className={cn(className)} {...props} />
-  );
+/** `aria-label` is required and passed in by the (localized) caller, e.g. "Breadcrumb". */
+function Breadcrumb({
+  className,
+  ...props
+}: React.ComponentProps<"nav"> & { "aria-label": string }) {
+  return <nav data-slot="breadcrumb" className={cn(className)} {...props} />;
 }
 
 function BreadcrumbList({ className, ...props }: React.ComponentProps<"ol">) {
@@ -77,7 +79,12 @@ function BreadcrumbSeparator({ children, className, ...props }: React.ComponentP
   );
 }
 
-function BreadcrumbEllipsis({ className, ...props }: React.ComponentProps<"span">) {
+/** `label` is the screen-reader text (e.g. "More"), passed in by the localized caller. */
+function BreadcrumbEllipsis({
+  className,
+  label,
+  ...props
+}: React.ComponentProps<"span"> & { label: string }) {
   return (
     <span
       data-slot="breadcrumb-ellipsis"
@@ -87,7 +94,7 @@ function BreadcrumbEllipsis({ className, ...props }: React.ComponentProps<"span"
       {...props}
     >
       <MoreHorizontalIcon />
-      <span className="sr-only">More</span>
+      <span className="sr-only">{label}</span>
     </span>
   );
 }

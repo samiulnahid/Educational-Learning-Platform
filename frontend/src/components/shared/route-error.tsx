@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 
 import { ErrorState } from "@/components/shared/error-state";
 import { Button } from "@/components/ui/button";
+import { Link } from "@/i18n/link";
 import { getUserFacingMessage } from "@/lib/api/errors";
 
 type RouteErrorProps = {
@@ -24,9 +25,12 @@ export function RouteError({
   error,
   retry,
   homeHref = "/",
-  homeLabel = "Go to homepage",
+  homeLabel,
   className,
 }: RouteErrorProps) {
+  const t = useTranslations("common.routeError");
+  const tErrors = useTranslations("common.apiErrors");
+
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -40,12 +44,13 @@ export function RouteError({
     <ErrorState
       headingLevel="h1"
       className={className}
-      message={getUserFacingMessage(error)}
+      title={t("title")}
+      message={getUserFacingMessage(error, tErrors)}
       reference={digest}
       onRetry={retry}
       actions={
         <Button asChild variant="outline">
-          <Link href={homeHref}>{homeLabel}</Link>
+          <Link href={homeHref}>{homeLabel ?? t("home")}</Link>
         </Button>
       }
     />

@@ -39,14 +39,20 @@ function DialogOverlay({
   );
 }
 
+/**
+ * Close-button labels are passed in by the (localized) caller: `closeLabel` is required whenever a
+ * close button is shown, so no untranslated default can reach users.
+ */
+type DialogCloseButtonProps =
+  { showCloseButton?: true; closeLabel: string } | { showCloseButton: false; closeLabel?: string };
+
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  closeLabel,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & {
-  showCloseButton?: boolean;
-}) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & DialogCloseButtonProps) {
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -63,7 +69,7 @@ function DialogContent({
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button variant="ghost" className="absolute top-2 right-2" size="icon-sm">
               <XIcon />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{closeLabel}</span>
             </Button>
           </DialogPrimitive.Close>
         )}
@@ -81,11 +87,13 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 function DialogFooter({
   className,
   showCloseButton = false,
+  closeLabel,
   children,
   ...props
-}: React.ComponentProps<"div"> & {
-  showCloseButton?: boolean;
-}) {
+}: React.ComponentProps<"div"> &
+  (
+    { showCloseButton: true; closeLabel: string } | { showCloseButton?: false; closeLabel?: string }
+  )) {
   return (
     <div
       data-slot="dialog-footer"
@@ -98,7 +106,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close asChild>
-          <Button variant="outline">Close</Button>
+          <Button variant="outline">{closeLabel}</Button>
         </DialogPrimitive.Close>
       )}
     </div>

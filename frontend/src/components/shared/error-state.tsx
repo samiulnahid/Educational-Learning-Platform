@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
 import { CircleAlertIcon, RotateCcwIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
 
 type ErrorStateProps = {
+  /** Defaults to "Something went wrong" (localized). */
   title?: string;
   /** A user-facing message. Never pass stack traces or raw server errors. */
   message?: ReactNode;
@@ -18,16 +20,17 @@ type ErrorStateProps = {
   className?: string;
 };
 
-/** Displays a recoverable error with an optional retry action. */
+/** Displays a recoverable error with an optional retry action. Default texts are localized. */
 export function ErrorState({
-  title = "Something went wrong",
-  message = "We couldn't load this content. Please try again.",
+  title,
+  message,
   onRetry,
   reference,
   actions,
   headingLevel: Heading = "h2",
   className,
 }: ErrorStateProps) {
+  const t = useTranslations("common");
   return (
     <div
       role="alert"
@@ -39,11 +42,20 @@ export function ErrorState({
       <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
         <CircleAlertIcon className="size-6" aria-hidden="true" />
       </div>
-      <Heading className="text-lg font-semibold">{title}</Heading>
-      <p className="mt-2 max-w-md text-sm text-muted-foreground">{message}</p>
+      <Heading className="text-lg font-semibold">{title ?? t("states.errorTitle")}</Heading>
+      <p className="mt-2 max-w-md text-sm text-muted-foreground">
+        {message ?? t("states.errorMessage")}
+      </p>
       {reference ? (
         <p className="mt-3 text-xs text-muted-foreground">
-          Reference: <code className="font-mono">{reference}</code>
+          {t.rich("states.reference", {
+            id: reference,
+            code: (chunks) => (
+              <code translate="no" className="font-mono">
+                {chunks}
+              </code>
+            ),
+          })}
         </p>
       ) : null}
       {onRetry || actions ? (
@@ -51,7 +63,7 @@ export function ErrorState({
           {onRetry ? (
             <Button onClick={onRetry}>
               <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
-              Try again
+              {t("actions.tryAgain")}
             </Button>
           ) : null}
           {actions}

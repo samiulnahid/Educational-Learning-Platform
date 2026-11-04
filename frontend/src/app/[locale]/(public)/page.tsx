@@ -1,4 +1,4 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRightIcon,
@@ -16,22 +16,25 @@ import {
   TrendingUpIcon,
   VideoIcon,
 } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { publicAuthLinks } from "@/config/navigation";
 import { siteConfig } from "@/config/site";
+import { Link } from "@/i18n/link";
+import { enableStaticLocale, localeAlternates } from "@/i18n/server";
 
 /*
- * Static marketing copy for the home page. It describes what the platform is designed to offer
- * (Master Instruction Part 2) and deliberately contains no statistics, ratings or testimonials.
- * CMS-managed content replaces it in a later zone.
+ * Static marketing copy for the home page (messages/<locale>/public.json). It describes what the
+ * platform is designed to offer (Master Instruction Part 2) and deliberately contains no statistics,
+ * ratings or testimonials. CMS-managed content replaces it in a later zone.
  */
 
 type Highlight = {
+  /** Key below `intro.points`, `benefits.items` or `features.items` in public.json. */
+  key: string;
   icon: LucideIcon;
-  title: string;
-  description: string;
 };
 
 const classes = Array.from(
@@ -40,84 +43,40 @@ const classes = Array.from(
 );
 
 const introductionPoints: Highlight[] = [
-  {
-    icon: LayersIcon,
-    title: "Organised by class",
-    description:
-      "Every subject is arranged by chapter and topic, so the next step is always clear.",
-  },
-  {
-    icon: TimerIcon,
-    title: "Learn at your own pace",
-    description: "Short lessons fit around school, homework and exam preparation.",
-  },
-  {
-    icon: TargetIcon,
-    title: "Focused on understanding",
-    description: "Lessons, notes and practice work together to build real understanding.",
-  },
+  { key: "organisedByClass", icon: LayersIcon },
+  { key: "ownPace", icon: TimerIcon },
+  { key: "understanding", icon: TargetIcon },
 ];
 
 const benefits: Highlight[] = [
-  {
-    icon: LightbulbIcon,
-    title: "Clear concepts",
-    description:
-      "Topics are explained step by step, with examples that connect ideas to the problems students meet in class.",
-  },
-  {
-    icon: RepeatIcon,
-    title: "Regular practice",
-    description:
-      "Practice questions after each topic turn new knowledge into confidence before tests and exams.",
-  },
-  {
-    icon: TrendingUpIcon,
-    title: "Visible progress",
-    description: "Students can see what they have completed and which areas still need attention.",
-  },
-  {
-    icon: RefreshCwIcon,
-    title: "Smarter revision",
-    description:
-      "Revision focuses on the questions a student found difficult, so study time is spent where it matters.",
-  },
+  { key: "clearConcepts", icon: LightbulbIcon },
+  { key: "regularPractice", icon: RepeatIcon },
+  { key: "visibleProgress", icon: TrendingUpIcon },
+  { key: "smarterRevision", icon: RefreshCwIcon },
 ];
 
 const features: Highlight[] = [
-  {
-    icon: VideoIcon,
-    title: "Video lessons",
-    description: "Short, focused video lessons for each topic, ready to watch on any device.",
-  },
-  {
-    icon: BookOpenTextIcon,
-    title: "Study notes & formula sheets",
-    description: "Concise notes, worked examples and formula sheets for quick reference.",
-  },
-  {
-    icon: FileQuestionIcon,
-    title: "Question bank",
-    description: "Multiple-choice and creative questions organised by chapter and topic.",
-  },
-  {
-    icon: ClipboardCheckIcon,
-    title: "Quizzes & tests",
-    description: "Practise with quizzes and timed tests that mirror real exam conditions.",
-  },
-  {
-    icon: ChartLineIcon,
-    title: "Results & progress",
-    description: "Results for every attempt and a clear picture of progress in each subject.",
-  },
-  {
-    icon: NotebookPenIcon,
-    title: "Mistake-based revision",
-    description: "Mistakes are collected automatically and turned into personal revision sets.",
-  },
+  { key: "videoLessons", icon: VideoIcon },
+  { key: "notes", icon: BookOpenTextIcon },
+  { key: "questionBank", icon: FileQuestionIcon },
+  { key: "quizzes", icon: ClipboardCheckIcon },
+  { key: "results", icon: ChartLineIcon },
+  { key: "mistakeRevision", icon: NotebookPenIcon },
 ];
 
-export default function HomePage() {
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const locale = await enableStaticLocale(params);
+  return {
+    alternates: localeAlternates(locale, "/"),
+  };
+}
+
+export default async function HomePage({ params }: { params: Promise<{ locale: string }> }) {
+  await enableStaticLocale(params);
   return (
     <>
       <HeroSection />
@@ -130,38 +89,42 @@ export default function HomePage() {
 }
 
 function HeroSection() {
+  const t = useTranslations("public.hero");
+  const tClasses = useTranslations("common.classes");
+  const ordinal = (number: number) => tClasses("ordinal", { number });
+
   return (
     <section aria-labelledby="hero-heading" className="border-b bg-secondary/40">
       <div className="page-container py-16 sm:py-24">
         <div className="mx-auto max-w-3xl text-center">
-          <Badge variant="secondary" className="mb-6 h-6 px-3">
-            For students from Class {siteConfig.classRange.from} to Class {siteConfig.classRange.to}
+          <Badge variant="secondary" className="mb-6 h-auto min-h-6 px-3 whitespace-normal">
+            {t("badge", {
+              from: ordinal(siteConfig.classRange.from),
+              to: ordinal(siteConfig.classRange.to),
+            })}
           </Badge>
           <h1 id="hero-heading" className="text-4xl font-bold sm:text-5xl lg:text-6xl">
-            Learn with clarity, one topic at a time
+            {t("title")}
           </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">
-            Video lessons, study notes, practice and revision in one place, organised by class,
-            subject, chapter and topic so every student knows what to learn next.
-          </p>
+          <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">{t("description")}</p>
           <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
               <Link href={publicAuthLinks.register.href}>
-                Get started
+                {t("getStarted")}
                 <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline">
-              <Link href="/#features">Explore features</Link>
+              <Link href="/#features">{t("exploreFeatures")}</Link>
             </Button>
           </div>
-          <ul aria-label="Supported classes" className="mt-12 flex flex-wrap justify-center gap-2">
+          <ul aria-label={t("classesLabel")} className="mt-12 flex flex-wrap justify-center gap-2">
             {classes.map((classNumber) => (
               <li
                 key={classNumber}
                 className="rounded-full border bg-background px-3 py-1 text-sm font-medium text-muted-foreground"
               >
-                Class {classNumber}
+                {tClasses("label", { ordinal: ordinal(classNumber) })}
               </li>
             ))}
           </ul>
@@ -172,27 +135,29 @@ function HeroSection() {
 }
 
 function IntroductionSection() {
+  const t = useTranslations("public.intro");
+
   return (
     <section id="about" aria-labelledby="about-heading" className="py-16 sm:py-24">
       <div className="page-container grid gap-12 lg:grid-cols-2 lg:items-center">
         <div>
-          <SectionEyebrow>About the platform</SectionEyebrow>
+          <SectionEyebrow>{t("eyebrow")}</SectionEyebrow>
           <h2 id="about-heading" className="text-3xl font-semibold sm:text-4xl">
-            A complete learning companion for school
+            {t("title")}
           </h2>
           <p className="mt-4 text-lg text-muted-foreground">
-            {siteConfig.name} brings together everything a student needs to understand each subject,
-            from the first lesson to the final revision before an exam. Content is organised the way
-            school subjects are taught, so learning at home supports learning in the classroom.
+            {t("description", { name: siteConfig.name })}
           </p>
         </div>
         <ul className="grid gap-4">
           {introductionPoints.map((point) => (
-            <li key={point.title} className="flex gap-4 rounded-xl border bg-card p-5 shadow-card">
+            <li key={point.key} className="flex gap-4 rounded-xl border bg-card p-5 shadow-card">
               <IconBadge icon={point.icon} />
               <div>
-                <h3 className="font-semibold">{point.title}</h3>
-                <p className="mt-1 text-sm text-muted-foreground">{point.description}</p>
+                <h3 className="font-semibold">{t(`points.${point.key}.title`)}</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {t(`points.${point.key}.description`)}
+                </p>
               </div>
             </li>
           ))}
@@ -203,6 +168,8 @@ function IntroductionSection() {
 }
 
 function BenefitsSection() {
+  const t = useTranslations("public.benefits");
+
   return (
     <section
       id="benefits"
@@ -211,17 +178,17 @@ function BenefitsSection() {
     >
       <div className="page-container">
         <SectionIntro
-          eyebrow="Learning benefits"
+          eyebrow={t("eyebrow")}
           headingId="benefits-heading"
-          title="Built around how students learn best"
-          description="Understanding, practice, progress and revision work together in every subject."
+          title={t("title")}
+          description={t("description")}
         />
         <ul className="mt-12 grid gap-6 sm:grid-cols-2">
           {benefits.map((benefit) => (
-            <li key={benefit.title} className="rounded-xl border bg-card p-6 shadow-card">
+            <li key={benefit.key} className="rounded-xl border bg-card p-6 shadow-card">
               <IconBadge icon={benefit.icon} tone="accent" />
-              <h3 className="mt-4 text-lg font-semibold">{benefit.title}</h3>
-              <p className="mt-2 text-muted-foreground">{benefit.description}</p>
+              <h3 className="mt-4 text-lg font-semibold">{t(`items.${benefit.key}.title`)}</h3>
+              <p className="mt-2 text-muted-foreground">{t(`items.${benefit.key}.description`)}</p>
             </li>
           ))}
         </ul>
@@ -231,21 +198,25 @@ function BenefitsSection() {
 }
 
 function FeaturesSection() {
+  const t = useTranslations("public.features");
+
   return (
     <section id="features" aria-labelledby="features-heading" className="py-16 sm:py-24">
       <div className="page-container">
         <SectionIntro
-          eyebrow="Features"
+          eyebrow={t("eyebrow")}
           headingId="features-heading"
-          title="Everything needed to learn, practise and revise"
-          description="Each part of the platform is designed to support students through the whole school year."
+          title={t("title")}
+          description={t("description")}
         />
         <ul className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {features.map((feature) => (
-            <li key={feature.title} className="rounded-xl border bg-card p-6 shadow-card">
+            <li key={feature.key} className="rounded-xl border bg-card p-6 shadow-card">
               <IconBadge icon={feature.icon} />
-              <h3 className="mt-4 text-lg font-semibold">{feature.title}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">{feature.description}</p>
+              <h3 className="mt-4 text-lg font-semibold">{t(`items.${feature.key}.title`)}</h3>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {t(`items.${feature.key}.description`)}
+              </p>
             </li>
           ))}
         </ul>
@@ -255,20 +226,24 @@ function FeaturesSection() {
 }
 
 function CallToActionSection() {
+  const t = useTranslations("public.cta");
+  const tNav = useTranslations("navigation");
+
   return (
     <section aria-labelledby="cta-heading" className="pb-16 sm:pb-24">
       <div className="page-container">
         <div className="rounded-2xl bg-primary px-6 py-12 text-center text-primary-foreground sm:px-12 sm:py-16">
           <h2 id="cta-heading" className="text-3xl font-semibold sm:text-4xl">
-            Ready to start learning?
+            {t("title")}
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-lg text-primary-foreground/85">
-            Create an account to follow lessons, practise each topic and keep track of your
-            progress.
+            {t("description")}
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild size="lg" variant="secondary">
-              <Link href={publicAuthLinks.register.href}>{publicAuthLinks.register.title}</Link>
+              <Link href={publicAuthLinks.register.href}>
+                {tNav(publicAuthLinks.register.labelKey)}
+              </Link>
             </Button>
             <Button
               asChild
@@ -276,7 +251,7 @@ function CallToActionSection() {
               variant="outline"
               className="border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
             >
-              <Link href={publicAuthLinks.login.href}>{publicAuthLinks.login.title}</Link>
+              <Link href={publicAuthLinks.login.href}>{tNav(publicAuthLinks.login.labelKey)}</Link>
             </Button>
           </div>
         </div>

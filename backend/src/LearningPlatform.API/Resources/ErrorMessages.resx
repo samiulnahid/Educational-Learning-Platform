@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!-- English (neutral). Keys: <error code>.title / .detail; .framework_title replaces ASP.NET Core's default English titles. -->
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="validation.failed.title" xml:space="preserve">
+    <value>Validation failed</value>
+  </data>
+  <data name="validation.failed.detail" xml:space="preserve">
+    <value>One or more fields are invalid.</value>
+  </data>
+  <data name="validation.failed.framework_title" xml:space="preserve">
+    <value>One or more validation errors occurred.</value>
+  </data>
+  <data name="request.invalid.title" xml:space="preserve">
+    <value>Bad request</value>
+  </data>
+  <data name="request.invalid.detail" xml:space="preserve">
+    <value>The request could not be processed.</value>
+  </data>
+  <data name="request.invalid.framework_title" xml:space="preserve">
+    <value>Bad Request</value>
+  </data>
+  <data name="auth.unauthenticated.framework_title" xml:space="preserve">
+    <value>Unauthorized</value>
+  </data>
+  <data name="auth.forbidden.framework_title" xml:space="preserve">
+    <value>Forbidden</value>
+  </data>
+  <data name="resource.not_found.framework_title" xml:space="preserve">
+    <value>Not Found</value>
+  </data>
+  <data name="request.method_not_allowed.framework_title" xml:space="preserve">
+    <value>Method Not Allowed</value>
+  </data>
+  <data name="resource.conflict.framework_title" xml:space="preserve">
+    <value>Conflict</value>
+  </data>
+  <data name="business_rule.violation.framework_title" xml:space="preserve">
+    <value>Unprocessable Entity</value>
+  </data>
+  <data name="rate_limit.exceeded.framework_title" xml:space="preserve">
+    <value>Too Many Requests</value>
+  </data>
+  <data name="server.error.title" xml:space="preserve">
+    <value>An unexpected error occurred</value>
+  </data>
+  <data name="server.error.detail" xml:space="preserve">
+    <value>The server encountered an error. Please try again later.</value>
+  </data>
+  <data name="server.error.framework_title" xml:space="preserve">
+    <value>An error occurred while processing your request.</value>
+  </data>
+  <data name="server.unavailable.framework_title" xml:space="preserve">
+    <value>Service Unavailable</value>
+  </data>
+</root>

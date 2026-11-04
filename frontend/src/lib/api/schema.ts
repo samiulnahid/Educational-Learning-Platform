@@ -2,6 +2,45 @@
 // Source: the API's OpenAPI document (/swagger/v1/swagger.json).
 
 export interface paths {
+    "/api/v1/localization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Returns the platform default language and the enabled languages. Public: the frontend uses it to
+         *     choose a language when the visitor has no preference. Contains no user or sensitive data.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Platform.LocalizationSettingsResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/info": {
         parameters: {
             query?: never;
@@ -82,6 +121,22 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A language the platform can be used in. */
+        "LearningPlatform.Contracts.Platform.LanguageResponse": {
+            /** @description BCP 47 code, e.g. `bn`. */
+            code: string;
+            /** @description Name in English, e.g. `Bangla`. */
+            englishName: string;
+            /** @description Name in the language itself, e.g. `বাংলা`. */
+            nativeName: string;
+        };
+        /** @description Platform localization settings. */
+        "LearningPlatform.Contracts.Platform.LocalizationSettingsResponse": {
+            /** @description Platform default language code (`bn` or `en`), used when the visitor has no preference. */
+            defaultLanguage: string;
+            /** @description Enabled languages, in display order. */
+            languages: components["schemas"]["LearningPlatform.Contracts.Platform.LanguageResponse"][];
+        };
         /** @description Result of a single dependency check. */
         "LearningPlatform.Contracts.System.HealthCheckResponse": {
             /** @description Check name. */

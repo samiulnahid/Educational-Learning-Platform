@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { CompassIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { getTranslations } from "next-intl/server";
 
 import { SiteLogo } from "@/components/layouts/site-logo";
 import { Button } from "@/components/ui/button";
+import { Link } from "@/i18n/link";
 
-export const metadata: Metadata = {
-  title: "Page not found",
-  robots: { index: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("common.notFound");
+  return { title: t("metaTitle"), robots: { index: false } };
+}
 
 export default function NotFound() {
+  const t = useTranslations("common.notFound");
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="page-container flex h-16 items-center">
@@ -22,13 +25,11 @@ export default function NotFound() {
             <CompassIcon className="size-7" aria-hidden="true" />
           </div>
           <p className="text-sm font-semibold text-primary">404</p>
-          <h1 className="mt-2 text-3xl font-semibold">Page not found</h1>
-          <p className="mt-3 text-muted-foreground">
-            The page you are looking for doesn&apos;t exist or may have moved.
-          </p>
+          <h1 className="mt-2 text-3xl font-semibold">{t("title")}</h1>
+          <p className="mt-3 text-muted-foreground">{t("description")}</p>
           <div className="mt-8 flex justify-center">
             <Button asChild size="lg">
-              <Link href="/">Go to homepage</Link>
+              <Link href="/">{t("home")}</Link>
             </Button>
           </div>
         </div>

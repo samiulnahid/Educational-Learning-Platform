@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { getPublicEnv, parseEnv } from "@/config/env";
+import { LOCALES, type Locale } from "@/i18n/locales";
 
 /**
  * Server-only environment variables. The `server-only` import makes the build fail if this module
@@ -41,4 +42,23 @@ export function getServerEnv(): ServerEnv {
  */
 export function areDevPagesEnabled(): boolean {
   return process.env.NODE_ENV !== "production" || process.env.ENABLE_DEV_PAGES === "true";
+}
+
+const localeFallbackSchema = z.object({
+  LOCALE_FALLBACK: z.enum(LOCALES, {
+    message: `LOCALE_FALLBACK must be set to one of: ${LOCALES.join(", ")}`,
+  }),
+});
+
+let cachedLocaleFallback: Locale | undefined;
+
+/**
+ * Language used when the platform default cannot be read from the API (API down or slow). Keep it
+ * equal to the initial platform default. Validated at server start by `src/instrumentation.ts`.
+ */
+export function getLocaleFallback(): Locale {
+  cachedLocaleFallback ??= parseEnv(localeFallbackSchema, {
+    LOCALE_FALLBACK: process.env.LOCALE_FALLBACK,
+  }).LOCALE_FALLBACK;
+  return cachedLocaleFallback;
 }

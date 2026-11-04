@@ -9,6 +9,7 @@
     "infra:ps": "docker compose -f infrastructure/docker/compose.yaml --env-file .env ps",
     "infra:logs": "docker compose -f infrastructure/docker/compose.yaml --env-file .env logs -f postgres redis",
     "infra:pgadmin": "docker compose -f infrastructure/docker/compose.yaml --env-file .env --profile tools up -d --wait pgadmin",
+    "db:migrate": "cd backend && dotnet tool restore && dotnet ef database update --project src/LearningPlatform.Infrastructure --startup-project src/LearningPlatform.API -- --environment Development",
     "api": "dotnet run --project backend/src/LearningPlatform.API --launch-profile http",
     "worker": "dotnet run --project backend/src/LearningPlatform.Worker",
     "web": "npm --prefix frontend run dev",
@@ -18,6 +19,6 @@
     "test:backend": "dotnet test backend/LearningPlatform.sln",
     "test:frontend": "npm --prefix frontend run test:e2e",
     "test:e2e:api": "npm --prefix frontend run test:e2e:api",
-    "check": "dotnet build backend/LearningPlatform.sln && npm --prefix frontend run format:check && npm --prefix frontend run lint && npm --prefix frontend run typecheck"
+    "check": "dotnet build backend/LearningPlatform.sln && npm --prefix frontend run format:check && npm --prefix frontend run i18n:check && npm --prefix frontend run lint && npm --prefix frontend run typecheck"
   }
 }

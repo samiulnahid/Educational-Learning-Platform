@@ -1,5 +1,9 @@
+using LearningPlatform.Infrastructure.Persistence;
+using LearningPlatform.Infrastructure.Platform.Localization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
 using Testcontainers.Redis;
 
@@ -8,7 +12,8 @@ namespace LearningPlatform.IntegrationTests.Infrastructure;
 /// <summary>
 /// Hosts the real API in memory against throwaway PostgreSQL and Redis containers started by
 /// Testcontainers (requires a running Docker engine). The images match infrastructure/docker/compose.yaml.
-/// The containers are started once per test class and removed afterwards.
+/// The containers are started once per test class and removed afterwards. Migrations are applied
+/// here, explicitly, the same way <c>npm run db:migrate</c> does it; the API never migrates itself.
 /// </summary>
 public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
@@ -36,6 +41,14 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         await Task.WhenAll(
             _postgres.StartAsync(),
             _redis?.StartAsync() ?? Task.CompletedTask);
+
+        await using (var scope = Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
+        }
+
+        // Seed the default-language setting and load the settings now, instead of waiting for the background refresh.
+        await Services.GetRequiredService<LocalizationSettingsStore>().RefreshAsync();
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

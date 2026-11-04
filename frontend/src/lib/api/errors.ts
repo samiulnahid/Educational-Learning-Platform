@@ -130,16 +130,38 @@ export function createApiErrorFromFailure(error: unknown, correlationId?: string
   });
 }
 
-/** A message that is safe to show to users. Never includes stack traces or server internals. */
-export function getUserFacingMessage(error: unknown): string {
+/** Message keys in the `common.apiErrors` catalog (the client codes with "." replaced by "_"). */
+export type ApiErrorMessageKey =
+  | "client_network_error"
+  | "client_timeout"
+  | "client_aborted"
+  | "client_invalid_response"
+  | "server_error"
+  | "fallback";
+
+const CLIENT_CODE_KEYS: Record<string, ApiErrorMessageKey> = {
+  [CLIENT_ERROR_CODES.network]: "client_network_error",
+  [CLIENT_ERROR_CODES.timeout]: "client_timeout",
+  [CLIENT_ERROR_CODES.aborted]: "client_aborted",
+  [CLIENT_ERROR_CODES.invalidResponse]: "client_invalid_response",
+};
+
+/**
+ * A message that is safe to show to users, in the interface language. Never includes stack traces
+ * or server internals. `translate` is `useTranslations("common.apiErrors")` (or `getTranslations`).
+ * - Errors produced by the client (network, timeout…) and server errors (5xx): our own messages.
+ * - Other API errors: the API's `detail`/`title`, which the API localizes from `Accept-Language`.
+ */
+export function getUserFacingMessage(
+  error: unknown,
+  translate: (key: ApiErrorMessageKey) => string,
+): string {
   if (isApiError(error)) {
-    if (error.isNetworkError) {
-      return "We couldn't reach the server. Check your connection and try again.";
-    }
-    if (error.status >= 500) {
-      return "Something went wrong on our side. Please try again in a moment.";
-    }
+    const clientKey = CLIENT_CODE_KEYS[error.code];
+    if (clientKey) return translate(clientKey);
+    if (error.isNetworkError) return translate("client_network_error");
+    if (error.status >= 500) return translate("server_error");
     return error.detail ?? error.title;
   }
-  return "Something went wrong. Please try again.";
+  return translate("fallback");
 }

@@ -1,0 +1,32 @@
+{
+  "public": {
+    "about": "About",
+    "benefits": "Benefits",
+    "features": "Features",
+    "mainLabel": "Main",
+    "mobileLabel": "Mobile",
+    "menuTitle": "Menu",
+    "menuDescription": "Site navigation",
+    "openMenu": "Open menu"
+  },
+  "auth": {
+    "login": "Log in",
+    "register": "Create account"
+  },
+  "footer": {
+    "explore": "Explore",
+    "account": "Account",
+    "rights": "© {name}. All rights reserved."
+  },
+  "panels": {
+    "student": "Student",
+    "admin": "Admin",
+    "marketing": "Marketing",
+    "dashboard": "Dashboard",
+    "navigationLabel": "{panel} navigation",
+    "navigationDescription": "Panel navigation links",
+    "openNavigation": "Open navigation",
+    "viewWebsite": "View website",
+    "website": "Website"
+  }
+}

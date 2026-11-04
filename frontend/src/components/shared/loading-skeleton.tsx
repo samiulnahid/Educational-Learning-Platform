@@ -1,3 +1,4 @@
+import { useTranslations } from "next-intl";
 import { cn } from "cn";
 
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +12,7 @@ type LoadingSkeletonProps = {
   variant?: "page" | "cards" | "list";
   /** Number of cards or rows. */
   count?: number;
+  /** Screen-reader announcement. Defaults to "Loading content" (localized). */
   label?: string;
   className?: string;
 };
@@ -19,14 +21,15 @@ type LoadingSkeletonProps = {
 export function LoadingSkeleton({
   variant = "page",
   count = 3,
-  label = "Loading content",
+  label,
   className,
 }: LoadingSkeletonProps) {
+  const t = useTranslations("common.states");
   const items = Array.from({ length: count }, (_, index) => index);
 
   return (
     <div role="status" aria-live="polite" className={cn("space-y-6", className)}>
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{label ?? t("loadingContent")}</span>
 
       {variant === "page" ? (
         <>

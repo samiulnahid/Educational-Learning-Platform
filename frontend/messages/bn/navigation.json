@@ -1,0 +1,32 @@
+{
+  "public": {
+    "about": "পরিচিতি",
+    "benefits": "সুবিধা",
+    "features": "ফিচারসমূহ",
+    "mainLabel": "প্রধান মেনু",
+    "mobileLabel": "মোবাইল মেনু",
+    "menuTitle": "মেনু",
+    "menuDescription": "সাইটের নেভিগেশন",
+    "openMenu": "মেনু খুলুন"
+  },
+  "auth": {
+    "login": "লগ ইন",
+    "register": "অ্যাকাউন্ট খুলুন"
+  },
+  "footer": {
+    "explore": "ঘুরে দেখুন",
+    "account": "অ্যাকাউন্ট",
+    "rights": "© {name}। সর্বস্বত্ব সংরক্ষিত।"
+  },
+  "panels": {
+    "student": "শিক্ষার্থী",
+    "admin": "অ্যাডমিন",
+    "marketing": "মার্কেটিং",
+    "dashboard": "ড্যাশবোর্ড",
+    "navigationLabel": "{panel} নেভিগেশন",
+    "navigationDescription": "প্যানেলের নেভিগেশন লিংক",
+    "openNavigation": "নেভিগেশন খুলুন",
+    "viewWebsite": "ওয়েবসাইট দেখুন",
+    "website": "ওয়েবসাইট"
+  }
+}

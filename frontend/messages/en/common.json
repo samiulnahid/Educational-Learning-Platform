@@ -1,0 +1,56 @@
+{
+  "site": {
+    "description": "Structured video lessons, study notes, practice and revision for students from Class {from} to Class {to}."
+  },
+  "classes": {
+    "ordinal": "{number, number, integer}",
+    "label": "Class {ordinal}"
+  },
+  "languageSwitcher": {
+    "label": "Language",
+    "current": "Current language: {language}",
+    "switchTo": "Switch to {language}"
+  },
+  "actions": {
+    "tryAgain": "Try again",
+    "close": "Close",
+    "more": "More",
+    "backToDashboard": "Back to dashboard"
+  },
+  "states": {
+    "loading": "Loading…",
+    "loadingContent": "Loading content",
+    "errorTitle": "Something went wrong",
+    "errorMessage": "We couldn't load this content. Please try again.",
+    "reference": "Reference: <code>{id}</code>"
+  },
+  "a11y": {
+    "skipToContent": "Skip to main content",
+    "breadcrumb": "Breadcrumb"
+  },
+  "notFound": {
+    "metaTitle": "Page not found",
+    "title": "Page not found",
+    "description": "The page you are looking for doesn't exist or may have moved.",
+    "home": "Go to homepage"
+  },
+  "routeError": {
+    "title": "Something went wrong",
+    "home": "Go to homepage"
+  },
+  "globalError": {
+    "title": "Something went wrong",
+    "message": "The page could not be displayed. Please try again.",
+    "reference": "Reference",
+    "tryAgain": "Try again",
+    "home": "Homepage"
+  },
+  "apiErrors": {
+    "client_network_error": "We couldn't reach the server. Check your connection and try again.",
+    "client_timeout": "The server took too long to respond. Please try again.",
+    "client_aborted": "The request was cancelled.",
+    "client_invalid_response": "The server returned an unexpected response. Please try again.",
+    "server_error": "Something went wrong on our side. Please try again in a moment.",
+    "fallback": "Something went wrong. Please try again."
+  }
+}

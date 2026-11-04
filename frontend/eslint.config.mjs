@@ -5,6 +5,25 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    // Interface text comes from the message catalogs (messages/{bn,en}), never from JSX literals.
+    // Technical props (className, href, variant, …) are allowed; user-facing attributes such as
+    // aria-label and title are covered by tests/e2e/i18n-content.spec.ts. components/ui holds
+    // presentation primitives that receive their text through props.
+    files: ["src/app/**/*.tsx", "src/components/**/*.tsx"],
+    ignores: ["src/components/ui/**"],
+    rules: {
+      "react/jsx-no-literals": [
+        "error",
+        {
+          noStrings: true,
+          ignoreProps: true,
+          // Punctuation, separators and the HTTP status code on the 404 page only; never words.
+          allowedStrings: ["·", "/", ":", "→", "©", "(", ")", "*", "404"],
+        },
+      ],
+    },
+  },
   globalIgnores([
     // Defaults of eslint-config-next (restated because globalIgnores replaces them).
     ".next/**",

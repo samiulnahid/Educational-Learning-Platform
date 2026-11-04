@@ -2,6 +2,8 @@ using System.Text.Json.Serialization;
 using Asp.Versioning;
 using LearningPlatform.API.Common.Cors;
 using LearningPlatform.API.Common.ErrorHandling;
+using LearningPlatform.API.Common.Json;
+using LearningPlatform.API.Common.Localization;
 using LearningPlatform.API.Common.OpenApi;
 using LearningPlatform.API.Common.Security;
 using LearningPlatform.API.Common.Validation;
@@ -20,7 +22,12 @@ public static class ServiceCollectionExtensions
         services
             .AddControllers(options => options.Filters.Add<FluentValidationActionFilter>())
             .AddJsonOptions(options =>
-                options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+            {
+                options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+                options.JsonSerializerOptions.Converters.Add(new NormalizeToNfcJsonConverter());
+            });
+
+        services.AddApiLocalization(configuration);
 
         services
             .AddApiVersioning(options =>

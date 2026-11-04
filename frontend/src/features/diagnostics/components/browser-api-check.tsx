@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { PlayIcon } from "lucide-react";
 
 import { ErrorState } from "@/components/shared/error-state";
@@ -28,6 +29,8 @@ type CheckState =
  */
 export function BrowserApiCheck() {
   const [state, setState] = useState<CheckState>({ status: "idle" });
+  const t = useTranslations("dev.health.browser");
+  const tErrors = useTranslations("common.apiErrors");
 
   async function runCheck() {
     setState({ status: "loading" });
@@ -40,7 +43,7 @@ export function BrowserApiCheck() {
     } catch (error) {
       setState({
         status: "error",
-        message: getUserFacingMessage(error),
+        message: getUserFacingMessage(error, tErrors),
         code: isApiError(error) ? error.code : undefined,
         reference: isApiError(error) ? error.correlationId : undefined,
       });
@@ -51,18 +54,27 @@ export function BrowserApiCheck() {
     <div className="space-y-4">
       <Button onClick={runCheck} disabled={state.status === "loading"}>
         <PlayIcon data-icon="inline-start" aria-hidden="true" />
-        {state.status === "idle" ? "Run browser check" : "Run again"}
+        {state.status === "idle" ? t("run") : t("runAgain")}
       </Button>
-      {state.status === "loading" ? (
-        <LoadingState label="Calling the API from the browser…" />
-      ) : null}
+      {state.status === "loading" ? <LoadingState label={t("loading")} /> : null}
       {state.status === "success" ? (
         <ApiCheckResult info={state.info} health={state.health} />
       ) : null}
       {state.status === "error" ? (
         <ErrorState
-          title="The browser could not reach the API"
-          message={`${state.message}${state.code ? ` (${state.code})` : ""}`}
+          title={t("errorTitle")}
+          message={
+            <>
+              {state.message}
+              {state.code ? (
+                <>
+                  {" ("}
+                  <code translate="no">{state.code}</code>
+                  {")"}
+                </>
+              ) : null}
+            </>
+          }
           reference={state.reference}
           onRetry={runCheck}
           headingLevel="h3"

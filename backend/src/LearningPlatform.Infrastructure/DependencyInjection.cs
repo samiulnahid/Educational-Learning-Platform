@@ -1,7 +1,10 @@
 using LearningPlatform.Application.Common.Abstractions;
+using LearningPlatform.Application.Common.Localization;
+using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Infrastructure.Caching;
 using LearningPlatform.Infrastructure.Persistence;
 using LearningPlatform.Infrastructure.Persistence.Interceptors;
+using LearningPlatform.Infrastructure.Platform.Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,6 +43,7 @@ public static class DependencyInjection
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         services.AddRedis(redisConnectionString);
+        services.AddLocalizationSettings(configuration);
 
         return services;
     }
@@ -65,6 +69,30 @@ public static class DependencyInjection
         options.AbortOnConnectFail = false;
 
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(options));
+    }
+
+    /// <summary>
+    /// Localization settings: an in-memory store (request path, never blocks on the database) refreshed
+    /// in the background. Requires <c>Localization:DefaultLanguage</c> (<c>bn</c> or <c>en</c>).
+    /// </summary>
+    private static void AddLocalizationSettings(this IServiceCollection services, IConfiguration configuration)
+    {
+        var defaultLanguage = configuration["Localization:DefaultLanguage"];
+        if (!SupportedLanguages.IsSupported(defaultLanguage))
+        {
+            throw new InvalidOperationException(
+                $"Localization:DefaultLanguage must be one of: {string.Join(", ", SupportedLanguages.All.Select(l => l.Code))}. " +
+                "Set it in appsettings.json or as Localization__DefaultLanguage.");
+        }
+
+        var refreshSeconds = int.TryParse(configuration["Localization:RefreshIntervalSeconds"], out var seconds) && seconds > 0
+            ? seconds
+            : 60;
+
+        services.AddSingleton(new LocalizationConfiguration(defaultLanguage!, TimeSpan.FromSeconds(refreshSeconds)));
+        services.AddSingleton<LocalizationSettingsStore>();
+        services.AddSingleton<ILocalizationSettingsReader>(sp => sp.GetRequiredService<LocalizationSettingsStore>());
+        services.AddHostedService<LocalizationSettingsRefreshService>();
     }
 
     private static string GetRequiredConnectionString(IConfiguration configuration, string name)

@@ -15,9 +15,12 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  /* Typography: fonts are loaded with next/font in app/layout.tsx. */
-  --font-sans: var(--font-sans);
-  --font-heading: var(--font-heading);
+  /*
+   * Typography: fonts are loaded with next/font in app/[locale]/layout.tsx. Latin text uses Inter /
+   * Plus Jakarta Sans; Bengali characters fall through to Noto Sans Bengali (per-glyph fallback).
+   */
+  --font-sans: var(--font-inter), var(--font-bengali), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-jakarta), var(--font-bengali), ui-sans-serif, system-ui, sans-serif;
 
   /* Core palette */
   --color-background: var(--background);
@@ -210,6 +213,11 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+  }
+
+  /* Bengali script needs more vertical room (vowel signs above and below the line). */
+  html:lang(bn) body {
+    line-height: 1.65;
   }
 
   h1,

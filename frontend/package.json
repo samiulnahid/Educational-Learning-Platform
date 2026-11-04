@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:e2e": "playwright test --project=desktop --project=mobile",
+    "i18n:check": "node scripts/check-messages.mjs",
+    "test:e2e": "playwright test --project=desktop --project=mobile --project=proxy",
     "test:e2e:api": "playwright test --project=integration",
     "api:types": "node scripts/api-types.mjs"
   },
@@ -19,6 +20,7 @@
     "cn": "^0.5.2",
     "lucide-react": "^1.67.0",
     "next": "16.4.4",
+    "next-intl": "^4.14.9",
     "radix-ui": "^1.8.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",

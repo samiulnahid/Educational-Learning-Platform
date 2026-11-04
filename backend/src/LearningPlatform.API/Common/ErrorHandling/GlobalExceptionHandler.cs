@@ -1,17 +1,21 @@
 using System.Text.Json;
+using LearningPlatform.API.Resources;
 using LearningPlatform.Contracts.Common;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Localization;
 using ValidationException = FluentValidation.ValidationException;
 
 namespace LearningPlatform.API.Common.ErrorHandling;
 
 /// <summary>
-/// Converts unhandled exceptions into RFC 9457 ProblemDetails responses.
+/// Converts unhandled exceptions into RFC 9457 ProblemDetails responses, with <c>title</c>/<c>detail</c>
+/// in the request's language (resources in <see cref="ErrorMessages"/>); <c>code</c> never changes.
 /// Expected failures should be returned as <c>Result</c> errors rather than thrown.
 /// </summary>
 public sealed class GlobalExceptionHandler(
     IProblemDetailsService problemDetailsService,
+    IStringLocalizer<ErrorMessages> localizer,
     ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
@@ -29,14 +33,14 @@ public sealed class GlobalExceptionHandler(
             BadHttpRequestException badRequest => new ProblemDetails
             {
                 Status = badRequest.StatusCode,
-                Title = "Bad request",
-                Detail = "The request could not be processed.",
+                Title = localizer["request.invalid.title"],
+                Detail = localizer["request.invalid.detail"],
             },
             _ => new ProblemDetails
             {
                 Status = StatusCodes.Status500InternalServerError,
-                Title = "An unexpected error occurred",
-                Detail = "The server encountered an error. Please try again later.",
+                Title = localizer["server.error.title"],
+                Detail = localizer["server.error.detail"],
             },
         };
 
@@ -59,7 +63,7 @@ public sealed class GlobalExceptionHandler(
         });
     }
 
-    private static ValidationProblemDetails CreateValidationProblem(ValidationException exception)
+    private ValidationProblemDetails CreateValidationProblem(ValidationException exception)
     {
         var errors = exception.Errors
             .GroupBy(e => JsonNamingPolicy.CamelCase.ConvertName(e.PropertyName))
@@ -68,8 +72,8 @@ public sealed class GlobalExceptionHandler(
         var problem = new ValidationProblemDetails(errors)
         {
             Status = StatusCodes.Status400BadRequest,
-            Title = "Validation failed",
-            Detail = "One or more fields are invalid.",
+            Title = localizer["validation.failed.title"],
+            Detail = localizer["validation.failed.detail"],
         };
         problem.Extensions[ProblemDetailsEnricher.CodeKey] = ErrorCodes.ValidationFailed;
         return problem;

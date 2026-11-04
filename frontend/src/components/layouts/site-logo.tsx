@@ -1,9 +1,9 @@
 import type { ComponentProps } from "react";
-import Link from "next/link";
 import { GraduationCapIcon } from "lucide-react";
 import { cn } from "cn";
 
 import { siteConfig } from "@/config/site";
+import { Link } from "@/i18n/link";
 
 type SiteLogoProps = Omit<ComponentProps<typeof Link>, "href" | "children"> & {
   href?: string;

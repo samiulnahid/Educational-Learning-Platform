@@ -1,7 +1,12 @@
 "use client";
 
+import { useTranslations } from "next-intl";
+
 import { RouteError } from "@/components/shared/route-error";
 
 export default function AdminError({ error, retry }: { error: unknown; retry: () => void }) {
-  return <RouteError error={error} retry={retry} homeHref="/admin" homeLabel="Back to dashboard" />;
+  const t = useTranslations("common.actions");
+  return (
+    <RouteError error={error} retry={retry} homeHref="/admin" homeLabel={t("backToDashboard")} />
+  );
 }

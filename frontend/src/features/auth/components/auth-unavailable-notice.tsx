@@ -1,4 +1,5 @@
 import { InfoIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
@@ -7,13 +8,12 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
  * disabled with this notice, rather than pretending to submit.
  */
 export function AuthUnavailableNotice() {
+  const t = useTranslations("auth.shared");
   return (
     <Alert variant="info">
       <InfoIcon aria-hidden="true" />
-      <AlertTitle>Accounts are not available yet</AlertTitle>
-      <AlertDescription>
-        Sign-in and registration are being prepared and will open soon.
-      </AlertDescription>
+      <AlertTitle>{t("unavailableTitle")}</AlertTitle>
+      <AlertDescription>{t("unavailableDescription")}</AlertDescription>
     </Alert>
   );
 }

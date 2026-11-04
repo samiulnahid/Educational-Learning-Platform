@@ -1,0 +1,17 @@
+{
+  "student": {
+    "description": "Your learning overview.",
+    "emptyTitle": "Nothing to show yet",
+    "emptyDescription": "Your subjects, lessons and progress will appear here once learning content is available for your class."
+  },
+  "admin": {
+    "description": "Platform administration overview.",
+    "emptyTitle": "No management tools yet",
+    "emptyDescription": "Academic, content, user and subscription management will appear here as each platform module is enabled."
+  },
+  "marketing": {
+    "description": "Your marketing overview.",
+    "emptyTitle": "Nothing to show yet",
+    "emptyDescription": "Your students, referral details and coupons will appear here once those features are available."
+  }
+}

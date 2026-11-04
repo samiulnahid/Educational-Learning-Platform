@@ -1,4 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+
+/**
+ * Smoke tests for the existing pages. Assertions on English text use /en/... URLs (public/auth) or
+ * the `lp_locale=en` cookie (panels), so they do not depend on the platform default language.
+ * Bilingual behaviour (switcher, both languages, SEO, digits) is covered by i18n.spec.ts.
+ */
 
 /** Fails the test if the page logs a console error or throws an uncaught exception. */
 function trackBrowserErrors(page: Page): string[] {
@@ -12,10 +18,21 @@ function trackBrowserErrors(page: Page): string[] {
 
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
+/** Panel/dev URLs: /student, /admin/x, /marketing?y (never with a language prefix). */
+const PANEL_PATH = /^\/(student|admin|marketing|dev)(\/|$|\?)/;
+const PREFIXED_PANEL_PATH = /^\/(bn|en)\/(student|admin|marketing|dev)(\/|$|\?)/;
+
+/** Panels have unprefixed URLs; their language comes from the cookie the proxy reads. */
+async function useEnglishPanels(context: BrowserContext, baseURL: string | undefined) {
+  await context.addCookies([
+    { name: "lp_locale", value: "en", url: baseURL ?? "http://localhost" },
+  ]);
+}
+
 test.describe("public website", () => {
   test("homepage renders hero, sections and footer", async ({ page }) => {
     const errors = trackBrowserErrors(page);
-    await page.goto("/");
+    await page.goto("/en");
 
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Learn with clarity, one topic at a time",
@@ -33,7 +50,7 @@ test.describe("public website", () => {
   });
 
   test("header navigation works on every screen size", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/en");
 
     if (isMobile(page)) {
       await page.getByRole("button", { name: "Open menu" }).click();
@@ -47,16 +64,16 @@ test.describe("public website", () => {
         .getByRole("link", { name: "Features" })
         .click();
     }
-    await expect(page).toHaveURL(/#features$/);
+    await expect(page).toHaveURL(/\/en#features$/);
   });
 });
 
 test.describe("auth pages", () => {
   for (const [path, heading] of [
-    ["/login", "Log in"],
-    ["/register", "Create your account"],
-    ["/forgot-password", "Forgot your password?"],
-    ["/reset-password", "Set a new password"],
+    ["/en/login", "Log in"],
+    ["/en/register", "Create your account"],
+    ["/en/forgot-password", "Forgot your password?"],
+    ["/en/reset-password", "Set a new password"],
   ] as const) {
     test(`${path} renders a disabled form with a notice`, async ({ page }) => {
       const errors = trackBrowserErrors(page);
@@ -80,9 +97,12 @@ test.describe("panels", () => {
     ["/admin", "Admin"],
     ["/marketing", "Marketing"],
   ] as const) {
-    test(`${panel} panel layout renders`, async ({ page }) => {
+    test(`${panel} panel layout renders`, async ({ page, context, baseURL }) => {
+      await useEnglishPanels(context, baseURL);
       const errors = trackBrowserErrors(page);
       await page.goto(path);
+
+      await expect(page).toHaveURL(new RegExp(`${path}$`)); // stays unprefixed
 
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
       await expect(page.getByRole("navigation", { name: "breadcrumb" })).toContainText(panel);
@@ -101,33 +121,39 @@ test.describe("panels", () => {
 });
 
 test("unknown routes show the custom 404 page", async ({ page }) => {
-  const response = await page.goto("/this-page-does-not-exist");
+  const response = await page.goto("/en/this-page-does-not-exist");
 
   expect(response?.status()).toBe(404);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
   await expect(page.getByRole("link", { name: "Go to homepage" })).toBeVisible();
 });
 
-test("internal links on every page resolve", async ({ page, request }, testInfo) => {
+test("internal links on every page resolve and use the right URL shape", async ({
+  page,
+  request,
+}, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Link targets do not depend on the viewport.");
-  const pages = [
-    "/",
-    "/login",
-    "/register",
-    "/forgot-password",
-    "/reset-password",
-    "/student",
-    "/admin",
-    "/marketing",
-  ];
+  const pages = ["", "/login", "/register", "/forgot-password", "/reset-password"].flatMap(
+    (path) => [`/bn${path}`, `/en${path}`],
+  );
+  pages.push("/student", "/admin", "/marketing");
   const targets = new Set<string>();
 
   for (const path of pages) {
     await page.goto(path);
+    // Ordinary links (the language switcher is checked separately: it points to /{lang}/... on purpose).
     const hrefs = await page
-      .locator("a[href^='/']")
+      .locator("a[href^='/']:not([hreflang])")
       .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
-    hrefs.forEach((href) => targets.add(href.split("#")[0] || "/"));
+    for (const href of hrefs) {
+      const target = href.split("#")[0] || "/";
+      // Panels keep unprefixed URLs; public/auth links always carry the language.
+      expect(target, `link on ${path}`).not.toMatch(PREFIXED_PANEL_PATH);
+      if (!PANEL_PATH.test(target)) {
+        expect(target, `link on ${path}`).toMatch(/^\/(bn|en)(\/|$)/);
+      }
+      targets.add(target);
+    }
   }
 
   for (const target of targets) {

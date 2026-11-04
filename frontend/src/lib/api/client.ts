@@ -116,10 +116,17 @@ export function createApiClient(clientOptions: ApiClientOptions): ApiClient {
   };
 }
 
-/** Client for browser code: public API URL, with cookies sent cross-origin. */
+/**
+ * Client for browser code: public API URL, with cookies sent cross-origin. `Accept-Language` is
+ * the language of the page (`<html lang>`), so API messages match the interface.
+ */
 export const apiClient = createApiClient({
   baseUrl: () => getPublicEnv().NEXT_PUBLIC_API_BASE_URL,
   credentials: "include",
+  defaultHeaders: (): HeadersInit => {
+    const language = typeof document === "undefined" ? "" : document.documentElement.lang;
+    return language ? { "Accept-Language": language } : {};
+  },
 });
 
 export function buildUrl(

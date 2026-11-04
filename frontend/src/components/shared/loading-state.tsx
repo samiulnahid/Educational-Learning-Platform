@@ -1,8 +1,9 @@
 import { LoaderCircleIcon } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { cn } from "cn";
 
 type LoadingStateProps = {
-  /** Announced to screen readers and shown under the spinner. */
+  /** Announced to screen readers and shown under the spinner. Defaults to "Loading…" (localized). */
   label?: string;
   /** Fill the viewport height (route-level loading) instead of the parent's height. */
   fullScreen?: boolean;
@@ -10,11 +11,8 @@ type LoadingStateProps = {
 };
 
 /** A centred spinner for short, indeterminate waits. Prefer LoadingSkeleton for page content. */
-export function LoadingState({
-  label = "Loading…",
-  fullScreen = false,
-  className,
-}: LoadingStateProps) {
+export function LoadingState({ label, fullScreen = false, className }: LoadingStateProps) {
+  const t = useTranslations("common.states");
   return (
     <div
       role="status"
@@ -26,7 +24,7 @@ export function LoadingState({
       )}
     >
       <LoaderCircleIcon className="size-6 animate-spin text-primary" aria-hidden="true" />
-      <span className="text-sm">{label}</span>
+      <span className="text-sm">{label ?? t("loading")}</span>
     </div>
   );
 }

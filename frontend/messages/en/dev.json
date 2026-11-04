@@ -1,0 +1,38 @@
+{
+  "metaTitle": "Developer tools",
+  "health": {
+    "metaTitle": "API connection check",
+    "title": "API connection check",
+    "description": "Development only. Verifies that the frontend reaches the API from the server and from the browser. Shows sanitized status information only.",
+    "server": {
+      "title": "Server → API",
+      "description": "Next.js server rendering, through the server API client.",
+      "sectionLabel": "Server-side check",
+      "loading": "Calling the API from the server…",
+      "errorTitle": "The server could not reach the API"
+    },
+    "browser": {
+      "title": "Browser → API",
+      "description": "A cross-origin request from this page to <code>{url}</code>, allowed by the API's CORS policy.",
+      "notConfigured": "(not configured)",
+      "sectionLabel": "Browser-side check",
+      "run": "Run browser check",
+      "runAgain": "Run again",
+      "loading": "Calling the API from the browser…",
+      "errorTitle": "The browser could not reach the API"
+    },
+    "result": {
+      "service": "Service",
+      "version": "Version",
+      "serverTime": "Server time (UTC)",
+      "dependencies": "Dependencies",
+      "checksLabel": "Dependency checks",
+      "duration": "{ms, number, decimal} ms",
+      "states": {
+        "Healthy": "Healthy",
+        "Degraded": "Degraded",
+        "Unhealthy": "Unhealthy"
+      }
+    }
+  }
+}

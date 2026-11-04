@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <!-- Bangla. DRAFT translations: require native-speaker review before production. -->
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="validation.failed.title" xml:space="preserve">
+    <value>যাচাইকরণ ব্যর্থ হয়েছে</value>
+  </data>
+  <data name="validation.failed.detail" xml:space="preserve">
+    <value>এক বা একাধিক ঘরের তথ্য সঠিক নয়।</value>
+  </data>
+  <data name="validation.failed.framework_title" xml:space="preserve">
+    <value>এক বা একাধিক যাচাইকরণ ত্রুটি হয়েছে।</value>
+  </data>
+  <data name="request.invalid.title" xml:space="preserve">
+    <value>অনুরোধটি সঠিক নয়</value>
+  </data>
+  <data name="request.invalid.detail" xml:space="preserve">
+    <value>অনুরোধটি প্রক্রিয়া করা যায়নি।</value>
+  </data>
+  <data name="request.invalid.framework_title" xml:space="preserve">
+    <value>অনুরোধটি সঠিক নয়</value>
+  </data>
+  <data name="auth.unauthenticated.framework_title" xml:space="preserve">
+    <value>লগ ইন প্রয়োজন</value>
+  </data>
+  <data name="auth.forbidden.framework_title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="resource.not_found.framework_title" xml:space="preserve">
+    <value>খুঁজে পাওয়া যায়নি</value>
+  </data>
+  <data name="request.method_not_allowed.framework_title" xml:space="preserve">
+    <value>এই পদ্ধতিটি অনুমোদিত নয়</value>
+  </data>
+  <data name="resource.conflict.framework_title" xml:space="preserve">
+    <value>তথ্যে বিরোধ রয়েছে</value>
+  </data>
+  <data name="business_rule.violation.framework_title" xml:space="preserve">
+    <value>অনুরোধটি সম্পন্ন করা যায়নি</value>
+  </data>
+  <data name="rate_limit.exceeded.framework_title" xml:space="preserve">
+    <value>অনেক বেশি অনুরোধ</value>
+  </data>
+  <data name="server.error.title" xml:space="preserve">
+    <value>একটি অপ্রত্যাশিত ত্রুটি ঘটেছে</value>
+  </data>
+  <data name="server.error.detail" xml:space="preserve">
+    <value>সার্ভারে একটি ত্রুটি হয়েছে। অনুগ্রহ করে কিছুক্ষণ পরে আবার চেষ্টা করুন।</value>
+  </data>
+  <data name="server.error.framework_title" xml:space="preserve">
+    <value>আপনার অনুরোধ প্রক্রিয়া করার সময় একটি ত্রুটি হয়েছে।</value>
+  </data>
+  <data name="server.unavailable.framework_title" xml:space="preserve">
+    <value>সেবাটি এখন উপলব্ধ নয়</value>
+  </data>
+</root>

@@ -60,3 +60,7 @@ dotnet_naming_symbols.async_methods.applicable_kinds = method
 dotnet_naming_symbols.async_methods.required_modifiers = async
 dotnet_naming_style.async_suffix.capitalization = pascal_case
 dotnet_naming_style.async_suffix.required_suffix = Async
+
+# EF Core migrations are generated code (never edited by hand): no style rules.
+[backend/src/LearningPlatform.Infrastructure/Persistence/Migrations/*.cs]
+generated_code = true

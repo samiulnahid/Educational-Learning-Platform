@@ -5,7 +5,9 @@ import { expect, test } from "@playwright/test";
  * PostgreSQL and Redis (see infrastructure/README.md). Run with `npm run test:e2e:api`.
  */
 test.describe("API connection check (/dev/health)", () => {
-  test("server-side and browser-side calls reach the API", async ({ page }) => {
+  test("server-side and browser-side calls reach the API", async ({ page, context, baseURL }) => {
+    // The labels below are English; the default language is a platform setting.
+    await context.addCookies([{ name: "lp_locale", value: "en", url: baseURL! }]);
     const errors: string[] = [];
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
@@ -42,4 +44,31 @@ test.describe("API connection check (/dev/health)", () => {
 
     expect(errors).toEqual([]);
   });
+});
+
+test.describe("Accept-Language on browser-side API calls", () => {
+  for (const locale of ["bn", "en"] as const) {
+    test(`a ${locale} page calls the API with Accept-Language: ${locale}`, async ({
+      page,
+      context,
+      baseURL,
+    }) => {
+      await context.addCookies([{ name: "lp_locale", value: locale, url: baseURL! }]);
+      await page.goto("/dev/health");
+      await expect(page.locator("html")).toHaveAttribute("lang", locale);
+
+      const requestPromise = page.waitForRequest((request) =>
+        request.url().endsWith("/api/v1/system/health"),
+      );
+      const responsePromise = page.waitForResponse((response) =>
+        response.url().endsWith("/api/v1/system/health"),
+      );
+      await page.getByTestId("browser-check").getByRole("button").click();
+      const request = await requestPromise;
+      const response = await responsePromise;
+
+      expect(request.headers()["accept-language"]).toBe(locale);
+      expect(response.headers()["content-language"]).toBe(locale);
+    });
+  }
 });

@@ -22,6 +22,9 @@ public static class WebApplicationExtensions
 
         app.UseMiddleware<CorrelationIdMiddleware>();
 
+        // Before the exception handler, so error responses use the request's language.
+        app.UseRequestLocalization();
+
         app.UseSerilogRequestLogging();
 
         app.UseExceptionHandler();

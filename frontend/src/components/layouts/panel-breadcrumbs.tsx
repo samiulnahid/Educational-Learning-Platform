@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 
 import {
   Breadcrumb,
@@ -12,6 +12,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { findActiveNavItem, panelConfigs } from "@/config/navigation";
+import { Link } from "@/i18n/link";
 import type { PanelArea } from "@/lib/auth/roles";
 
 /**
@@ -19,27 +20,30 @@ import type { PanelArea } from "@/lib/auth/roles";
  * are added by the modules that introduce nested pages.
  */
 export function PanelBreadcrumbs({ area }: { area: PanelArea }) {
+  const t = useTranslations("navigation");
+  const tA11y = useTranslations("common.a11y");
   const pathname = usePathname();
   const config = panelConfigs[area];
   const active = findActiveNavItem(config, pathname);
+  const panelName = t(config.titleKey);
 
   return (
-    <Breadcrumb>
+    <Breadcrumb aria-label={tA11y("breadcrumb")}>
       <BreadcrumbList>
         <BreadcrumbItem>
           {active ? (
             <BreadcrumbLink asChild>
-              <Link href={config.basePath}>{config.title}</Link>
+              <Link href={config.basePath}>{panelName}</Link>
             </BreadcrumbLink>
           ) : (
-            <BreadcrumbPage>{config.title}</BreadcrumbPage>
+            <BreadcrumbPage>{panelName}</BreadcrumbPage>
           )}
         </BreadcrumbItem>
         {active ? (
           <>
             <BreadcrumbSeparator />
             <BreadcrumbItem>
-              <BreadcrumbPage>{active.title}</BreadcrumbPage>
+              <BreadcrumbPage>{t(active.labelKey)}</BreadcrumbPage>
             </BreadcrumbItem>
           </>
         ) : null}
