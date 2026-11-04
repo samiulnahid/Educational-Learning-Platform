@@ -13,15 +13,15 @@ There is one database and one `AppDbContext`, with a separate PostgreSQL schema 
 
 | Schema | Module(s) |
 |---|---|
-| `identity` | Users, roles, permissions, sessions, refresh tokens, marketing profiles |
-| `audit` | Audit logs |
+| `identity` | Users (ASP.NET Core Identity user table + our columns), roles, permissions, role permissions, Identity's user claims/logins/tokens, account tokens, sessions, refresh tokens, student and marketing profiles, user class access. Details: [security-zone.md](../modules/security-zone.md) §6 |
+| `audit` | Audit logs (append-only) |
 | `academic` | Classes, subjects, chapters, topics, subtopics |
 | `content` | Notes, PDFs, formula sheets, examples, videos (metadata) |
 | `assessment` | Question bank, quizzes, tests, attempts, answers, results |
 | `learning` | Progress, mistakes, revision, bookmarks |
 | `subscription` | Plans, prices, academic durations, coupons, student subscriptions |
 | `billing` | Payments, payment transactions, invoices, refunds |
-| `platform` | Settings, feature flags (Zone 4, later) |
+| `platform` | Languages and platform settings (default language) from F4; Data Protection keys from S1; feature flags and other settings (Zone 4, later) |
 | `hangfire` | Background-job storage (managed by Hangfire) |
 
 A foreign key across schemas is allowed when the relationship is real, for example `subscription.student_subscriptions.user_id → identity.users.id`. The Application layer still accesses another module only through that module's interfaces.
@@ -40,6 +40,10 @@ A foreign key across schemas is allowed when the relationship is real, for examp
 
 C# keeps PascalCase. The mapping to snake_case is applied globally (via `EFCore.NamingConventions`), not configured column by column.
 
+**ASP.NET Core Identity tables:**
+- They are mapped into the `identity` schema with snake_case names (`identity.users`, `identity.user_claims`, `identity.user_logins`, `identity.user_tokens`), not `AspNet*`.
+- Identity's role tables are not used (`IdentityUserContext`); roles and permissions are our own tables.
+
 ## 4. Keys and Types
 
 - **Primary keys:** `uuid`, generated in the application as **UUID v7** (`SequentialGuid.NewGuid()` in Domain. The solution now targets .NET 10, which also provides `Guid.CreateVersion7()`; switching to it is an optional follow-up.). These are time-ordered, so they insert into indexes efficiently, and they are safe to expose in URLs.
@@ -48,6 +52,11 @@ C# keeps PascalCase. The mapping to snake_case is applied globally (via `EFCore.
 - **Enums:** stored as `text` (readable, safe to reorder), with a check constraint where the set of values is stable.
 - **Text:** `text` with length limits enforced by validation, or `varchar(n)` where a hard limit is part of the domain.
 - **Flexible metadata:** `jsonb` only for genuinely unstructured data (for example, payment gateway raw responses). Never for data we filter or join on routinely.
+- **Language codes:** `varchar(10)` FK → `platform.languages.code` (`bn`, `en`).
+- **Unicode text:**
+  - UTF-8 databases; input normalized to NFC by the API.
+  - Bangla columns that are sorted use an ICU collation (`bn-x-icu`).
+  - Search uses the `simple` configuration plus `pg_trgm` (no Bangla stemmer).
 
 ## 5. Standard Columns
 
@@ -68,6 +77,20 @@ Audit columns are populated automatically by an EF `SaveChanges` interceptor, us
 - **Snapshot important values at transaction time:** a student subscription stores the plan name, price, discount, coupon code, coupon owner and referring marketer as they were at purchase. Later edits to the plan or coupon must not rewrite history.
 - **Preserve attribution for the future Commission zone (Zone 7):** every subscription and payment stores `referred_by_marketing_profile_id`, `coupon_id`, `coupon_owner_marketing_profile_id`, gross amount, discount amount and net amount. This makes commissions computable later without schema rework.
 - Sensitive operations write to `audit.audit_logs`: who, what, when, the entity, before/after values (with secrets removed), IP address and user agent.
+
+### 6.1 Bilingual content: translation tables
+
+- **Neutral entity + translation table.** Educational content is never duplicated per language. Each translatable entity has a language-neutral table (ids, relationships, ordering, status) and a translation table keyed by (`<entity>_id`, `language_code`) holding the text columns. Example: `academic.subjects` + `academic.subject_translations`.
+- **Per-language media:** media that exists per language (PDF, video) carries a `language_code` on its variant row.
+- **Publishing:** an item can be published when the platform-default-language translation exists. Missing translations are visible to admins.
+- **Fallback:** requested language → platform default; there is no other substitution. See [localization.md](localization.md) §5.
+- **Interface text** (labels, messages) is **not** stored in the database.
+
+### 6.2 Patterns used by the Security Zone
+
+- **Enforcing hierarchy rules in the database:** a two-column foreign key over `(id, layer)` enforces "a Layer 2 marketer's parent is Layer 1, maximum two levels" (`identity.marketing_profiles`); see [security-zone.md](../modules/security-zone.md) §6.
+- **Append-only tables:** `audit.audit_logs` rejects `UPDATE`/`DELETE` through a trigger. Retention is a separate, pending decision.
+- **Security tokens:** refresh tokens and one-time account tokens are stored only as SHA-256 hashes. They are consumed atomically with a conditional `UPDATE … WHERE consumed_at IS NULL AND expires_at > now() RETURNING …`.
 
 ## 7. Indexing
 

@@ -41,7 +41,7 @@ HTTP endpoints use **attribute-routed controllers** that derive from `ApiControl
 | 1 | `LearningPlatform.Domain` | Class library | Entities, value objects, enums, domain rules and invariants, domain errors. Pure C#. | EF Core, ASP.NET, any NuGet infrastructure package, DTOs |
 | 2 | `LearningPlatform.Application` | Class library | Use cases (commands/queries and their handlers or services), validators (FluentValidation), authorization policies and permission checks, **module-specific persistence interfaces** (repositories and read queries, see §6), other interfaces for infrastructure (`ICacheService`, `IVideoStreamService`, `ICurrentUser`), mapping from entities to response DTOs | HTTP concerns, **EF Core** (`DbContext`, `DbSet`, EF `IQueryable`), Npgsql, Dapper, Redis client code |
 | 3 | `LearningPlatform.Contracts` | Class library | Public API request and response DTOs, shared enums exposed to clients, the paging contract, error codes. These are the shapes the frontend generates types from. | Any logic, any reference to Domain entities |
-| 4 | `LearningPlatform.Infrastructure` | Class library | EF Core `AppDbContext`, entity configurations, migrations, **implementations of the Application persistence interfaces** (EF Core and Dapper), Redis cache, Hangfire client, Cloudflare Stream client, email/SMS/payment gateway adapters, password hashing, token generation | Business rules |
+| 4 | `LearningPlatform.Infrastructure` | Class library | EF Core `AppDbContext`, entity configurations, migrations, **implementations of the Application persistence interfaces** (EF Core and Dapper), **ASP.NET Core Identity (isolated here)**, sessions and token generation, Redis cache, Hangfire client, Cloudflare Stream client, email/SMS/payment gateway adapters | Business rules |
 | 5 | `LearningPlatform.API` | ASP.NET Core Web API | HTTP endpoints, API versioning, authentication and authorization middleware, Swagger/OpenAPI, global exception handling and ProblemDetails, rate limiting, CORS, health checks, composition root | Business logic, direct `DbContext` queries |
 | 6 | `LearningPlatform.Worker` | .NET Worker Service | Hangfire **server**: runs background and recurring jobs (subscription expiry, reminders, video status sync, report generation) | HTTP endpoints for clients |
 | 7 | `LearningPlatform.UnitTests` | xUnit | Domain rule tests, validator tests, Application handler tests (using fakes or in-memory doubles) | Real database or network |
@@ -298,11 +298,58 @@ Every error response is `application/problem+json`:
 
 ### 7.7 Authorization
 
-- Policies are role-based (`SuperAdmin`, `AcademicAdmin`, `Marketing`, `Student`) plus permission-based, for finer admin control.
-- Resource-based checks happen in the handler: class-based access for students, and ownership for marketers (a marketer can see only their own students and coupons).
-- Every endpoint is **secure by default**, using a fallback policy that requires authentication. Public endpoints opt out explicitly with `[AllowAnonymous]` / `.AllowAnonymous()`.
+Approved design (2026-11-04), implemented from S1; full specification in [security-zone.md](../modules/security-zone.md).
 
-### 7.8 Other cross-cutting concerns
+- **Secure by default:** a fallback policy requires an authenticated, active session for every endpoint. Public endpoints opt out explicitly with `[AllowAnonymous]` / `.AllowAnonymous()`, and each one is listed in [security-zone.md](../modules/security-zone.md) §7 and `docs/api/README.md`.
+- **Roles:**
+  - The four fixed system roles (`SuperAdmin`, `AcademicAdmin`, `Marketing`, `Student`) are our own `identity.roles` table.
+  - Each user has exactly one role (`users.role_id`).
+  - Role policies: `SuperAdminOnly`, `Staff`, `MarketingOnly`, `StudentOnly`.
+- **Permissions:**
+  - `[RequirePermission(...)]`, resolved per request from `identity.role_permissions` (cached).
+  - SuperAdmin has every permission.
+  - Permissions are never put in the JWT.
+- **Resource and scope checks happen in the handler**, using ids from the session, never trusting ids supplied by the client:
+  - `IClassAccessService` (class scope);
+  - `IMarketingScope` (Layer 1 sees itself and its Layer 2 profiles; Layer 2 sees only itself);
+  - ownership for Students.
+  - Out-of-scope records return **404** to prevent IDOR probing.
+- **Privilege escalation:**
+  - Only SuperAdmin changes roles; the SuperAdmin role is assigned only by the bootstrap command.
+  - The last active SuperAdmin cannot be suspended, blocked, disabled, deleted or demoted (transactional check).
+- **Language** never takes part in authorization.
+
+### 7.8 Authentication, sessions and CSRF (from S1)
+
+- **Identity framework:**
+  - **ASP.NET Core Identity, isolated in Infrastructure** (`Infrastructure/Identity/`). `ApplicationUser : IdentityUser<Guid>` never leaves Infrastructure.
+  - `AppDbContext` derives from `IdentityUserContext<ApplicationUser, Guid>`, so **Identity's role tables are not used**.
+  - Domain and Application use purpose-built interfaces (`IUserAccountService`, `IPasswordSignInService`, `ISessionService`, `IAccountTokenService`) and never reference Identity types (architecture test).
+- **What Identity provides:** password hashing and validation (length ≥ 10, no composition rules), lockout (5 failures → 15 min), the security stamp and, in SZ-08, the TOTP authenticator.
+- **Our own code provides:**
+  - sessions (`identity.sessions`, checked per request through Redis with a PostgreSQL fallback);
+  - the JWT access cookie and refresh tokens (rotation is atomic through one conditional `UPDATE`, with reuse detection and a short grace window);
+  - hashed, single-use account tokens (`identity.account_tokens`: password reset, email verification, invitation; atomic consumption; delivered only by `IEmailSender`, never in API responses).
+- **CSRF:** SameSite cookies, plus ASP.NET Core Antiforgery tokens (`GET /api/v1/auth/csrf`, header `X-CSRF-TOKEN`), plus `Origin`/`Referer` validation on every state-changing request.
+- **Audit write path:** `IAuditLog` writes in the same transaction as the change, with secrets removed, from S1. `audit.audit_logs` is append-only (a database trigger). The viewer comes in SZ-07.
+- **Rate limiting:** ASP.NET Core rate limiter **per instance**, plus database-backed lockout. A distributed limiter is a later decision.
+- **Data Protection keys (D7):**
+  - Persisted in PostgreSQL (`platform.data_protection_keys`) and **encrypted at rest with an X.509 certificate** (`ProtectKeysWithCertificate`).
+  - Production and Staging use a certificate supplied by the hosting environment. The API refuses to start outside Development if it is missing or invalid.
+  - Development uses a local development certificate.
+  - Certificate references and passwords live in User Secrets or environment configuration, never in the repository.
+  - API and Worker share one fixed application name.
+  - Details: [security-zone.md](../modules/security-zone.md) §5.6.
+- **`IAppDbContext`** keeps its name (unit of work). Operations that write a user, a profile and an audit event atomically use a purpose-built transaction abstraction, with Identity's store auto-save turned off.
+
+### 7.9 Localization (from F4)
+
+- Request localization (`bn`, `en`) from `Accept-Language`, defaulting to the platform's default-language setting. Western digits.
+- `IStringLocalizer` resources per module for ProblemDetails `title`/`detail`, business-rule and validation messages, and email templates. **Error `code`s never change with the language.**
+- Text input is normalized to Unicode NFC.
+- Content uses translation tables; see [localization.md](localization.md).
+
+### 7.10 Other cross-cutting concerns
 
 - **Logging:** Serilog with structured JSON output, enriched with `CorrelationId`, `UserId` and `Module`. Never log passwords, tokens or payment secrets.
 - **CORS:** `Cors:AllowedOrigins` is an explicit list used with credentials. Startup fails on `*`, wildcards, paths or non-`http(s)` entries. Development allows `http://localhost:15300` (frontend dev) and `http://localhost:15400` (frontend e2e).

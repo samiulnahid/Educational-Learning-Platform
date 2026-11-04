@@ -5,6 +5,7 @@
 - **Next.js 16** (App Router, Turbopack, Cache Components), **React 19**, **TypeScript 6.0** (`strict: true`)
 - **Tailwind CSS v4** (CSS-first configuration, no `tailwind.config`) + **shadcn/ui** (Radix primitives; components copied into the repo and owned by us) + **Lucide** icons
 - **Zod** for environment validation now, and form schemas later
+- **next-intl** for Bangla/English interface localization: *added in F4* ([localization.md](localization.md))
 - **TanStack Query** for client-side server state (mutations, polling, cache invalidation): *added with API integration*
 - **React Hook Form** for forms: *added with the first real form (S1)*
 - **openapi-typescript** for API types generated from the backend's OpenAPI document: *added with API integration*
@@ -26,7 +27,7 @@ frontend/
 │   │   │   ├── page.tsx         # Home
 │   │   │   ├── about/ classes/ courses/ pricing/ demo-lessons/ contact/   (later, with their modules)
 │   │   │   └── layout.tsx       # Public header/footer
-│   │   ├── (auth)/              # login, register, forgot-password, reset-password
+│   │   ├── (auth)/              # login, forgot-password, reset-password; accept-invitation (S1). The F2 register page stops offering sign-up in S1 (invitation-only accounts)
 │   │   ├── student/             # Student panel   -> PanelShell area="student"
 │   │   ├── admin/               # Admin panel     -> PanelShell area="admin"
 │   │   ├── marketing/           # Marketing panel -> PanelShell area="marketing"
@@ -92,11 +93,28 @@ Default to **Server Components**. Add `"use client"` only to the leaf components
   - Unknown errors show a generic message plus the `correlationId`, for support. It matches the API's log lines.
 - **No fake data.** If a screen needs data, the module implements the real backend endpoint. Demo/seed data comes only from clearly-labelled backend seeders.
 
-## 5. Auth Handling on the Frontend
+## 5. Auth Handling on the Frontend (from S1; design in [security-zone.md](../modules/security-zone.md) §5)
 
-- Tokens live in `HttpOnly` cookies set by the API. They are never stored in `localStorage` and never readable by JS.
-- `proxy.ts` (Next 16's name for `middleware.ts`; added in S1) redirects unauthenticated users away from `/student`, `/admin` and `/marketing`, and redirects users whose role claim doesn't match the area. This is a UX convenience, not security.
-- Menus are built from `config/navigation.ts`, filtered by role or permission. Hidden menu items are **not** a security measure. The API enforces every rule.
+- **Tokens:** they live in `HttpOnly` cookies set by the API (`lp_at`, `lp_rt`). They are never stored in `localStorage` and never readable by JS.
+- **Anti-forgery token:** the browser client fetches it from `GET /api/v1/auth/csrf`, keeps it in memory, sends it as `X-CSRF-TOKEN` on every state-changing request, and fetches a new one after sign-in and sign-out.
+- **Refresh:** on `401`, the browser client calls `POST /api/v1/auth/refresh` **once**, serialized across tabs with the Web Locks API, then retries. On `409 auth.refresh_in_progress` it waits and retries. If the refresh fails, it redirects to the login page.
+- **Server Components** forward the `lp_at` cookie and `Accept-Language` through `serverApiClient`. Panel layouts call `GET /api/v1/me` and redirect when there is no valid session or the role doesn't match the area. A 401 during server rendering triggers a client-side refresh, then a re-render.
+- **`proxy.ts`** (Next 16's name for `middleware.ts`): a coarse redirect only (no session cookie → login page), plus the public-area locale redirect. This is a UX convenience, not security.
+- **Menus** are built from `config/navigation.ts`, filtered by role or permission. Hidden menu items are **not** a security measure. The API enforces every rule.
+- **Language** never changes what a user may see; it only changes how it is presented.
+
+## 5a. Localization (from F4)
+
+- **Message catalogs:** `next-intl` with `messages/<locale>/<namespace>.json` for `bn` and `en`. No hard-coded interface text; a check fails on keys missing in one language.
+- **Routing:**
+  - Public and auth pages use `[locale]` routes (`/bn/...`, `/en/...`) with `hreflang` alternates.
+  - Panels are not prefixed: they use the signed-in user's saved preference, then the `lp_locale` cookie, then the platform default.
+- **Language switcher** in the public header and the panel top bar. Signed-in users' choices are saved via `PUT /api/v1/me/language`.
+- **Fonts:** a Bengali-capable font (e.g. Noto Sans Bengali) next to Inter, selected per locale.
+- **Numbers and dates:** shared helpers based on `Intl`, with **Western digits** (`numberingSystem: "latn"`), switchable later.
+- **API errors:** the UI translates by `ProblemDetails.code`.
+- **Content** comes from the API in the requested language, with `contentLanguage`/`isFallback`, and fallback content is labelled.
+- Full design: [localization.md](localization.md).
 
 ## 6. Design System
 

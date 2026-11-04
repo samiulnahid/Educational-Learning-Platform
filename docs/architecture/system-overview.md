@@ -70,7 +70,33 @@ MarketingProfile.Layer = 1 | 2
 MarketingProfile.ParentMarketingId = null (Layer 1) | <Layer-1 profile id> (Layer 2)
 ```
 
-Only two levels are supported in the first version. A Layer 2 marketer's parent must be a Layer 1 marketer.
+Only two levels are supported in the first version. A Layer 2 marketer's parent must be a Layer 1 marketer. The rule is enforced in the application **and** by database constraints ([security-zone.md](../modules/security-zone.md) §6).
+
+**One role per user:**
+- Each user has exactly one primary role (`identity.users.role_id`). There is no user-role join table.
+- User, Role, Permission and RolePermission are separate concepts and tables.
+- The four roles are fixed system roles; custom roles cannot be created.
+
+**Account status:**
+- The statuses are `Active`, `Suspended`, `Blocked` and `Disabled`.
+- Automatic sign-in lockout is separate from the status.
+- Every transition away from `Active` revokes the user's sessions immediately.
+
+**Who creates accounts (secure email invitations only):**
+- SuperAdmin invites AcademicAdmin and Marketing Layer 1.
+- Marketing Layer 1 invites Layer 2.
+- Marketing Layer 1 and Layer 2 invite Students.
+- Layer 2 invites no Marketing accounts.
+- **No Student self-registration.**
+- SuperAdmin and AcademicAdmin do not invite Students at this stage.
+
+**Class access:**
+- SuperAdmin has every class.
+- AcademicAdmin and Marketing users only have explicitly assigned classes (after L1).
+
+**Language:**
+- Every experience is available in Bangla (`bn`) and English (`en`); see [localization.md](localization.md).
+- Language never affects authorization, permissions or subscription access.
 
 ## 5. Frontend Experiences
 
@@ -87,7 +113,7 @@ Menu visibility is a UX convenience only. **Authorization is enforced by the bac
 
 | Scope | Convention | Examples |
 |---|---|---|
-| Backend (.NET) | `Section__SubSection__Key` in PascalCase with a double underscore. This maps directly onto `appsettings.json` sections and the Options pattern. | `ConnectionStrings__Postgres`, `Jwt__SigningKey`, `Cloudflare__StreamApiToken`, `Cors__AllowedOrigins__0` |
+| Backend (.NET) | `Section__SubSection__Key` in PascalCase with a double underscore. This maps directly onto `appsettings.json` sections and the Options pattern. | `ConnectionStrings__Postgres`, `Jwt__SigningKey`, `Cloudflare__StreamApiToken`, `Cors__AllowedOrigins__0`; planned: `Auth__Cookies__Domain`, `Auth__Cookies__Secure`, `Localization__DefaultLanguage` (first-start seed for the platform setting), `Bootstrap__SuperAdmin__Email` (bootstrap command only, user-secrets/env) |
 | Frontend, server-only | `UPPER_SNAKE_CASE`, no prefix. Readable only on the Next.js server. | `API_INTERNAL_URL` |
 | Frontend, browser-exposed | `NEXT_PUBLIC_` + `UPPER_SNAKE_CASE`. Embedded in the JS bundle at build time, so it must never contain a secret. | `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SITE_URL` |
 | Docker / infrastructure | `UPPER_SNAKE_CASE`, prefixed by service | `POSTGRES_DB`, `POSTGRES_USER`, `REDIS_PORT` |
@@ -119,16 +145,18 @@ Rules:
 
 | Caller | Base URL | Credential handling |
 |---|---|---|
-| **Next.js Server Components / Route Handlers / Server Actions** | `API_INTERNAL_URL` when set (private network URL inside Docker or hosting), otherwise `NEXT_PUBLIC_API_BASE_URL` | Read the incoming request's auth cookie and forward it as an `Authorization: Bearer` header (or forward the cookie) to the API |
+| **Next.js Server Components / Route Handlers / Server Actions** | `API_INTERNAL_URL` when set (private network URL inside Docker or hosting), otherwise `NEXT_PUBLIC_API_BASE_URL` | Forward the incoming request's auth cookie (`lp_at`) to the API as a `Cookie` header, plus `Accept-Language`. Server-side calls are reads; state changes go through the browser client with the anti-forgery token |
 | **Client Components (browser)** | `NEXT_PUBLIC_API_BASE_URL` | `fetch(..., { credentials: "include" })`. The browser sends the `HttpOnly` cookie automatically, so tokens are never readable from JavaScript. |
 
-### 7.3 Authentication flow (detailed in the Security zone, module S1)
+### 7.3 Authentication flow (Security Zone S1; full design in [security-zone.md](../modules/security-zone.md) §5)
 
-1. The user submits credentials to `POST /api/v1/auth/login`.
-2. The API returns a short-lived **access token** (JWT) and a rotating **refresh token**. Both are set as `HttpOnly`, `Secure` cookies, and the refresh cookie is path-restricted to `/api/v1/auth/refresh`.
-3. When an API call returns `401`, the frontend calls `/api/v1/auth/refresh` once, then retries. If the refresh fails, the user is redirected to `/login`.
-4. Sessions are recorded server-side so they can be listed and revoked (logout, logout-all-devices, admin revoke).
-5. Next.js `middleware.ts` performs only a **coarse** check for route areas (is there a session cookie? does the role claim match the area?), to redirect early. Real authorization happens in the API.
+1. **CSRF token first.** The browser first obtains an anti-forgery token: `GET /api/v1/auth/csrf`. Every state-changing request sends it as `X-CSRF-TOKEN`, and the API also validates `Origin`/`Referer` against the allowed origins. CORS alone is never treated as CSRF protection.
+2. **Login.** The user submits credentials to `POST /api/v1/auth/login`. Identity checks the password and the lockout state; failures return one generic error.
+3. **Cookies.** The API sets a short-lived **access token** (JWT, 15 min, cookie `lp_at`: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`) and a rotating **refresh token** (opaque, 14 days, cookie `lp_rt`: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth`). The JWT carries the session id (`sid`) and role; permissions are resolved on the server.
+4. **Refresh.** When an API call returns `401`, the frontend calls `/api/v1/auth/refresh` once (one refresh at a time across tabs), then retries. Rotation is atomic, and a reused refresh token revokes the session. If the refresh fails, the user is redirected to the login page.
+5. **Sessions.** Sessions are recorded server-side and checked on every request, so revocation (logout, sign out other sessions, admin revoke, status, password or role change) takes effect immediately.
+6. **2FA.** SuperAdmin sign-in requires a TOTP code (SZ-08).
+7. **Route guards.** Next.js `proxy.ts` (Next 16's name for `middleware.ts`) performs only a **coarse** redirect for route areas. Panel layouts confirm the session and role through `GET /api/v1/me`. Real authorization happens in the API.
 
 ### 7.4 Contract synchronization
 
@@ -142,11 +170,13 @@ Rules:
 |---|---|---|
 | `X-Correlation-Id` | request → response | Sent by the frontend server when available. The API accepts it if it is safe (at most 64 characters, `[A-Za-z0-9._-]`), otherwise generates one. It is logged on both sides, echoed in the `X-Correlation-Id` response header (exposed via CORS), and included in every error body as `ProblemDetails.correlationId`. This is separate from `ProblemDetails.traceId`, which is the W3C trace ID. |
 | `Idempotency-Key` | request | Required on payment-initiation and other non-repeatable POSTs |
-| `Accept-Language` | request | Reserved for future localization (Bangla/English) |
+| `Accept-Language` | request | From F4: `bn` or `en`, set explicitly by both API clients from the current interface language. Selects the language of API messages (ProblemDetails `title`/`detail`, validation text) and the requested content language. Never used for authorization |
+| `X-CSRF-TOKEN` | request | From S1: anti-forgery token on every state-changing request (cookie authentication) |
 
 ## 8. Non-Functional Principles
 
 - **Performance:** paginate every list, index according to real query patterns, use Redis only for measured hot paths, and avoid chatty APIs by shaping endpoints around screens where it matters.
-- **Security:** RBAC plus class-based access checks in the API, audit logs for sensitive operations, rate limiting on authentication and payment endpoints, WAF at Cloudflare.
+- **Security:** secure-by-default authorization, RBAC with permissions, class and ownership scope checks in the API (out-of-scope records return 404), anti-forgery tokens for cookie authentication, append-only redacted audit logs, account lockout, rate limiting on authentication and payment endpoints, mandatory 2FA for SuperAdmin, WAF at Cloudflare.
+- **Localization:** Bangla and English throughout; interface text from resources, content in translation tables; see [localization.md](localization.md).
 - **Observability:** structured logs (Serilog, JSON), correlation IDs, health checks (`/health/live`, `/health/ready`).
 - **Scalability:** a stateless API (no in-memory session state) so instances can scale horizontally behind Cloudflare. Background work runs in the Worker. Video delivery is offloaded to Cloudflare Stream.

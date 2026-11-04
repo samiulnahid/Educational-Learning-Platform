@@ -898,3 +898,37 @@ Confirm that you will follow this document as the primary project specification 
 After completing the initialization and verification, wait for my implementation prompt.
 
 Do not proceed independently to the next phase.
+
+---
+
+# PART 21: BANGLA AND ENGLISH LANGUAGE SUPPORT
+
+Added on 2026-11-04 at the request of the project owner. This is a mandatory requirement and has the same authority as the rest of this document.
+
+The platform primarily targets students in Bangladesh. The entire platform must support two languages:
+
+- Bangla (বাংলা): `bn`
+- English: `en`
+
+## 21.1 Requirements
+
+1. Both languages are supported throughout the platform: public website, Student panel, Admin panel, Marketing panel, forms, validation messages, notifications, emails and system messages.
+2. The default language is selected by the project owner through platform settings. Neither Bangla nor English is permanently hardcoded as the default.
+3. Users can switch between Bangla and English.
+4. The platform remembers each user's language preference where appropriate.
+5. SuperAdmin can configure the platform's default language from the admin settings.
+6. The database and application architecture support bilingual educational content: subjects, chapters, topics, explanations, notes, questions, answers and other learning materials.
+7. Admins can create and manage Bangla and English versions of educational content without duplicating the underlying academic structure.
+8. When a translation is unavailable, a predictable, documented fallback strategy applies.
+9. Unicode is supported properly for Bangla text throughout PostgreSQL, the APIs, the frontend, search and file generation.
+10. Interface text comes from localization resources, never from translations scattered and hardcoded through the frontend and backend.
+11. Language selection never affects authorization, subscription access or user permissions.
+12. Language codes and the localization architecture are extensible, but initially only Bangla and English are supported.
+
+## 21.2 Important distinctions
+
+- Interface localization and educational-content localization are separate concerns.
+- Translating interface labels does not provide bilingual educational content.
+- Class, Subject, Chapter, Topic and other academic entities are never duplicated to support two languages.
+
+The architecture and implementation sequence are documented in `docs/architecture/localization.md`.

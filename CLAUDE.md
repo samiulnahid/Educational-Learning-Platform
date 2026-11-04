@@ -47,6 +47,8 @@ If any new instruction conflicts with the Master Instruction, identify the confl
 | Caching / jobs | Redis; Hangfire (PostgreSQL storage) hosted in `LearningPlatform.Worker` |
 | Infra | Docker, Docker Compose; Cloudflare (DNS/CDN/WAF), Cloudflare Stream for video |
 | Tests | xUnit, NetArchTest, WebApplicationFactory (+ Testcontainers from F3), Playwright, k6 |
+| Identity | ASP.NET Core Identity, **isolated in Infrastructure** (from S1); our own roles/permissions; JWT access cookie + rotating refresh tokens; ASP.NET Core Antiforgery |
+| Localization | Bangla (`bn`) and English (`en`): `next-intl` (frontend), ASP.NET Core request localization + `IStringLocalizer` resources (backend), from F4 |
 
 Do not introduce packages beyond what a task needs. All NuGet versions live in `backend/Directory.Packages.props` (central package management), so `.csproj` files reference packages **without versions**.
 
@@ -82,6 +84,32 @@ These rules are enforced by `tests/LearningPlatform.UnitTests/Architecture/Layer
 
 Full details: `docs/architecture/backend-architecture.md`, `docs/architecture/database-design-principles.md`.
 
+## 4a. Security Rules (approved 2026-11-04; full design in `docs/modules/security-zone.md`)
+
+- **The backend is the only security boundary.** Frontend menus, route guards and language never grant access.
+- **Identity:**
+  - ASP.NET Core Identity stays inside Infrastructure. Domain and Application never reference `Microsoft.AspNetCore.Identity*`; they use purpose-built interfaces.
+  - Exactly one identity system and one role/permission system: `AppDbContext` uses `IdentityUserContext`, and Identity's role tables are not used.
+- **Roles:**
+  - Exactly four fixed roles (SuperAdmin, AcademicAdmin, Marketing, Student) and one role per user (`users.role_id`). No custom roles.
+  - Marketing Layer 1/2 is `MarketingProfile.Layer`, never a role.
+- **Account statuses:** `Active`, `Suspended`, `Blocked`, `Disabled`. Lockout is separate. Leaving `Active` revokes sessions immediately.
+- **Tokens:** refresh tokens and account tokens (reset, verification, invitation) are stored hashed, expire, are single-use, and are consumed atomically. Tokens never appear in API responses or logs.
+- **Cookie authentication** always uses anti-forgery tokens plus `Origin`/`Referer` validation. CORS is not CSRF protection.
+- **Secure by default:** every endpoint requires an authenticated session unless it is explicitly listed as anonymous.
+- **Scope checks:** use ids from the session, never trust ids from the client, and return 404 outside the caller's scope.
+- **The last active SuperAdmin is protected.** The SuperAdmin role is assigned only by the bootstrap command.
+- **Audit events** are written in the same transaction as the change, with secrets removed. Audit logs are append-only.
+
+## 4b. Localization Rules (Master Instruction Part 21; design in `docs/architecture/localization.md`)
+
+- **Both languages everywhere:** every user-facing text (UI, validation, errors, emails, notifications) exists in Bangla and English, in localization resources. **No hard-coded interface text** in components or handlers.
+- **No hard-coded default language:** it is a platform setting. Users can switch, and their preference is stored.
+- **Two separate concerns:** interface localization ≠ content localization. Educational content uses translation tables (`<entity>_translations`), never duplicated academic entities.
+- **Fallback:** requested language → platform default, and the API reports when it served a fallback. Content is publishable once the platform-default language exists.
+- **Language never affects authorization, permissions, class scope or subscription access.**
+- **Formatting:** Western digits (0–9) initially, through shared formatting helpers. Unicode NFC input; ICU collation for Bangla sorting.
+
 ## 5. API Conventions (summary)
 
 - `/api/v{n}/...` uses URL-segment versioning. Resources are plural kebab-case. Current-user resources live under `/api/v1/me/...`.
@@ -102,7 +130,7 @@ Full details: `docs/architecture/backend-architecture.md`, `docs/architecture/da
 
 ## 7. Development Workflow
 
-Follow the module order in `docs/modules/module-roadmap.md` (F → S → L → P). Each module is delivered **end-to-end**: DB → entities/configuration → migration → use cases → API → validation/authorization → frontend → integration → loading/empty/error states → tests → docs. A module is complete only when its backend and frontend work together.
+Follow the module order in `docs/modules/module-roadmap.md`: F4 → S1 → S2 → L1 → S4 → S3 → remaining L → P. Functional codes SZ-01…SZ-08 and LZ-01… map onto S1–S4 and L1–L9 (roadmap §1.1). Each module is delivered **end-to-end**: DB → entities/configuration → migration → use cases → API → validation/authorization → frontend → integration → loading/empty/error states → Bangla and English text → tests → docs. A module is complete only when its backend and frontend work together.
 
 For each step:
 

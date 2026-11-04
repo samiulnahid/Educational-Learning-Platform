@@ -2,7 +2,9 @@
 
 This document defines **the order in which modules are built** and **what each one depends on**, for the Foundation, Security (Zone 2), Learning (Zone 1) and Subscription (Zone 3) work. Zones 4–9 are listed at the end for placement only.
 
-Each module is delivered end-to-end: database → entities and configuration → migration → Application use cases → API → validation and authorization → frontend pages and components → API integration → loading, empty and error states → unit and integration tests → documentation → `PROJECT_STATUS.md`.
+Each module is delivered end-to-end: database → entities and configuration → migration → Application use cases → API → validation and authorization → frontend pages and components → API integration → loading, empty and error states → **Bangla and English text** → unit and integration tests → documentation → `PROJECT_STATUS.md`.
+
+Every module is bilingual from F4 onward ([Master Instruction](../MASTER_INSTRUCTION.md) Part 21, [localization.md](../architecture/localization.md)): interface text comes from localization resources, and educational content uses translation tables.
 
 A module is **complete only when its backend and frontend work together**.
 
@@ -15,6 +17,20 @@ A module is **complete only when its backend and frontend work together**.
 | `L` | Learning Zone (Zone 1) |
 | `P` | Subscription & Payment Zone (Zone 3) |
 
+### 1.1 Functional codes (SZ, LZ)
+
+The roadmap codes above are kept. The functional area codes used in requirements map onto them:
+
+| Functional code | Roadmap code |
+|---|---|
+| SZ-01 User and Role Management, SZ-02 Authentication and Login Security, SZ-06 Session and Account Security | **S1** |
+| SZ-03 Role and Permission Management, SZ-07 Audit Log and Security Monitoring, SZ-08 Advanced Security and Protection | **S2** |
+| SZ-05 Marketing Hierarchy and Referral Access | **S3** |
+| SZ-04 Class and Data Scope Authorization | **S4** (new: needs the canonical Class entity from L1; subscription-based access completed in P3) |
+| LZ-01 … LZ-09 | **L1 … L9** (same order: LZ-01 = L1 Academic Structure) |
+
+Full Security Zone specification: [security-zone.md](security-zone.md).
+
 ## 2. Ordered Roadmap
 
 ### Phase 0: Foundation
@@ -24,21 +40,24 @@ A module is **complete only when its backend and frontend work together**.
 | F0 | Monorepo foundation | Folders, root files, architecture and convention docs, this roadmap | – |
 | F1 | Backend solution skeleton | `LearningPlatform.sln`, the 8 projects with references, `Directory.Build.props`, central package management, API versioning, Swagger, ProblemDetails, Serilog, health checks, `AppDbContext` shell, paging contract, architecture tests | F0 |
 | F2 | Frontend skeleton & design system | Next.js app, Tailwind, shadcn/ui, design tokens, the 4 layout shells (Public, Student, Admin, Marketing), shared states (loading, empty, error), API client, env config, OpenAPI type generation | F0, F1 (OpenAPI document exists) |
-| F3 | Local infrastructure | Docker Compose (PostgreSQL, Redis), Dockerfiles for API, Worker and frontend, Worker with the Hangfire server, initial migration, CI build/test pipeline | F1, F2 |
+| F3 | Local infrastructure | Docker Compose (PostgreSQL, Redis, optional pgAdmin), Redis connection and readiness check, Testcontainers integration tests. (Dockerfiles, Hangfire and CI were deferred by decision; no initial migration.) | F1, F2 |
+| Step 5 | Frontend ↔ backend integration | API base URL, CORS, validation filter, `/api/v1/system/health`, generated API types, dev health page, root scripts, VS Code configuration | F2, F3 |
+| F4 | Localization Foundation | `platform.languages` (`bn`, `en`) and `platform.settings` (default language) with the first migration; API request localization and resources; `next-intl`, `[locale]` routing for public and auth pages, message catalogs (F2 text extracted), Bengali font, number/date helpers (Western digits), language switcher. See [localization.md](../architecture/localization.md) §7 | Step 5 |
 
 ### Phase 1: Security core (Zone 2)
 
 | Code | Module | Delivers | Depends on |
 |---|---|---|---|
-| S1 | Users, Roles & Authentication | User entity, the 4 roles, registration (Student), login/logout, JWT + rotating refresh tokens in HttpOnly cookies, password policy and reset, session management (list/revoke), auth pages, route-area guards | F1–F3 |
-| S2 | RBAC, User Management & Audit Logs | Permission model and policies, admin user management (create/disable/assign role), audit log write path and viewer, rate limiting on auth | S1 |
-| S3 | Marketing Hierarchy | `MarketingProfile` (Layer 1/2, `ParentMarketingId`), rules (Layer 2 must have a Layer 1 parent; maximum 2 levels), referral code per marketer, student → referring marketer attribution at registration, Marketing panel: dashboard shell, My Students, Layer 2 management, referral info | S1, S2 |
+| S1 | Users, Roles & Authentication (**SZ-01 + SZ-02 + SZ-06**) | ASP.NET Core Identity isolated in Infrastructure; the 4 fixed roles (`users.role_id`); account statuses; SuperAdmin bootstrap command; SuperAdmin invites AcademicAdmin accounts (Marketing Layer 1 invitations follow in S3 with Marketing profiles; no Student self-registration); login/logout; JWT + rotating refresh tokens in HttpOnly cookies; anti-forgery tokens; hashed single-use account tokens (reset, verification, invitation); password policy and reset; lockout; secure-by-default authorization; **audit write path**; admin user management (invite, status); session list/revoke and change password; user language preference; bilingual auth pages; route-area guards | F1–F4 |
+| S2 | Permissions, Audit Viewer & Advanced Security (**SZ-03 + SZ-07 + SZ-08**) | Permission catalog and role→permission mapping; permission policies; audit log viewer, search and monitoring; mandatory SuperAdmin TOTP 2FA with recovery codes; rate limiting; security headers. Afterwards: minimal Zone 4 settings page for the default language | S1 |
+| S3 | Marketing Hierarchy (**SZ-05**) | `MarketingProfile` (Layer 1/2, parent, database-enforced two-level rule), SuperAdmin invites Marketing Layer 1, referral code per marketer, Layer 1 invites Layer 2 (Layer 2 invites no Marketing accounts), Layer 1 and Layer 2 invite Students into their assigned classes, student → referring marketer attribution recorded at invitation, Marketing panel: dashboard shell, My Students, Layer 2 management, referral info | S4 |
+| S4 | Class and Data Scope Authorization (**SZ-04**) | `IClassAccessService` real implementation for staff and marketing (`identity.user_class_access` → `academic.classes`), student class assignment, class-scope enforcement in all class-bound endpoints (404 outside scope). Subscription-backed student access follows in P3 | L1 |
 
 ### Phase 2: Learning core (Zone 1)
 
 | Code | Module | Delivers | Depends on |
 |---|---|---|---|
-| L1 | Academic Structure | Class (5–12) → Subject → Chapter → Topic → Subtopic, with ordering, publish state and admin CRUD; student browsing of the tree; Redis caching of the tree | S2 |
+| L1 | Academic Structure (**LZ-01**) | Class (5–12) → Subject → Chapter → Topic → Subtopic, with ordering, publish state and admin CRUD, **bilingual translation tables** (publishable when the platform-default language exists; missing translations shown to admins); student browsing of the tree; Redis caching of the tree | S2, F4 |
 | L2 | Chapter Content (Notes, PDFs, Examples, Formula Sheets) | Content items attached to chapters, topics or subtopics; file storage abstraction (object storage + CDN); admin authoring; student viewer | L1 |
 | L3 | Video Learning | Video metadata linked to topics and subtopics, Cloudflare Stream upload and status sync (Worker), signed playback tokens, player UI, watch progress heartbeats; free demo-lesson flag | L1, F3 (Worker) |
 | L4 | Question Bank | MCQ and CQ questions, options, answers, explanations, difficulty, tags, mapping to the academic tree, admin authoring and bulk import | L1 |
@@ -58,16 +77,22 @@ A module is **complete only when its backend and frontend work together**.
 | P4 | Payments | Payment gateway integration (gateway still to be decided), idempotent payment initiation, callbacks/webhooks, verification, immutable transaction records, activation of the subscription on success | P3 |
 | P5 | Renewals, Invoices & Reports | Renewal flow and reminders (Worker), invoice generation, refunds, admin subscription and revenue reports, Student "Subscription" and "Payment History" pages, Marketing "Subscription Overview" | P4 |
 
+> **Approved implementation sequence (2026-11-04):** F4 → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules. S1, S2 and S3 keep their meanings; S4 is the added milestone for SZ-04 and uses the canonical Class entity from L1 (no duplicate Class entity).
+>
+> **Order of the Security milestones:** S1 → S2 → L1 → S4 → S3. S4 (class scope) needs the canonical `academic.classes` from L1, and S3 (marketing) needs S4 because marketers invite students only into their assigned classes. **Production go-live requires S2** (mandatory SuperAdmin 2FA).
+>
 > **Why does class-based access come in P3, after Learning?** Access depends on subscriptions. During L1–L9, content endpoints are built so they already call `IClassAccessService`. Until P3 that service has a development implementation that grants access to authenticated students. P3 replaces it with the real subscription-backed implementation, so no learning code has to be rewritten.
 
 ## 3. Dependency Graph
 
 ```mermaid
 flowchart TD
-    F0 --> F1 --> F2 --> F3
+    F0 --> F1 --> F2 --> F3 --> S5[Step 5] --> F4
     F1 --> F3
-    F3 --> S1 --> S2 --> S3
+    F4 --> S1 --> S2
     S2 --> L1
+    F4 --> L1
+    L1 --> S4 --> S3
     L1 --> L2
     L1 --> L3
     L1 --> L4 --> L5 --> L6
@@ -87,7 +112,7 @@ Zone 7 (Marketing & Commission) is **not implemented** until Zone 3 is complete 
 
 | Data | Captured in |
 |---|---|
-| Referring marketer of each student (`referred_by_marketing_profile_id`) | S3 (registration attribution) |
+| Referring marketer of each student (`referred_by_marketing_profile_id`) | S3 (attribution recorded when a marketer invites the student) |
 | Marketing hierarchy (Layer, parent) at the time of the transaction | S3; snapshotted in P3 |
 | Coupon owner (`coupon_owner_marketing_profile_id`) | P2; snapshotted in P3 |
 | Gross amount, discount, net amount and currency per subscription | P3 |
@@ -109,7 +134,7 @@ Placeholder only: the Marketing panel may show a "Commission (coming soon)" sect
 
 ## 6. Rules for Every Module
 
-1. Before starting: inspect the existing frontend and backend, read this roadmap and the architecture docs, and confirm that dependencies are done.
+1. Before starting: inspect the existing frontend and backend, read this roadmap and the architecture docs, and confirm that dependencies are done. From F4 onward, every user-facing text is added in Bangla and English (resources, not hard-coded), and content entities use translation tables.
 2. Give a brief plan, then implement end-to-end.
 3. Do not duplicate entities, endpoints or components. Extend what exists.
 4. Regenerate frontend API types whenever a contract changes.
