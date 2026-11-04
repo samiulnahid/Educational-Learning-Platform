@@ -5,7 +5,7 @@
 - **Next.js 16** (App Router, Turbopack, Cache Components), **React 19**, **TypeScript 6.0** (`strict: true`)
 - **Tailwind CSS v4** (CSS-first configuration, no `tailwind.config`) + **shadcn/ui** (Radix primitives; components copied into the repo and owned by us) + **Lucide** icons
 - **Zod** for environment validation now, and form schemas later
-- **next-intl** for Bangla/English interface localization: *added in F4* ([localization.md](localization.md))
+- **next-intl** for Bangla/English interface localization (implemented in F4; [localization.md](localization.md))
 - **TanStack Query** for client-side server state (mutations, polling, cache invalidation): *added with API integration*
 - **React Hook Form** for forms: *added with the first real form (S1)*
 - **openapi-typescript** for API types generated from the backend's OpenAPI document: *added with API integration*
@@ -23,18 +23,22 @@ frontend/
 ├── public/
 ├── src/
 │   ├── app/
-│   │   ├── (public)/            # Public website, SEO pages (SSG/ISR/SSR)
-│   │   │   ├── page.tsx         # Home
-│   │   │   ├── about/ classes/ courses/ pricing/ demo-lessons/ contact/   (later, with their modules)
-│   │   │   └── layout.tsx       # Public header/footer
-│   │   ├── (auth)/              # login, forgot-password, reset-password; accept-invitation (S1). The F2 register page stops offering sign-up in S1 (invitation-only accounts)
-│   │   ├── student/             # Student panel   -> PanelShell area="student"
-│   │   ├── admin/               # Admin panel     -> PanelShell area="admin"
-│   │   ├── marketing/           # Marketing panel -> PanelShell area="marketing"
+│   │   ├── [locale]/            # Every page, prerendered once per language (bn, en)
+│   │   │   ├── (public)/        # Public website, SEO pages (SSG/ISR/SSR), URLs /bn/..., /en/...
+│   │   │   │   ├── page.tsx     # Home
+│   │   │   │   ├── about/ classes/ courses/ pricing/ demo-lessons/ contact/   (later, with their modules)
+│   │   │   │   └── layout.tsx   # Public header/footer
+│   │   │   ├── (auth)/          # login, forgot-password, reset-password; accept-invitation (S1). The F2 register page stops offering sign-up in S1 (invitation-only accounts)
+│   │   │   ├── student/         # Student panel   -> PanelShell area="student" (URL /student, no prefix)
+│   │   │   ├── admin/           # Admin panel     -> PanelShell area="admin"
+│   │   │   ├── marketing/       # Marketing panel -> PanelShell area="marketing"
+│   │   │   ├── dev/             # Development-only pages (/dev/health)
+│   │   │   ├── [...rest]/       # Unknown paths → localized 404
+│   │   │   ├── layout.tsx       # The only root layout: <html lang>, fonts, metadata, providers
+│   │   │   ├── providers.tsx    # Client provider composition root
+│   │   │   └── loading.tsx  error.tsx  not-found.tsx
 │   │   ├── sitemap.ts robots.ts # (later) panels already set `robots: noindex` in their layouts
-│   │   ├── layout.tsx           # Root: fonts, metadata, providers
-│   │   ├── providers.tsx        # Client provider composition root
-│   │   ├── loading.tsx  error.tsx  global-error.tsx  not-found.tsx
+│   │   └── global-error.tsx     # Last-resort boundary, both languages
 │   ├── components/
 │   │   ├── ui/                  # shadcn/ui primitives (Button, Input, Dialog, Table ...)
 │   │   ├── layouts/             # PanelShell, PanelNav, PanelTopbar, PanelBreadcrumbs, Public header/footer, SiteLogo
@@ -56,14 +60,17 @@ frontend/
 │   │   │   ├── errors.ts        # ApiError type and helpers mapping `code` and `errors` to UI
 │   │   │   └── schema.ts        # GENERATED from OpenAPI (`npm run api:types`). Do not edit by hand.
 │   │   └── auth/                # roles.ts now; session helpers and role guards from S1
+│   ├── i18n/                    # locales, paths, next-intl request config, named formats, Link helper
 │   ├── config/
-│   │   ├── site.ts              # Site name and description
+│   │   ├── site.ts              # Brand name (not translated); site copy lives in the message catalogs
 │   │   ├── env.ts               # Zod-validated browser-safe env access
 │   │   ├── env.server.ts        # Zod-validated server-only env access
 │   │   └── navigation.ts        # Menu definitions per area
 │   ├── styles/globals.css       # Tailwind v4 @theme, design tokens (CSS variables), base styles
-│   └── proxy.ts                 # (later, S1) Coarse route-area guard (redirects only). Next 16 renamed middleware.ts to proxy.ts.
-├── tests/e2e/                   # Playwright
+│   ├── instrumentation.ts       # Startup configuration check (LOCALE_FALLBACK)
+│   └── proxy.ts                 # Language routing and the lp_locale cookie (F4); the S1 coarse session redirect is added here. Next 16 renamed middleware.ts to proxy.ts.
+├── messages/{bn,en}/            # Message catalogs, one JSON file per namespace
+├── tests/e2e/                   # Playwright, in both languages (support/ shared helpers)
 └── ...config files
 ```
 
@@ -103,18 +110,20 @@ Default to **Server Components**. Add `"use client"` only to the leaf components
 - **Menus** are built from `config/navigation.ts`, filtered by role or permission. Hidden menu items are **not** a security measure. The API enforces every rule.
 - **Language** never changes what a user may see; it only changes how it is presented.
 
-## 5a. Localization (from F4)
+## 5a. Localization (implemented in F4)
 
-- **Message catalogs:** `next-intl` with `messages/<locale>/<namespace>.json` for `bn` and `en`. No hard-coded interface text; a check fails on keys missing in one language.
+- **Message catalogs:** `next-intl` with `messages/<locale>/<namespace>.json` for `bn` and `en` (six namespaces). No hard-coded interface text: `npm run i18n:check` fails on keys missing in one language, and ESLint `react/jsx-no-literals` rejects JSX text literals in `src/app` and `src/components`.
 - **Routing:**
-  - Public and auth pages use `[locale]` routes (`/bn/...`, `/en/...`) with `hreflang` alternates.
-  - Panels are not prefixed: they use the signed-in user's saved preference, then the `lp_locale` cookie, then the platform default.
-- **Language switcher** in the public header and the panel top bar. Signed-in users' choices are saved via `PUT /api/v1/me/language`.
-- **Fonts:** a Bengali-capable font (e.g. Noto Sans Bengali) next to Inter, selected per locale.
+  - Public and auth pages use `/bn/...` and `/en/...` URLs with `hreflang` alternates; unprefixed URLs redirect to the visitor's language.
+  - Panels and `/dev` are not prefixed: `proxy.ts` rewrites them internally using the `lp_locale` cookie, then the platform default. From S1, the signed-in user's saved preference comes first.
+  - Only page loads write the cookie, never router prefetches ([localization.md §3.2](localization.md#32-cookie-writes-and-router-prefetches-f45-fix)).
+- **Language switcher** in the public header, the auth layout and the panel top bar (plain links; works without JavaScript). From S1, signed-in users' choices are also saved via `PUT /api/v1/me/language`.
+- **Fonts:** Noto Sans Bengali is the fallback for Bengali glyphs in both font stacks.
 - **Numbers and dates:** shared helpers based on `Intl`, with **Western digits** (`numberingSystem: "latn"`), switchable later.
 - **API errors:** the UI translates by `ProblemDetails.code`.
-- **Content** comes from the API in the requested language, with `contentLanguage`/`isFallback`, and fallback content is labelled.
-- Full design: [localization.md](localization.md).
+- **Content** (from L1) will come from the API in the requested language, with `contentLanguage`/`isFallback`, and fallback content is labelled.
+- **Bangla texts** are drafts awaiting native-speaker review.
+- Full design, as built: [localization.md](localization.md).
 
 ## 6. Design System
 

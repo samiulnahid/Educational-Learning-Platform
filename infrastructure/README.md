@@ -105,8 +105,9 @@ docker compose -f infrastructure/docker/compose.yaml --env-file .env exec -T pos
 # Remove containers AND volumes (also pgAdmin's, if it was created)
 docker compose -f infrastructure/docker/compose.yaml --env-file .env --profile tools down -v
 
-# Start fresh (empty database, then apply EF Core migrations once modules add them)
+# Start fresh (empty database), then apply the EF Core migrations again
 docker compose -f infrastructure/docker/compose.yaml --env-file .env up -d --wait
+npm run db:migrate
 ```
 
 To reset only one service, remove just its volume after `down`, for example `docker volume rm learning-platform_redis-data`.

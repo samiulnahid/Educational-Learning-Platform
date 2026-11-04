@@ -10,23 +10,23 @@ This file records the **actual** state of the project, not the empty-folder temp
 |---|---|
 | Project | Educational Learning Platform (`LearningPlatform`) |
 | Master Instruction | Created and verified: `docs/MASTER_INSTRUCTION.md` |
-| Current phase | **Phase 0: Foundation.** F0–F3, Step 5 and S1-00 (architecture) are done and approved. **F4 Localization Foundation in progress:** F4.1–F4.3 approved; **F4.4 (interface text in Bangla and English) completed and approved 2026-11-04.** F4.5 and F4.6 have not started. |
+| Current phase | **Phase 0: Foundation.** F0–F3, Step 5 and S1-00 (architecture) are done and approved. **F4 Localization Foundation completed (F4.1–F4.6, 2026-11-04):** F4.1–F4.5 approved; F4.6 (documentation) verified, awaiting review. Next: S1, after explicit approval. |
 | Monorepo foundation (F0) | **Completed.** `frontend/`, `backend/`, `database/`, `infrastructure/`, `docs/`, root files and architecture docs exist. |
 | Backend foundation (F1) | **Completed.** 8 projects, Clean Architecture references, DI, EF Core + Npgsql wiring, error handling, logging, versioning, Swagger, health checks. |
 | .NET 10 migration (F1.1) | **Completed.** net10.0, SDK 10.0.114 |
-| Frontend | **Foundation (F2) + API integration (Step 5).** Next.js 16.4 + React 19.3 + TypeScript 6.0 + Tailwind 4.3 + shadcn/ui. Public home page, auth page UI (disabled), Student/Admin/Marketing panel shells, design system, shared states. API client with generated OpenAPI types (`npm run api:types`), `services/system.ts`, development-only `/dev/health` page that calls the API from the server and from the browser. **Bilingual (F4.3–F4.4):** `next-intl`, `/bn` and `/en` public/auth URLs, unprefixed panels (cookie `lp_locale`), language switcher, and all interface text in `messages/{bn,en}` (6 namespaces, 171 keys). Bangla texts are drafts pending native-speaker review. No business features, no real auth. See `frontend/README.md`. |
+| Frontend | **Foundation (F2) + API integration (Step 5).** Next.js 16.4 + React 19.3 + TypeScript 6.0 + Tailwind 4.3 + shadcn/ui. Public home page, auth page UI (disabled), Student/Admin/Marketing panel shells, design system, shared states. API client with generated OpenAPI types (`npm run api:types`), `services/system.ts`, development-only `/dev/health` page that calls the API from the server and from the browser. **Bangla/English (F4):** `next-intl`, `/bn` and `/en` public/auth URLs, unprefixed panels (`lp_locale` cookie, written by page loads only), language switcher, all interface text in `messages/{bn,en}` (6 namespaces, 171 keys); reference: `docs/architecture/localization.md`. **Bilingual (F4.3–F4.4):** `next-intl`, `/bn` and `/en` public/auth URLs, unprefixed panels (cookie `lp_locale`), language switcher, and all interface text in `messages/{bn,en}` (6 namespaces, 171 keys). Bangla texts are drafts pending native-speaker review. No business features, no real auth. See `frontend/README.md`. |
 | Database | **PostgreSQL 18.6 runs in Docker** (host port 5433), the only local database for this project. The API connects to it, and `/health/ready` checks it. **First migration (F4.2):** `20261104040248_Platform_AddLanguagesAndSettings` (`platform.languages`, `platform.settings`). It is applied with `npm run db:migrate`. |
 | Infrastructure | **Local Docker Compose (F3):** `infrastructure/docker/compose.yaml` with PostgreSQL 18.6, Redis 8.10.3 and optional pgAdmin 9.19 (`tools` profile), bound to 127.0.0.1, named volumes. Redis is wired into the backend (shared connection + readiness check). **Not yet:** Dockerfiles (API, Worker, frontend), Hangfire, CI. See `infrastructure/README.md`. |
-| API | Platform endpoints only, on **http://localhost:15080**: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, `GET /api/v1/system/health` (typed, sanitized), Swagger (Development). Global FluentValidation action filter; CORS restricted to explicit origins (dev 15300, e2e 15400). See `docs/api/README.md`. |
-| Business modules | **Not started.** Approved order: F4 → S1 (SZ-01/02/06) → S2 (SZ-03/07/08) → L1 (LZ-01) → S4 (SZ-04) → S3 (SZ-05) → remaining L → P. See `docs/modules/module-roadmap.md`. |
-| Tests | Backend: last full run in F4.2 (not re-run in F4.4: no backend changes). Frontend (F4.4, 2026-11-04): `npm run test:e2e` **85 passed, 1 skipped by design** (desktop, mobile, proxy; after the F4.4 correction pass); `npm run test:e2e:api` **3 passed**. One F4.3 switcher test is intermittent, cause unknown, F4.4 not ruled out (see "F4.4" below). |
-| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `main` in sync with `origin/main` at `c2fbb63` (Step 5). S1-00 docs and F4.1–F4.4 are **uncommitted**. |
+| API | Platform endpoints only, on **http://localhost:15080**: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, `GET /api/v1/system/health` (typed, sanitized), `GET /api/v1/localization` (F4), Swagger (Development). Request localization (`Accept-Language` → platform default, `Content-Language`), localized ProblemDetails, NFC input. Global FluentValidation action filter; CORS restricted to explicit origins (dev 15300, e2e 15400). See `docs/api/README.md`. |
+| Business modules | **Not started.** Approved order (F4 done): S1 (SZ-01/02/06) → S2 (SZ-03/07/08) → L1 (LZ-01) → S4 (SZ-04) → S3 (SZ-05) → remaining L → P. See `docs/modules/module-roadmap.md`. |
+| Tests | F4.5, 2026-11-04: backend `npm run test:backend` **84 passed** (37 unit + 47 integration, Testcontainers included). Frontend `npm run test:e2e` **120 passed, 3 skipped by design** (desktop, mobile, proxy) in each of 5 consecutive runs; `npm run test:e2e:api` **5 passed**. The formerly intermittent switcher test is fixed (root cause in `proxy.ts`, see "F4.5" below). |
+| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `origin/main` is at `c2fbb63` (Step 5). Local `main` is 3 commits ahead (approved, **not pushed**): `16b5abf` S1-00 docs, `a72c130` F4.1 route moves, `7604ebe` F4.1–F4.4. F4.5 and F4.6 changes are **uncommitted**. |
 | F2 (Frontend Foundation, "Step 3") | **Done and reviewed (2026-11-03).** Commit `aa188bd feat(frontend): implement F2 frontend foundation`, pushed. Details in "F2: Frontend Foundation" below. |
-| Step 5 (Frontend ↔ backend integration) | **Implemented, verified and approved (2026-11-04).** Committed locally as `feat(integration): connect Next.js frontend with ASP.NET Core API`; not pushed. Details in "Step 5: Frontend and Backend Integration" below. |
-| F3 (Local Infrastructure, "Step 4") | **Implemented, verified and reviewed (2026-11-03).** Committed locally, not pushed. Approved scope: Compose (PostgreSQL, Redis, optional pgAdmin), backend Redis support, Testcontainers tests, docs. Out of scope by decision: Dockerfiles, frontend standalone output, CI, Hangfire, migrations. Details in "F3: Local Infrastructure" below. |
+| Step 5 (Frontend ↔ backend integration) | **Implemented, verified and approved (2026-11-04).** Committed as `c2fbb63 feat(integration): connect Next.js frontend with ASP.NET Core API` and pushed. Details in "Step 5: Frontend and Backend Integration" below. |
+| F3 (Local Infrastructure, "Step 4") | **Implemented, verified and reviewed (2026-11-03).** Committed (`813a068`) and pushed. Approved scope: Compose (PostgreSQL, Redis, optional pgAdmin), backend Redis support, Testcontainers tests, docs. Out of scope by decision: Dockerfiles, frontend standalone output, CI, Hangfire, migrations. Details in "F3: Local Infrastructure" below. |
 | Project root | `D:\My Dream\Educational-Learning-Platform` (renamed 2026-11-03, see below) |
-| Known issues | Panels are reachable without login until authentication exists. Windows reserves TCP port blocks below 15000 on this machine, so all app ports are above 15000 (note #12); the Docker ports 5433/6379/5050 are below it and could be reserved after a reboot (override in `.env`). |
-| Next step | **F4.5 planning**, only after explicit approval. S1 follows F4. |
+| Known issues | Panels are reachable without login until authentication exists. Localization limitations (draft Bangla texts pending native-speaker review, the 404/`/dev/health`/panel title gaps, e2e coverage gaps): `docs/architecture/localization.md` §9. Windows reserves TCP port blocks below 15000 on this machine, so all app ports are above 15000 (note #12); the Docker ports 5433/6379/5050 are below it and could be reserved after a reboot (override in `.env`). |
+| Next step | **User review of F4.6**, then the commit of F4.5 + F4.6 if requested. Then **S1** planning, only after explicit approval. |
 
 ### Folder rename (2026-11-03): completed
 
@@ -42,7 +42,7 @@ This file records the **actual** state of the project, not the empty-folder temp
 
 | Completed | In progress | Pending |
 |---|---|---|
-| F0, F1, F1.1 (approved), Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init), folder rename, GitHub remote, F2 (reviewed), F3 (reviewed) | – | Deferred from F3: Dockerfiles (API, Worker, frontend), CI, Hangfire. Modules: S1–S3, L1–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
+| F0, F1, F1.1 (approved), Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init), folder rename, GitHub remote, F2 (reviewed), F3 (reviewed), Step 5, S1-00 (architecture), F4 (F4.1–F4.6) | – | Deferred from F3: Dockerfiles (API, Worker, frontend), CI, Hangfire. Modules: S1–S3, L1–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
 
 ## Completed Steps
 
@@ -60,8 +60,10 @@ This file records the **actual** state of the project, not the empty-folder temp
 | S1-00 | Security Zone and localization architecture (docs only) | **Approved** | 2026-11-04 |
 | F4.1–F4.3 | Localization PoC, backend localization (first migration), frontend i18n infrastructure | **Approved** | 2026-11-04 |
 | F4.4 | All interface text in Bangla and English, lint rule, content tests | **Completed and approved** | 2026-11-04 |
+| F4.5 | Full tests in both languages; proxy fix for the language-cookie race | **Completed and approved** | 2026-11-04 |
+| F4.6 | Documentation and status for F4 | **Completed (verified), awaiting review** | 2026-11-04 |
 
-### F4: Localization Foundation (in progress, 2026-11-04)
+### F4: Localization Foundation (completed 2026-11-04)
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -69,7 +71,8 @@ This file records the **actual** state of the project, not the empty-folder temp
 | F4.2 | Backend: `platform.languages`/`platform.settings`, first migration, request localization, localized ProblemDetails, NFC input, `GET /api/v1/localization` | Approved |
 | F4.3 | Frontend infrastructure: `next-intl`, `proxy.ts` language routing, `lp_locale` cookie, switcher, SEO alternates, Bengali font, Western-digit formats, `i18n:check` | Approved |
 | F4.4 | Interface text in both languages (below) | **Completed and approved** |
-| F4.5, F4.6 | Not started (need approval) | – |
+| F4.5 | Full tests in both languages, plus the approved `proxy.ts` cookie-race fix (below) | **Completed and approved** |
+| F4.6 | Documentation and status (below) | **Completed (verified), awaiting review** |
 
 #### F4.4: interface text (completed and approved 2026-11-04, after a correction pass)
 
@@ -104,17 +107,75 @@ This file records the **actual** state of the project, not the empty-folder temp
   - **Full E2E:** `test:e2e` 85 passed, 1 skipped (by design).
   - **API integration:** `test:e2e:api` was last verified with 3 passed, with the API and Docker PostgreSQL/Redis running. It was **not re-run during the correction pass**, which did not change it.
   - **Dev mode** (bn/en, 1280px and 390px, 72 page loads): no console or hydration errors, correct `lang`, no Bengali digits, no horizontal overflow.
-- **Unresolved: intermittent F4.3 language-switcher test.**
+- **Intermittent F4.3 language-switcher test** (record as of F4.4; **root cause found and fixed in F4.5**, see "F4.5" below):
   - Test: `i18n.spec.ts` "panel: switches language but keeps the unprefixed URL". In 2 of 6 full runs, `/admin` still rendered in Bangla after switching to English.
   - Run history: **4 passes out of 6 full runs** (1 run before the two failures, 3 after them), plus 10/10 in isolation. The full run after the correction pass also passed.
   - **Cause unknown. F4.4 has not been ruled out as a contributing factor**: it changed the panel pages and made `loading.tsx` a Client Component. A `net::ERR_NETWORK_CHANGED` event happened on this machine during the same session, but it is not linked to the failures.
-  - Not fixed; to be investigated.
+  - At the end of F4.4: not fixed; to be investigated.
 - **Known, pre-existing (not changed by F4.4):**
   - The 404 page's document title is the site name in both languages. `not-found.tsx` exports `generateMetadata` (`common.notFound.metaTitle`), but it is not applied to the 404 rendered by the catch-all route. The page text is translated. This is an F4.3 gap; a fix needs approval.
   - `/dev/health` titles have no `| Educational Learning Platform` suffix, because the dev layout's plain-string title replaces the root title template.
   - Panel dashboard titles are `Dashboard | Educational Learning Platform`, without the panel name: by Next.js rules, a layout's `title.template` does not apply to the `page.tsx` in its own segment. This was the same before F4.4.
   - In dev mode, the catch-all 404 route logs a Next.js "Could not validate `instant`" diagnostic (approved F4.1 design, dev only).
-- **Not changed in F4.4:** F4.4 introduced **no backend, database, migration, Docker, authentication or API-contract changes**, and no routing, proxy or cookie-configuration changes. The staged F4.1 renames and all other existing changes are preserved. Nothing committed or pushed.
+- **Not changed in F4.4:** F4.4 introduced **no backend, database, migration, Docker, authentication or API-contract changes**, and no routing, proxy or cookie-configuration changes. The staged F4.1 renames and all other existing changes are preserved. Nothing committed or pushed. (Later committed locally as approved: see the Source control row.)
+
+#### F4.5: full tests in both languages (completed and approved 2026-11-04)
+
+- **Baseline (before any change):** `npm run check`, `npm run test:backend` (84 passed), `test:e2e` (85 passed, 1 skipped) and `test:e2e:api` (3 passed) all passed.
+- **Language-cookie race, fixed (approved change in `frontend/src/proxy.ts`):**
+  - **Root cause.** The proxy set `lp_locale` on every request to a prefixed path, background router prefetches included. A prefetch of `/bn` started before a switch to English finished after it and set the cookie back to `bn`; the next panel then rendered in Bangla, and the router re-requested it about 50 times.
+  - **Evidence.** The switcher test failed 4 of 40 times when repeated 20× per project under load. All 4 traces show the same sequence.
+  - **Fix.** The cookie is written only for page loads. Next.js strips its router headers (`rsc`, `next-router-prefetch`) before the proxy runs, so the proxy uses standard browser signals: `Sec-Fetch-Mode` (`navigate` = page load), and without it the `Accept` header (`text/html` with q > 0 = page load; router fetches send `*/*`). Redirects, rewrites, cookie attributes and language priority are unchanged.
+  - **Regression tests** in `proxy.spec.ts`: page loads with and without Fetch Metadata still set the cookie; router fetches (`next-router-prefetch`, `rsc`, and older-browser `Accept: */*`) never set or overwrite it.
+  - **After the fix:** the same repeated switcher test passed 40/40 three times, and every full E2E run passed.
+- **New coverage:**
+  - **Smoke tests in both languages** (`smoke.spec.ts`), with expected texts from the catalogs:
+    - home sections; header navigation, and on mobile the drawer navigation and its close button;
+    - disabled auth forms (submit buttons inside their labelled forms);
+    - panel navigation `aria-current`, breadcrumbs (panel link and current page) and the panel drawer;
+    - the 404 page and its home link.
+  - **English anchors:** a small set of literal English assertions guards the catalogs against accidental changes.
+  - **`/dev/health` error states in both languages** (`i18n-content.spec.ts`): the real `ErrorState` reached through real network failures, without the API. Checked: the server and browser error titles, the translated message, the error code and support reference marked `translate="no"`, retry, and no text of the other language. These tests skip themselves when the API is reachable.
+  - **API integration in both languages** (`integration/api-connection.spec.ts`): the success state in Bangla and English (labels, `সচল`/Healthy badges, dependency list, CORS, no text of the other language), and the proxy's platform default matching `GET /api/v1/localization` (read-only).
+  - **Bengali font** (`i18n.spec.ts`): Bangla headings use `Noto Sans Bengali`, and the font face is actually loaded.
+  - **Drawer interactions** run with browser-error and hydration tracking in both languages.
+- **Shared helpers:** `tests/e2e/support/i18n.ts` (catalogs, locale cookie, error tracking) and `tests/e2e/support/page-texts.ts` (page-text collection and the per-page allow-list), used by the content, smoke, i18n and integration specs.
+- **Final verification:**
+  - **Static checks:** `npm run check` passed (backend build with 0 warnings, then format, i18n, lint, typecheck).
+  - **Backend:** `npm run test:backend` 84 passed.
+  - **Switcher test:** 40/40 passed (20× per project under load).
+  - **Full E2E:** `test:e2e` 120 passed, 3 skipped (by design) in each of 5 consecutive runs. The 3 skips: the desktop-only link crawl on mobile, and the mobile-only drawer-close test on desktop (bn, en).
+  - **API integration:** `test:e2e:api` 5 passed.
+  - **Build:** the production build passed with the same static profile.
+- **Remaining limitations:**
+  - **Older browsers** (no Fetch Metadata) are covered only by simulated proxy requests; Playwright's browsers all send Fetch Metadata.
+  - **Non-browser clients** without `text/html` no longer receive the language cookie (deliberate).
+  - **Not covered by e2e:** route-level `error.tsx` boundaries and `global-error.tsx` (no fault-injection page, decision D3); `loading.tsx` labels (too short-lived to assert).
+  - **Unchanged known issues:** the 404 title, the `/dev/health` title and the panel titles (see F4.4); the Bangla texts still need native-speaker review.
+- **Not changed in F4.5:** backend, database, migrations, Docker, authentication, API contracts and all other application code; the only application change is the approved `proxy.ts` fix. Nothing committed or pushed.
+
+#### F4.6: documentation and status (completed and verified 2026-11-04, awaiting review)
+
+- **Approach (decisions D1–D5):**
+  - `docs/architecture/localization.md` is the single detailed reference, describing the implementation as built: routing and cookie (§3.1), the cookie-race fix and browser compatibility (§3.2), testing (§8) and known limitations (§9). Other documents summarize and link.
+  - **Resources (D2):** the shared `ErrorMessages` resource is documented as built; module resources follow from S1.
+  - No separate F4 module document (D3).
+- **Updated:**
+  - **Reference and READMEs:** `localization.md`, `frontend/README.md`, `backend/README.md`, root `README.md`, `docs/api/README.md` (`GET /api/v1/localization`, language conventions), `infrastructure/README.md` (`npm run db:migrate` after a reset).
+  - **Other docs:** `frontend-architecture.md`, `backend-architecture.md` §7.9, `system-overview.md`, `database-design-principles.md`, `module-roadmap.md` (Phase 0 and F4 marked as done), `frontend/messages/README.md` (adding texts; corrected allow-list location).
+  - **`CLAUDE.md`:** the stack row says "implemented in F4" (D4).
+  - **This file:** the F4 status, plus corrected F3/Step 5 push status (both commits are on `origin/main`).
+- **Corrected contradictions:**
+  - "No migrations exist yet" (`backend/README.md`);
+  - per-module `.en.resx` resources and per-locale fonts (the plan, not the build);
+  - the pre-`[locale]` folder trees;
+  - `proxy.ts` "(later, S1)";
+  - the allow-list location in `messages/README.md`.
+- **Verification:**
+  - `npm run check` passed (backend build with 0 warnings, then format, i18n, lint, typecheck).
+  - The relative-link and anchor check of all 17 Markdown files passed (74 links, none broken; the checker was confirmed to detect a broken anchor).
+  - The final scan for "from F4", "added in F4", "no migrations", plan-era font and folder statements found nothing outside dated history entries of this file.
+- **Not changed:** application code, tests, configuration, database, migrations, infrastructure and `MASTER_INSTRUCTION.md`. Known issues are carried over unchanged (`localization.md` §9). Nothing committed or pushed.
 
 ### S1-00: Security Zone and localization architecture (approved 2026-11-04)
 
@@ -673,7 +734,7 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 
 ## Next Planned Step
 
-**F4.5** (F4.4 is completed and approved; see "F4: Localization Foundation" above). Planning and implementation of F4.5 start **only after explicit approval**. After F4: **S1** (SZ-01 + SZ-02 + SZ-06) per `docs/modules/security-zone.md`. Dockerfiles, CI and Hangfire are scheduled separately, when the user approves them.
+**F4 is completed** (see "F4: Localization Foundation" above). After the review of F4.6 (and the commit, if requested), **S1** planning starts **only after explicit approval**. After F4: **S1** (SZ-01 + SZ-02 + SZ-06) per `docs/modules/security-zone.md`. Dockerfiles, CI and Hangfire are scheduled separately, when the user approves them.
 
 ## Open Decisions / Notes
 

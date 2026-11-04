@@ -18,9 +18,19 @@ languages (`npm run i18n:check` enforces this).
   (Bangla `5ম শ্রেণি`, `6ষ্ঠ শ্রেণি`, … `12শ শ্রেণি`; English `Class 5`).
 - Not translated: the brand name (`Educational Learning Platform`, `src/config/site.ts`), the
   question type `MCQ` (home page), and technical names and values on developer pages (API, CORS,
-  UTC, Next.js, service names, error codes). `tests/e2e/i18n-content.spec.ts` allows each term only
-  on the page that uses it.
+  UTC, Next.js, service names, error codes). The e2e allow-list (`tests/e2e/support/page-texts.ts`)
+  permits each term only on the page that uses it.
 - Validation messages are added with the first real forms (S1), not before.
+
+## Adding texts
+
+- **A key:** add it to both `bn/<namespace>.json` and `en/<namespace>.json`, then run
+  `npm run i18n:check` (also part of the root `npm run check`).
+- **A namespace:** create `bn/<name>.json` and `en/<name>.json` and add the name to `NAMESPACES` in
+  `src/i18n/request.ts`. `i18n:check` finds the files on its own.
+- Never put interface text in components; ESLint `react/jsx-no-literals` reports JSX text literals.
+- The e2e tests read expected texts from these files and check that no text of the other language is
+  left on any page: [localization.md §8](../../docs/architecture/localization.md#8-testing-and-verification).
 
 ## Review status
 

@@ -48,7 +48,7 @@ If any new instruction conflicts with the Master Instruction, identify the confl
 | Infra | Docker, Docker Compose; Cloudflare (DNS/CDN/WAF), Cloudflare Stream for video |
 | Tests | xUnit, NetArchTest, WebApplicationFactory (+ Testcontainers from F3), Playwright, k6 |
 | Identity | ASP.NET Core Identity, **isolated in Infrastructure** (from S1); our own roles/permissions; JWT access cookie + rotating refresh tokens; ASP.NET Core Antiforgery |
-| Localization | Bangla (`bn`) and English (`en`): `next-intl` (frontend), ASP.NET Core request localization + `IStringLocalizer` resources (backend), from F4 |
+| Localization | Bangla (`bn`) and English (`en`): `next-intl` (frontend), ASP.NET Core request localization + `IStringLocalizer` resources (backend); implemented in F4 (reference: `docs/architecture/localization.md`) |
 
 Do not introduce packages beyond what a task needs. All NuGet versions live in `backend/Directory.Packages.props` (central package management), so `.csproj` files reference packages **without versions**.
 

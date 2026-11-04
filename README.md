@@ -4,7 +4,7 @@ An educational learning platform for students from **Class 5 to Class 12**: vide
 
 This repository is a **monorepo**. The Next.js frontend and the ASP.NET Core backend are developed together: open the repository **root folder** in VS Code.
 
-> Status: **Foundation complete, integration in place.** Backend skeleton (F1, .NET 10), frontend foundation (F2), local PostgreSQL + Redis (F3) and the frontend ↔ API integration (Step 5) are done. No business module has been implemented yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
+> Status: **Foundation complete, bilingual.** Backend skeleton (F1, .NET 10), frontend foundation (F2), local PostgreSQL + Redis (F3), the frontend ↔ API integration (Step 5) and the Bangla/English localization foundation (F4) are done. No business module has been implemented yet. See [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ---
 
@@ -62,8 +62,11 @@ LearningPlatform/
 - [System Overview](docs/architecture/system-overview.md): zones, roles, panels, and how the frontend and backend communicate
 - [Backend Architecture](docs/architecture/backend-architecture.md): the 8 projects, dependency rules, API/error/pagination/validation conventions, C# conventions
 - [Frontend Architecture](docs/architecture/frontend-architecture.md): structure, data fetching, auth handling, TypeScript/React conventions
+- [Localization](docs/architecture/localization.md): Bangla/English architecture, language routing and cookie, backend localization, tests, known limitations
 - [Database Design Principles](docs/architecture/database-design-principles.md)
 - [Module Roadmap](docs/modules/module-roadmap.md): module order and dependencies for the Learning, Security and Subscription zones
+- [Security Zone](docs/modules/security-zone.md): approved authentication and authorization design (from S1)
+- [Message catalogs](frontend/messages/README.md): interface texts, glossary, Bangla review status
 - [API reference](docs/api/README.md): current endpoints and conventions
 - [Infrastructure](infrastructure/README.md): Docker Compose, pgAdmin, data reset, troubleshooting
 
@@ -99,13 +102,15 @@ Why ports above 15000: on the main development machine, Windows' dynamic port ra
 
 ```bash
 cp .env.example .env                    # root: Docker settings (placeholders; git-ignored)
-cp .env.example frontend/.env.local     # then keep only the "Frontend (Next.js)" section
+cp .env.example frontend/.env.local     # then keep only the "Frontend (Next.js)" section (incl. LOCALE_FALLBACK)
 npm --prefix frontend install
 # API connection strings (values from your .env), stored outside the repository:
 cd backend
 dotnet user-secrets set "ConnectionStrings:Postgres" "Host=localhost;Port=5433;Database=learning_platform;Username=lp_app;Password=<POSTGRES_PASSWORD>" --project src/LearningPlatform.API
 dotnet user-secrets set "ConnectionStrings:Redis" "localhost:6379,password=<REDIS_PASSWORD>" --project src/LearningPlatform.API
 cd ..
+npm run infra:up      # start PostgreSQL + Redis
+npm run db:migrate    # apply the EF Core migrations (again after pulling new ones)
 ```
 
 **Start** (three terminals, from the repository root; the same commands work in PowerShell and Bash)
@@ -116,7 +121,7 @@ npm run api           # API on http://localhost:15080 (Swagger: /swagger)
 npm run web           # frontend on http://localhost:15300
 ```
 
-Then open http://localhost:15300/dev/health (development only): it checks the API from the Next.js server and from the browser.
+Then open http://localhost:15300: it redirects to `/bn` or `/en` (the platform default language, or your browser's). http://localhost:15300/dev/health (development only) checks the API from the Next.js server and from the browser.
 
 **Stop**
 
@@ -133,12 +138,13 @@ Then open http://localhost:15300/dev/health (development only): it checks the AP
 | Script | Does |
 |---|---|
 | `infra:up` / `infra:stop` / `infra:down` / `infra:ps` / `infra:logs` / `infra:pgadmin` | Docker Compose for PostgreSQL, Redis, optional pgAdmin |
+| `db:migrate` | Apply the EF Core migrations to the local database (never done automatically) |
 | `api` / `worker` | Run the API / the Worker |
 | `web` | Frontend dev server |
 | `api:types` | Regenerate `frontend/src/lib/api/schema.ts` from the running API |
 | `build` | Build the backend and the frontend |
-| `check` | Backend build + frontend format/lint/typecheck |
-| `test` | Backend tests (Docker required) + frontend e2e smoke tests |
+| `check` | Backend build + frontend format, `i18n:check` (message catalogs), lint, typecheck |
+| `test` | Backend tests (Docker required) + frontend e2e tests in both languages |
 | `test:backend` / `test:frontend` / `test:e2e:api` | Individual suites; `test:e2e:api` needs the API running |
 
 Details: [backend/README.md](backend/README.md), [frontend/README.md](frontend/README.md), [infrastructure/README.md](infrastructure/README.md).

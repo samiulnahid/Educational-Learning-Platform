@@ -4,7 +4,7 @@ This document defines **the order in which modules are built** and **what each o
 
 Each module is delivered end-to-end: database → entities and configuration → migration → Application use cases → API → validation and authorization → frontend pages and components → API integration → loading, empty and error states → **Bangla and English text** → unit and integration tests → documentation → `PROJECT_STATUS.md`.
 
-Every module is bilingual from F4 onward ([Master Instruction](../MASTER_INSTRUCTION.md) Part 21, [localization.md](../architecture/localization.md)): interface text comes from localization resources, and educational content uses translation tables.
+Every module is bilingual since F4 ([Master Instruction](../MASTER_INSTRUCTION.md) Part 21, [localization.md](../architecture/localization.md)): interface text comes from localization resources, and educational content uses translation tables.
 
 A module is **complete only when its backend and frontend work together**.
 
@@ -35,6 +35,8 @@ Full Security Zone specification: [security-zone.md](security-zone.md).
 
 ### Phase 0: Foundation
 
+**Status (2026-11-04): all Phase 0 steps are done:** F0–F3, Step 5 and F4 (F4.1–F4.6). Next: S1. Details in [PROJECT_STATUS.md](../../PROJECT_STATUS.md).
+
 | Code | Module | Delivers | Depends on |
 |---|---|---|---|
 | F0 | Monorepo foundation | Folders, root files, architecture and convention docs, this roadmap | – |
@@ -42,7 +44,7 @@ Full Security Zone specification: [security-zone.md](security-zone.md).
 | F2 | Frontend skeleton & design system | Next.js app, Tailwind, shadcn/ui, design tokens, the 4 layout shells (Public, Student, Admin, Marketing), shared states (loading, empty, error), API client, env config, OpenAPI type generation | F0, F1 (OpenAPI document exists) |
 | F3 | Local infrastructure | Docker Compose (PostgreSQL, Redis, optional pgAdmin), Redis connection and readiness check, Testcontainers integration tests. (Dockerfiles, Hangfire and CI were deferred by decision; no initial migration.) | F1, F2 |
 | Step 5 | Frontend ↔ backend integration | API base URL, CORS, validation filter, `/api/v1/system/health`, generated API types, dev health page, root scripts, VS Code configuration | F2, F3 |
-| F4 | Localization Foundation | `platform.languages` (`bn`, `en`) and `platform.settings` (default language) with the first migration; API request localization and resources; `next-intl`, `[locale]` routing for public and auth pages, message catalogs (F2 text extracted), Bengali font, number/date helpers (Western digits), language switcher. See [localization.md](../architecture/localization.md) §7 | Step 5 |
+| F4 | Localization Foundation (**done**, F4.1–F4.6) | `platform.languages` (`bn`, `en`) and `platform.settings` (default language) with the first migration; API request localization and resources; `next-intl`, `[locale]` routing for public and auth pages, message catalogs (F2 text extracted), Bengali font, number/date helpers (Western digits), language switcher; tests in both languages. F4.5 also fixed a language-cookie race in `proxy.ts` (only page loads write the cookie). See [localization.md](../architecture/localization.md) | Step 5 |
 
 ### Phase 1: Security core (Zone 2)
 
@@ -134,7 +136,7 @@ Placeholder only: the Marketing panel may show a "Commission (coming soon)" sect
 
 ## 6. Rules for Every Module
 
-1. Before starting: inspect the existing frontend and backend, read this roadmap and the architecture docs, and confirm that dependencies are done. From F4 onward, every user-facing text is added in Bangla and English (resources, not hard-coded), and content entities use translation tables.
+1. Before starting: inspect the existing frontend and backend, read this roadmap and the architecture docs, and confirm that dependencies are done. Since F4, every user-facing text is added in Bangla and English (resources, not hard-coded), and content entities use translation tables.
 2. Give a brief plan, then implement end-to-end.
 3. Do not duplicate entities, endpoints or components. Extend what exists.
 4. Regenerate frontend API types whenever a contract changes.

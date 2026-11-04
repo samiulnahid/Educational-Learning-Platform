@@ -25,11 +25,11 @@ backend/
 ├── Directory.Packages.props     # central NuGet versions
 ├── .config/dotnet-tools.json    # local tools (dotnet-ef)
 ├── src/
-│   ├── LearningPlatform.Domain/          Common/ (Entity, AuditableEntity, SequentialGuid)
-│   ├── LearningPlatform.Contracts/       Common/ (PagedResponse, PagingDefaults, ErrorCodes), System/
-│   ├── LearningPlatform.Application/     Common/Abstractions, Common/Results, DependencyInjection.cs
-│   ├── LearningPlatform.Infrastructure/  Persistence/ (AppDbContext, Interceptors, Configurations, Migrations), Caching/ (Redis health check)
-│   ├── LearningPlatform.API/             Common/ (error handling, OpenAPI, health, CORS, middleware), Controllers/V1
+│   ├── LearningPlatform.Domain/          Common/ (Entity, AuditableEntity, SequentialGuid), Platform/ (Language, PlatformSetting)
+│   ├── LearningPlatform.Contracts/       Common/ (PagedResponse, PagingDefaults, ErrorCodes), System/, Platform/
+│   ├── LearningPlatform.Application/     Common/ (Abstractions, Results, Localization), Platform/Localization, DependencyInjection.cs
+│   ├── LearningPlatform.Infrastructure/  Persistence/ (AppDbContext, Interceptors, Configurations, Migrations), Platform/Localization (settings store), Caching/ (Redis health check)
+│   ├── LearningPlatform.API/             Common/ (error handling, OpenAPI, health, CORS, localization, JSON, middleware), Controllers/V1, Resources/ (ErrorMessages)
 │   └── LearningPlatform.Worker/          Background-job host (Hangfire from F3)
 └── tests/
     ├── LearningPlatform.UnitTests/         Architecture rules, Domain, Application, Contracts
@@ -86,6 +86,8 @@ Redis: `AddInfrastructure()` registers **one shared `IConnectionMultiplexer`** (
 | Log level | Debug | Information (Microsoft: Warning) |
 | CORS origins | `http://localhost:15300` (frontend dev), `http://localhost:15400` (frontend e2e) | from `Cors__AllowedOrigins__N` |
 | HSTS | off | on |
+| `Localization:DefaultLanguage` | `bn` (`appsettings.json`) | `Localization__DefaultLanguage`. Required (`bn` or `en`); seeds the platform default-language setting once and is the fallback while the database cannot be read |
+| `Localization:RefreshIntervalSeconds` | 60 | How often the cached language settings are re-read |
 
 ## Build, Test, Run
 
@@ -118,6 +120,7 @@ dotnet run --project src/LearningPlatform.Worker
 | `GET /health/ready` | Dependencies are reachable: `postgres` (EF Core `CanConnect`) and `redis` (`PING`). 200 when both are healthy, otherwise 503 with each check's status. |
 | `GET /api/v1/system/info` | Versioned API smoke endpoint: name, build version, server time |
 | `GET /api/v1/system/health` | Same dependency checks as `/health/ready`, as a typed `HealthReportResponse` for applications (documented in Swagger). Always 200 when the API answers; `status` is `Healthy`, `Degraded` or `Unhealthy`. Sanitized: names, states and durations only. |
+| `GET /api/v1/localization` | Platform default language and the enabled languages (`bn`, `en`). Anonymous; read by the frontend's language routing |
 | `GET /swagger` | Swagger UI (Development only) |
 
 All three JSON health responses share the `HealthReportResponse` shape (`HealthEndpoints.ToResponse`). Check descriptions, exception messages and connection details are never returned; they stay in the logs.
@@ -139,14 +142,25 @@ curl http://localhost:15080/api/v1/system/health
 - **OpenAPI:** schemas mirror C# nullability (`SupportNonNullableReferenceTypes`, `NonNullableReferenceTypesAsRequired`), so the generated frontend types are exact. After changing a contract, regenerate them: `npm run api:types` (repository root, API running).
 - **Versioning:** URL segment (`/api/v1/...`), with `api-supported-versions` reported in response headers. There is one Swagger document per version.
 - **Logging:** Serilog, configured from the `Serilog` section of appsettings. Each request is logged once, with its `CorrelationId`.
+- **Localization:** the request language is `Accept-Language` (`bn` or `en`), otherwise the platform default language, and it is echoed in `Content-Language`. ProblemDetails `title`/`detail` come from `API/Resources/ErrorMessages.resx` (English) and `ErrorMessages.bn.resx`; error `code`s never change with the language. Incoming JSON strings are normalized to Unicode NFC. Business modules add their own resources from S1. Details: [localization.md §4](../docs/architecture/localization.md#4-backend-aspnet-core).
 - **Correlation:** the `X-Correlation-Id` header is accepted (when safe) or generated, then echoed on the response and added to every log line.
 - **Persistence:** a single `AppDbContext` (Npgsql, snake_case naming), used only inside Infrastructure. Application talks to the database only through module-specific repository and read-query interfaces implemented in Infrastructure ([Decision I3](../docs/architecture/backend-architecture.md#61-decision-i3-persistence-access-through-module-specific-interfaces-approved-2026-11-03)). `AuditableEntityInterceptor` fills `created_*`/`updated_*`. The migrations history table is `public.__ef_migrations_history`.
 
 ## EF Core Migrations
 
-No migrations exist yet; no business entities have been created, and F3 deliberately added no empty migration. The first migration arrives with S1 (`Identity_*`). The `dotnet ef` tools build the API host, so they need both connection strings (user-secrets or environment variables), just like `dotnet run`. Verified in F3 against Docker PostgreSQL: `dotnet ef dbcontext info` reports `tcp://localhost:5433`, and `dotnet ef migrations list` reports "No migrations were found".
+| Migration | Phase | Creates |
+|---|---|---|
+| `20261104040248_Platform_AddLanguagesAndSettings` | F4.2 | Schema `platform`: `languages` (seeded with `bn`, `en`) and `settings` |
 
-When the first module adds entities:
+The API **never applies migrations automatically**. Apply them to the local Docker database from the repository root:
+
+```bash
+npm run db:migrate
+```
+
+The `dotnet ef` tools build the API host, so they need both connection strings (user-secrets or environment variables), just like `dotnet run`. Generated migration files are marked as generated code in `.editorconfig`. The default-language row of `platform.settings` is not part of the migration: the API inserts it once from `Localization:DefaultLanguage` when it is missing.
+
+Adding a migration for a module:
 
 ```bash
 dotnet tool restore

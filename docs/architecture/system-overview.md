@@ -170,7 +170,7 @@ Rules:
 |---|---|---|
 | `X-Correlation-Id` | request → response | Sent by the frontend server when available. The API accepts it if it is safe (at most 64 characters, `[A-Za-z0-9._-]`), otherwise generates one. It is logged on both sides, echoed in the `X-Correlation-Id` response header (exposed via CORS), and included in every error body as `ProblemDetails.correlationId`. This is separate from `ProblemDetails.traceId`, which is the W3C trace ID. |
 | `Idempotency-Key` | request | Required on payment-initiation and other non-repeatable POSTs |
-| `Accept-Language` | request | From F4: `bn` or `en`, set explicitly by both API clients from the current interface language. Selects the language of API messages (ProblemDetails `title`/`detail`, validation text) and the requested content language. Never used for authorization |
+| `Accept-Language` | request | `bn` or `en` (implemented in F4), set explicitly by both API clients from the current interface language. The API echoes the language used in `Content-Language`. Selects the language of API messages (ProblemDetails `title`/`detail`, validation text) and the requested content language. Never used for authorization |
 | `X-CSRF-TOKEN` | request | From S1: anti-forgery token on every state-changing request (cookie authentication) |
 
 ## 8. Non-Functional Principles

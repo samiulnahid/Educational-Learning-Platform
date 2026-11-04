@@ -342,12 +342,14 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
   - Details: [security-zone.md](../modules/security-zone.md) §5.6.
 - **`IAppDbContext`** keeps its name (unit of work). Operations that write a user, a profile and an audit event atomically use a purpose-built transaction abstraction, with Identity's store auto-save turned off.
 
-### 7.9 Localization (from F4)
+### 7.9 Localization (implemented in F4)
 
-- Request localization (`bn`, `en`) from `Accept-Language`, defaulting to the platform's default-language setting. Western digits.
-- `IStringLocalizer` resources per module for ProblemDetails `title`/`detail`, business-rule and validation messages, and email templates. **Error `code`s never change with the language.**
-- Text input is normalized to Unicode NFC.
-- Content uses translation tables; see [localization.md](localization.md).
+- Request localization (`bn`, `en`) from `Accept-Language`, defaulting to the platform's default-language setting (`platform.settings`, cached and refreshed in the background). The language used is echoed in `Content-Language`. Western digits.
+- **Resources:** F4 has one shared resource, `API/Resources/ErrorMessages.resx` (English, the neutral culture) + `ErrorMessages.bn.resx`, for ProblemDetails `title`/`detail`. From S1, each module adds its own resources under `Resources/<Module>/` (English neutral `.resx` + Bangla `.bn.resx`) for business-rule and validation messages and email templates. **Error `code`s never change with the language.**
+- FluentValidation's built-in messages follow the request culture.
+- Text input is normalized to Unicode NFC (global JSON converter).
+- `GET /api/v1/localization` (anonymous) exposes the platform default and the enabled languages.
+- Content uses translation tables (from L1); see [localization.md](localization.md).
 
 ### 7.10 Other cross-cutting concerns
 
