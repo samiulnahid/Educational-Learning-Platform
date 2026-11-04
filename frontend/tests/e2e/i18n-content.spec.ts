@@ -1,42 +1,22 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
-import bnAuth from "../../messages/bn/auth.json";
-import bnCommon from "../../messages/bn/common.json";
-import bnDev from "../../messages/bn/dev.json";
-import bnNavigation from "../../messages/bn/navigation.json";
-import bnPublic from "../../messages/bn/public.json";
-import enAuth from "../../messages/en/auth.json";
-import enCommon from "../../messages/en/common.json";
-import enDev from "../../messages/en/dev.json";
-import enNavigation from "../../messages/en/navigation.json";
-
-/**
- * Translated page content (F4.4). Expected texts are read from the message catalogs, so the tests
- * follow wording changes. For every page in both languages they check that no text of the other
- * language is left: visible and screen-reader text, aria-label/title/alt/placeholder attributes,
- * the document title, the meta description and og:description, and open mobile drawers.
- */
-
-type Locale = "bn" | "en";
-
-const catalogs = {
-  bn: { auth: bnAuth, common: bnCommon, dev: bnDev, navigation: bnNavigation },
-  en: { auth: enAuth, common: enCommon, dev: enDev, navigation: enNavigation },
-};
-
-/** Brand names: not translated, shown on every page (logo, title, footer). */
-const SITE_NAME = "Educational Learning Platform";
-const BRAND_NAMES = [SITE_NAME, "Learning Platform"];
+import {
+  catalogs,
+  isMobile,
+  LOCALES,
+  trackBrowserErrors,
+  useLocale,
+  type Locale,
+} from "./support/i18n";
+import { collectPageTexts, escapeRegExp, leftoversFor, SITE_NAME } from "./support/page-texts";
 
 /**
- * Latin-script terms allowed on a Bangla page, per page, in addition to the brand names. Anything
- * marked translate="no" or with a non-Bangla lang is skipped as well. Never ordinary words.
+ * Translated page content (F4.4) and error states (F4.5). Expected texts are read from the message
+ * catalogs, so the tests follow wording changes. For every page in both languages they check that
+ * no text of the other language is left: visible and screen-reader text, aria-label/title/alt/
+ * placeholder attributes, the document title, the meta description and og:description, and open
+ * mobile drawers.
  */
-const ALLOWED_LATIN_ON_BANGLA_PAGE: Record<string, string[]> = {
-  "/bn": ["MCQ"], // question type named in the features section
-  // Developer page: technical names stay in English (F4.4 decision D5).
-  "/dev/health": ["API", "CORS", "UTC", "Next.js", "ms"],
-};
 
 /** Every page, with the start of its document title in the given language. */
 function pagesFor(locale: Locale) {
@@ -59,75 +39,32 @@ function pagesFor(locale: Locale) {
   ];
 }
 
+/**
+ * A network error shows its stable code and a support reference (the request's correlation ID),
+ * both marked translate="no"; the "Reference" label is translated.
+ */
+async function expectCodeAndReference(alert: Locator, locale: Locale) {
+  await expect(
+    alert.locator('code[translate="no"]', { hasText: /^client.network_error$/ }),
+  ).toHaveCount(1);
+  const label = catalogs[locale].common.states.reference.split("<code>")[0] ?? "";
+  await expect(alert.getByText(label.trim(), { exact: false })).toBeVisible();
+  await expect(alert.locator('code[translate="no"]', { hasText: /^[0-9a-f]{32}$/ })).toHaveCount(1);
+}
+
 /** The site description with the class range, as the root layout renders it. */
 function siteDescription(locale: Locale) {
   const [from, to] = locale === "bn" ? ["5ম", "12শ"] : ["5", "12"];
   return catalogs[locale].common.site.description.replace("{from}", from).replace("{to}", to);
 }
 
-async function useLocale(context: BrowserContext, baseURL: string | undefined, locale: Locale) {
-  await context.addCookies([
-    { name: "lp_locale", value: locale, url: baseURL ?? "http://localhost" },
-  ]);
-}
-
-/** Every text, user-facing attribute and metadata text, minus parts marked as another language. */
-async function collectPageTexts(page: Page, locale: Locale): Promise<string[]> {
-  return page.evaluate((lang) => {
-    const excluded = (element: Element | null) =>
-      !!element?.closest(`[translate="no"], [lang]:not([lang="${lang}"]), script, style, noscript`);
-    const texts: string[] = [document.title];
-    for (const selector of ['meta[name="description"]', 'meta[property="og:description"]']) {
-      const content = document.querySelector(selector)?.getAttribute("content");
-      if (content) texts.push(content);
-    }
-
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      if (!excluded(node.parentElement) && node.textContent?.trim()) texts.push(node.textContent);
-    }
-    for (const element of document.body.querySelectorAll("*")) {
-      if (excluded(element)) continue;
-      for (const name of ["aria-label", "title", "alt", "placeholder"]) {
-        const value = element.getAttribute(name);
-        if (value?.trim()) texts.push(value);
-      }
-    }
-    return texts;
-  }, locale);
-}
-
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/** Texts that still contain Latin letters once the allowed names are removed. */
-function englishLeftIn(texts: string[], allowed: string[]): string[] {
-  return texts
-    .map((text) =>
-      allowed.reduce(
-        (rest, term) =>
-          rest.replace(new RegExp(`(^|[^A-Za-z])${escapeRegExp(term)}(?![A-Za-z])`, "g"), "$1"),
-        text,
-      ),
-    )
-    .filter((rest) => /[A-Za-z]/.test(rest));
-}
-
-/** Texts that contain Bengali script. */
-const banglaLeftIn = (texts: string[]) => texts.filter((text) => /[ঀ-৿]/.test(text));
-
-function leftoversFor(locale: Locale, path: string, texts: string[]) {
-  return locale === "bn"
-    ? englishLeftIn(texts, [...BRAND_NAMES, ...(ALLOWED_LATIN_ON_BANGLA_PAGE[path] ?? [])])
-    : banglaLeftIn(texts);
-}
-
-const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
-
 test.describe("Bangla pages", () => {
+  const { auth, navigation, public: home } = catalogs.bn;
+
   test("home page shows Bangla content and class labels", async ({ page }) => {
     await page.goto("/bn");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(bnPublic.hero.title);
-    await expect(page.getByRole("heading", { level: 2, name: bnPublic.cta.title })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(home.hero.title);
+    await expect(page.getByRole("heading", { level: 2, name: home.cta.title })).toBeVisible();
     for (const label of ["5ম শ্রেণি", "6ষ্ঠ শ্রেণি", "10ম শ্রেণি", "12শ শ্রেণি"]) {
       await expect(page.getByText(label, { exact: true })).toBeVisible();
     }
@@ -135,14 +72,14 @@ test.describe("Bangla pages", () => {
 
   test("auth pages show Bangla headings", async ({ page }) => {
     for (const [path, texts] of [
-      ["/bn/login", bnAuth.login],
-      ["/bn/register", bnAuth.register],
-      ["/bn/forgot-password", bnAuth.forgotPassword],
-      ["/bn/reset-password", bnAuth.resetPassword],
+      ["/bn/login", auth.login],
+      ["/bn/register", auth.register],
+      ["/bn/forgot-password", auth.forgotPassword],
+      ["/bn/reset-password", auth.resetPassword],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 }), path).toHaveText(texts.title);
-      await expect(page.getByText(bnAuth.shared.unavailableTitle)).toBeVisible();
+      await expect(page.getByText(auth.shared.unavailableTitle)).toBeVisible();
     }
   });
 
@@ -151,7 +88,7 @@ test.describe("Bangla pages", () => {
     for (const path of ["/student", "/admin", "/marketing"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 }), path).toHaveText(
-        bnNavigation.panels.dashboard,
+        navigation.panels.dashboard,
       );
     }
   });
@@ -181,7 +118,7 @@ test.describe("English pages", () => {
   });
 });
 
-for (const locale of ["bn", "en"] as const) {
+for (const locale of LOCALES) {
   const other = locale === "bn" ? "English" : "Bangla";
 
   test.describe(`${locale} pages: metadata and leftovers`, () => {
@@ -229,5 +166,48 @@ for (const locale of ["bn", "en"] as const) {
         }
       }
     });
+  });
+
+  // The real ErrorState, reached through real failures: these projects run without the API, so
+  // both API calls of /dev/health fail with a network error (the integration project covers success).
+  test(`${locale}: /dev/health shows translated error states when the API is unreachable`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const { common, dev } = catalogs[locale];
+    await useLocale(context, baseURL, locale);
+    const errors = trackBrowserErrors(page, { allowFailedResources: true });
+    await page.goto("/dev/health");
+    await page.waitForLoadState("networkidle");
+
+    const server = page.getByTestId("server-check");
+    test.skip(
+      (await server.getByRole("alert").count()) === 0,
+      "The API is reachable; the success state is covered by the integration project.",
+    );
+    const serverAlert = server.getByRole("alert");
+    await expect(serverAlert.getByRole("heading", { level: 3 })).toHaveText(
+      dev.health.server.errorTitle,
+    );
+    await expect(serverAlert).toContainText(common.apiErrors.client_network_error);
+    await expectCodeAndReference(serverAlert, locale);
+
+    const browser = page.getByTestId("browser-check");
+    await browser.getByRole("button", { name: dev.health.browser.run }).click();
+    const browserAlert = browser.getByRole("alert");
+    await expect(browserAlert.getByRole("heading", { level: 3 })).toHaveText(
+      dev.health.browser.errorTitle,
+    );
+    await expect(browserAlert).toContainText(common.apiErrors.client_network_error);
+    await expectCodeAndReference(browserAlert, locale);
+
+    // Retrying keeps the translated error state, and the button now offers to run again.
+    await browserAlert.getByRole("button", { name: common.actions.tryAgain }).click();
+    await expect(browser.getByRole("button", { name: dev.health.browser.runAgain })).toBeEnabled();
+    await expect(browser.getByRole("alert")).toContainText(common.apiErrors.client_network_error);
+
+    expect(leftoversFor(locale, "/dev/health", await collectPageTexts(page, locale))).toEqual([]);
+    expect(errors).toEqual([]);
   });
 }

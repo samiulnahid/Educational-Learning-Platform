@@ -1,4 +1,4 @@
-import { expect, test, type APIResponse } from "@playwright/test";
+import { expect, test, type APIRequest, type APIResponse } from "@playwright/test";
 
 /**
  * Language routing in src/proxy.ts, tested at the HTTP level (no browser). Redirects are not followed,
@@ -10,8 +10,33 @@ import { expect, test, type APIResponse } from "@playwright/test";
 const DEFAULT_LOCALE = "bn";
 const noRedirect = { maxRedirects: 0 } as const;
 
+/** Accept header of a browser page load (Safari's; Chromium and Firefox also list text/html first). */
+const PAGE_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+/** Headers of a page load in a browser with Fetch Metadata. */
+const BROWSER_NAVIGATION = {
+  "sec-fetch-mode": "navigate",
+  "sec-fetch-dest": "document",
+  accept: PAGE_ACCEPT,
+};
+
 function location(response: APIResponse): string | undefined {
   return response.headers()["location"];
+}
+
+/** One request from a fresh context: no cookie stored by an earlier response is sent along. */
+async function getWithoutCookieJar(
+  requests: APIRequest,
+  baseURL: string | undefined,
+  path: string,
+  headers: Record<string, string>,
+) {
+  const context = await requests.newContext({ baseURL });
+  const response = await context.get(path, { ...noRedirect, headers });
+  return {
+    status: response.status(),
+    cookie: localeCookie(response),
+    dispose: () => context.dispose(),
+  };
 }
 
 function localeCookie(response: APIResponse): string | undefined {
@@ -77,7 +102,7 @@ test.describe("prefixed public URLs", () => {
   test("are served directly and remember the language in a secure HttpOnly cookie", async ({
     request,
   }) => {
-    const response = await request.get("/en/login", noRedirect);
+    const response = await request.get("/en/login", { ...noRedirect, headers: BROWSER_NAVIGATION });
     expect(response.status()).toBe(200);
     expect(await response.text()).toContain('<html lang="en"');
 
@@ -90,6 +115,86 @@ test.describe("prefixed public URLs", () => {
     // The e2e server is a production build: Secure outside Development.
     expect(cookie).toMatch(/Secure/i);
   });
+
+  test("a page load remembers the language, also over another language's cookie", async ({
+    playwright,
+    baseURL,
+  }) => {
+    for (const cookie of [undefined, "lp_locale=en"]) {
+      const result = await getWithoutCookieJar(playwright.request, baseURL, "/bn", {
+        ...BROWSER_NAVIGATION,
+        ...(cookie ? { Cookie: cookie } : {}),
+      });
+      expect(result.status, `cookie ${cookie}`).toBe(200);
+      expect(result.cookie ?? "", `cookie ${cookie}`).toMatch(/^lp_locale=bn;/);
+      await result.dispose();
+    }
+  });
+
+  // Older browsers send no Fetch Metadata (e.g. Safari before 16.4): the Accept header decides.
+  test("older browsers: a page load (Accept: text/html) still remembers the language", async ({
+    playwright,
+    baseURL,
+  }) => {
+    for (const accept of [PAGE_ACCEPT, "TEXT/HTML", "application/xml;q=0.9, text/html;q=0.5"]) {
+      for (const cookie of [undefined, "lp_locale=en"]) {
+        const label = `Accept "${accept}", cookie ${cookie}`;
+        const result = await getWithoutCookieJar(playwright.request, baseURL, "/bn", {
+          accept,
+          ...(cookie ? { Cookie: cookie } : {}),
+        });
+        expect(result.status, label).toBe(200);
+        expect(result.cookie ?? "", label).toMatch(/^lp_locale=bn;/);
+        await result.dispose();
+      }
+    }
+  });
+
+  test("older browsers: a router fetch (Accept: */*) never sets or overwrites the cookie", async ({
+    playwright,
+    baseURL,
+  }) => {
+    // The fetch() default, HTML explicitly refused (q=0), and no Accept header at all.
+    for (const accept of ["*/*", "Text/HTML;q=0, */*", undefined]) {
+      for (const cookie of [undefined, "lp_locale=en"]) {
+        const label = `Accept "${accept}", cookie ${cookie}`;
+        const result = await getWithoutCookieJar(playwright.request, baseURL, "/bn", {
+          rsc: "1",
+          "next-router-prefetch": "1",
+          ...(accept ? { accept } : {}),
+          ...(cookie ? { Cookie: cookie } : {}),
+        });
+        expect(result.status, label).toBeLessThan(400);
+        expect(result.cookie, label).toBeUndefined();
+        await result.dispose();
+      }
+    }
+  });
+
+  // Regression: a prefetch started before a language switch finished after it and reverted the
+  // cookie (F4.5 switcher investigation). Router fetches must never write the language. The
+  // headers are what the browser sends; Next.js strips the router headers before the proxy runs.
+  const backgroundFetch = { "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" };
+  for (const [kind, routerHeaders] of [
+    ["next-router-prefetch", { rsc: "1", "next-router-prefetch": "1" }],
+    ["rsc", { rsc: "1" }],
+  ] as const) {
+    test(`router fetches (${kind}) never set or overwrite the cookie`, async ({
+      playwright,
+      baseURL,
+    }) => {
+      for (const cookie of [undefined, "lp_locale=en"]) {
+        const result = await getWithoutCookieJar(playwright.request, baseURL, "/bn", {
+          ...routerHeaders,
+          ...backgroundFetch,
+          ...(cookie ? { Cookie: cookie } : {}),
+        });
+        expect(result.status, `cookie ${cookie}`).toBeLessThan(400);
+        expect(result.cookie, `cookie ${cookie}`).toBeUndefined();
+        await result.dispose();
+      }
+    });
+  }
 
   test("do not set the cookie again when it already matches", async ({ request }) => {
     const response = await request.get("/bn", {
@@ -136,7 +241,10 @@ test.describe("panel URLs", () => {
   test("prefixed panel URLs redirect to the unprefixed URL and remember the language", async ({
     request,
   }) => {
-    const response = await request.get("/en/marketing?tab=2", noRedirect);
+    const response = await request.get("/en/marketing?tab=2", {
+      ...noRedirect,
+      headers: BROWSER_NAVIGATION,
+    });
     expect(response.status()).toBe(307);
     expect(location(response)).toBe("/marketing?tab=2");
     expect(localeCookie(response)).toMatch(/^lp_locale=en;/);

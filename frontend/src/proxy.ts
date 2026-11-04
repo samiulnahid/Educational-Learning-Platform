@@ -16,7 +16,8 @@ import { getLocalizationSettings } from "@/services/localization";
  * - Panel URLs (/student, /admin, /marketing, /dev) stay unprefixed and are rewritten internally to
  *   /{locale}/..., language from: cookie → platform default.
  * - A prefixed panel URL (/bn/student) → 307 to the unprefixed URL, remembering the language.
- * - Every prefixed public page remembers its language in the `lp_locale` cookie.
+ * - Every prefixed public page remembers its language in the `lp_locale` cookie (page loads only:
+ *   background router fetches never change it, see `isBackgroundFetch`).
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
@@ -50,9 +51,13 @@ export const config = {
   matcher: ["/((?!_next|api|.*\\..*).*)"],
 };
 
-/** Sets `lp_locale` when it differs from the language being shown. HttpOnly: never read by client JS. */
+/**
+ * Sets `lp_locale` when it differs from the language being shown. HttpOnly: never read by client JS.
+ * Not for background fetches (router prefetches and RSC requests): a prefetch started before a
+ * language switch could finish after it and revert the user's choice.
+ */
 function withLocaleCookie(response: NextResponse, request: NextRequest, locale: Locale) {
-  if (request.cookies.get(LOCALE_COOKIE)?.value !== locale) {
+  if (!isBackgroundFetch(request) && request.cookies.get(LOCALE_COOKIE)?.value !== locale) {
     response.cookies.set(LOCALE_COOKIE, locale, {
       httpOnly: true,
       sameSite: "lax",
@@ -62,6 +67,38 @@ function withLocaleCookie(response: NextResponse, request: NextRequest, locale: 
     });
   }
   return response;
+}
+
+/**
+ * Next.js removes its router headers (`rsc`, `next-router-prefetch`, …) before the proxy runs, so
+ * standard browser signals are used instead:
+ * - Fetch Metadata: page loads are `navigate`, router fetches `cors`.
+ * - Without it (older browsers, e.g. Safari before 16.4): page loads accept `text/html`, router
+ *   fetches send the `fetch()` default `*\/*`.
+ */
+function isBackgroundFetch(request: NextRequest) {
+  const mode = request.headers.get("sec-fetch-mode");
+  if (mode !== null) return mode !== "navigate";
+  return !acceptsHtml(request.headers.get("accept"));
+}
+
+/**
+ * Whether an Accept header lists `text/html` with q > 0 (case-insensitive). Defensive like
+ * `preferredLocale`: truncated, at most 50 entries, invalid q-values do not count.
+ */
+function acceptsHtml(header: string | null): boolean {
+  if (!header) return false;
+
+  return header
+    .slice(0, 1024)
+    .split(",", 50)
+    .some((part) => {
+      const [type = "", ...params] = part.trim().toLowerCase().split(";");
+      if (type.trim() !== "text/html") return false;
+      const qParam = params.map((p) => p.trim()).find((p) => p.startsWith("q="));
+      const q = qParam === undefined ? 1 : Number(qParam.slice(2));
+      return Number.isFinite(q) && q > 0 && q <= 1;
+    });
 }
 
 async function resolveLocale(request: NextRequest, useAcceptLanguage: boolean): Promise<Locale> {

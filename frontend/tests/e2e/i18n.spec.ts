@@ -1,6 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { formatDate, formatNumber } from "../../src/lib/format";
+import { LOCALES, trackBrowserErrors, useLocale } from "./support/i18n";
 
 /**
  * Bilingual infrastructure (F4.3): language rendering, SEO tags, the language switcher (with and
@@ -9,27 +10,16 @@ import { formatDate, formatNumber } from "../../src/lib/format";
  */
 const BENGALI_DIGITS = /[০-৯]/;
 
-function trackBrowserErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("console", (message) => {
-    // 404 pages report their own status as a failed resource load; that is expected.
-    if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
-      errors.push(message.text());
-    }
-  });
-  page.on("pageerror", (error) => errors.push(error.message));
-  return errors;
-}
-
 test.describe("both languages", () => {
-  for (const locale of ["bn", "en"] as const) {
+  for (const locale of LOCALES) {
     test(`/${locale} pages render with lang="${locale}" and no console or hydration errors`, async ({
       page,
       context,
       baseURL,
     }) => {
-      await context.addCookies([{ name: "lp_locale", value: locale, url: baseURL! }]);
-      const errors = trackBrowserErrors(page);
+      await useLocale(context, baseURL, locale);
+      // 404 pages report their own status as a failed resource load; that is expected.
+      const errors = trackBrowserErrors(page, { allowFailedResources: true });
       const paths = ["", "/login", "/register", "/forgot-password", "/reset-password"]
         .map((path) => `/${locale}${path}`)
         .concat(["/student", "/admin", "/marketing", `/${locale}/no-such-page`]);
@@ -44,6 +34,23 @@ test.describe("both languages", () => {
       expect(errors).toEqual([]);
     });
   }
+
+  test("Bangla text is rendered with the Bengali font", async ({ page }) => {
+    await page.goto("/bn");
+    await page.evaluate(() => document.fonts.ready);
+    const heading = page.getByRole("heading", { level: 1 });
+    // The Latin fonts have no Bengali glyphs; Noto Sans Bengali is the fallback in every stack.
+    expect(await heading.evaluate((element) => getComputedStyle(element).fontFamily)).toMatch(
+      /Noto Sans Bengali/,
+    );
+    const loaded = await page.evaluate(() =>
+      [...document.fonts].some(
+        (font) =>
+          font.family.replace(/["']/g, "") === "Noto Sans Bengali" && font.status === "loaded",
+      ),
+    );
+    expect(loaded, "a Noto Sans Bengali face was downloaded and used").toBe(true);
+  });
 
   test("the 404 page is translated", async ({ page }) => {
     await page.goto("/bn/no-such-page");

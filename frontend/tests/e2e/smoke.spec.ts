@@ -1,131 +1,174 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+
+import { catalogs, format, isMobile, LOCALES, trackBrowserErrors, useLocale } from "./support/i18n";
 
 /**
- * Smoke tests for the existing pages. Assertions on English text use /en/... URLs (public/auth) or
- * the `lp_locale=en` cookie (panels), so they do not depend on the platform default language.
- * Bilingual behaviour (switcher, both languages, SEO, digits) is covered by i18n.spec.ts.
+ * Smoke tests for every existing page and its interactions, run in Bangla and English. Expected
+ * texts come from the message catalogs; a few literal English anchors at the end guard the catalogs
+ * themselves. Public/auth pages use /{locale}/... URLs, panels the `lp_locale` cookie.
  */
-
-/** Fails the test if the page logs a console error or throws an uncaught exception. */
-function trackBrowserErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
-  page.on("pageerror", (error) => errors.push(error.message));
-  return errors;
-}
-
-const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1280) < 768;
 
 /** Panel/dev URLs: /student, /admin/x, /marketing?y (never with a language prefix). */
 const PANEL_PATH = /^\/(student|admin|marketing|dev)(\/|$|\?)/;
 const PREFIXED_PANEL_PATH = /^\/(bn|en)\/(student|admin|marketing|dev)(\/|$|\?)/;
 
-/** Panels have unprefixed URLs; their language comes from the cookie the proxy reads. */
-async function useEnglishPanels(context: BrowserContext, baseURL: string | undefined) {
-  await context.addCookies([
-    { name: "lp_locale", value: "en", url: baseURL ?? "http://localhost" },
-  ]);
+for (const locale of LOCALES) {
+  const { auth, common, navigation, public: home } = catalogs[locale];
+
+  test.describe(`${locale}: public website`, () => {
+    test("homepage renders hero, sections and footer", async ({ page }) => {
+      const errors = trackBrowserErrors(page);
+      await page.goto(`/${locale}`);
+
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(home.hero.title);
+      for (const heading of [
+        home.intro.title,
+        home.benefits.title,
+        home.features.title,
+        home.cta.title,
+      ]) {
+        await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
+      }
+      await expect(page.getByRole("contentinfo")).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+
+    test("header navigation works on every screen size", async ({ page }) => {
+      const errors = trackBrowserErrors(page);
+      await page.goto(`/${locale}`);
+
+      if (isMobile(page)) {
+        await page.getByRole("button", { name: navigation.public.openMenu }).click();
+        const drawer = page.getByRole("dialog", { name: navigation.public.menuTitle });
+        await expect(drawer).toBeVisible();
+        await drawer
+          .getByRole("navigation", { name: navigation.public.mobileLabel })
+          .getByRole("link", { name: navigation.public.features })
+          .click();
+        await expect(drawer).toBeHidden();
+      } else {
+        await page
+          .getByRole("navigation", { name: navigation.public.mainLabel })
+          .getByRole("link", { name: navigation.public.features })
+          .click();
+      }
+      await expect(page).toHaveURL(new RegExp(`/${locale}#features$`));
+      expect(errors).toEqual([]);
+    });
+
+    test("mobile drawer closes with its close button", async ({ page }) => {
+      test.skip(!isMobile(page), "The drawer exists on small screens only.");
+      const errors = trackBrowserErrors(page);
+      await page.goto(`/${locale}`);
+
+      await page.getByRole("button", { name: navigation.public.openMenu }).click();
+      const drawer = page.getByRole("dialog", { name: navigation.public.menuTitle });
+      await expect(drawer).toBeVisible();
+      await drawer.getByRole("button", { name: common.actions.close }).click();
+      await expect(drawer).toBeHidden();
+      expect(errors).toEqual([]);
+    });
+  });
+
+  test.describe(`${locale}: auth pages`, () => {
+    for (const [path, texts] of [
+      ["/login", auth.login],
+      ["/register", auth.register],
+      ["/forgot-password", auth.forgotPassword],
+      ["/reset-password", auth.resetPassword],
+    ] as const) {
+      test(`${path} renders a disabled form with a notice`, async ({ page }) => {
+        const errors = trackBrowserErrors(page);
+        await page.goto(`/${locale}${path}`);
+
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText(texts.title);
+        await expect(page.getByText(auth.shared.unavailableTitle)).toBeVisible();
+        const form = page.getByRole("form", { name: texts.formLabel });
+        await expect(form.getByRole("button", { name: texts.submit })).toBeDisabled();
+        expect(errors).toEqual([]);
+      });
+    }
+  });
+
+  test.describe(`${locale}: panels`, () => {
+    for (const area of ["student", "admin", "marketing"] as const) {
+      const panel = navigation.panels[area];
+
+      test(`${area} panel: navigation, aria-current and breadcrumbs`, async ({
+        page,
+        context,
+        baseURL,
+      }) => {
+        await useLocale(context, baseURL, locale);
+        const errors = trackBrowserErrors(page);
+        await page.goto(`/${area}`);
+
+        await expect(page).toHaveURL(new RegExp(`/${area}$`)); // stays unprefixed
+        await expect(page.locator("html")).toHaveAttribute("lang", locale);
+        await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+          navigation.panels.dashboard,
+        );
+
+        const breadcrumb = page.getByRole("navigation", { name: common.a11y.breadcrumb });
+        await expect(breadcrumb.getByRole("link", { name: panel })).toHaveAttribute(
+          "href",
+          `/${area}`,
+        );
+        await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(
+          navigation.panels.dashboard,
+        );
+
+        const navLabel = format(navigation.panels.navigationLabel, { panel });
+        if (isMobile(page)) {
+          await page.getByRole("button", { name: navigation.panels.openNavigation }).click();
+          await expect(page.getByRole("dialog", { name: navLabel })).toBeVisible();
+        }
+        const nav = page.getByRole("navigation", { name: navLabel });
+        await expect(nav.getByRole("link", { name: navigation.panels.dashboard })).toHaveAttribute(
+          "aria-current",
+          "page",
+        );
+
+        if (isMobile(page)) {
+          const drawer = page.getByRole("dialog", { name: navLabel });
+          await drawer.getByRole("button", { name: common.actions.close }).click();
+          await expect(drawer).toBeHidden();
+        }
+        expect(errors).toEqual([]);
+      });
+    }
+  });
+
+  test(`${locale}: unknown routes show the custom 404 page with a working home link`, async ({
+    page,
+  }) => {
+    const errors = trackBrowserErrors(page, { allowFailedResources: true });
+    const response = await page.goto(`/${locale}/this-page-does-not-exist`);
+
+    expect(response?.status()).toBe(404);
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(common.notFound.title);
+    await page.getByRole("link", { name: common.notFound.home }).click();
+    await expect(page).toHaveURL(new RegExp(`/${locale}$`));
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(home.hero.title);
+    expect(errors).toEqual([]);
+  });
 }
 
-test.describe("public website", () => {
-  test("homepage renders hero, sections and footer", async ({ page }) => {
-    const errors = trackBrowserErrors(page);
+// Literal English anchors: they fail if a catalog text changes by accident (the tests above would
+// follow the catalog). Kept deliberately small.
+test.describe("English anchors", () => {
+  test("key English texts are unchanged", async ({ page }) => {
     await page.goto("/en");
-
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(
       "Learn with clarity, one topic at a time",
     );
-    for (const heading of [
-      "A complete learning companion for school",
-      "Built around how students learn best",
-      "Everything needed to learn, practise and revise",
-      "Ready to start learning?",
-    ]) {
-      await expect(page.getByRole("heading", { level: 2, name: heading })).toBeVisible();
-    }
-    await expect(page.getByRole("contentinfo")).toBeVisible();
-    expect(errors).toEqual([]);
+    await page.goto("/en/login");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
+    await expect(page.getByText("Accounts are not available yet")).toBeVisible();
+    await page.goto("/en/this-page-does-not-exist");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
   });
-
-  test("header navigation works on every screen size", async ({ page }) => {
-    await page.goto("/en");
-
-    if (isMobile(page)) {
-      await page.getByRole("button", { name: "Open menu" }).click();
-      const drawer = page.getByRole("dialog");
-      await expect(drawer).toBeVisible();
-      await drawer.getByRole("link", { name: "Features" }).click();
-      await expect(drawer).toBeHidden();
-    } else {
-      await page
-        .getByRole("navigation", { name: "Main" })
-        .getByRole("link", { name: "Features" })
-        .click();
-    }
-    await expect(page).toHaveURL(/\/en#features$/);
-  });
-});
-
-test.describe("auth pages", () => {
-  for (const [path, heading] of [
-    ["/en/login", "Log in"],
-    ["/en/register", "Create your account"],
-    ["/en/forgot-password", "Forgot your password?"],
-    ["/en/reset-password", "Set a new password"],
-  ] as const) {
-    test(`${path} renders a disabled form with a notice`, async ({ page }) => {
-      const errors = trackBrowserErrors(page);
-      await page.goto(path);
-
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
-      await expect(page.getByText("Accounts are not available yet")).toBeVisible();
-      await expect(
-        page.getByRole("button", {
-          name: /log in|create account|send reset link|update password/i,
-        }),
-      ).toBeDisabled();
-      expect(errors).toEqual([]);
-    });
-  }
-});
-
-test.describe("panels", () => {
-  for (const [path, panel] of [
-    ["/student", "Student"],
-    ["/admin", "Admin"],
-    ["/marketing", "Marketing"],
-  ] as const) {
-    test(`${panel} panel layout renders`, async ({ page, context, baseURL }) => {
-      await useEnglishPanels(context, baseURL);
-      const errors = trackBrowserErrors(page);
-      await page.goto(path);
-
-      await expect(page).toHaveURL(new RegExp(`${path}$`)); // stays unprefixed
-
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
-      await expect(page.getByRole("navigation", { name: "breadcrumb" })).toContainText(panel);
-
-      if (isMobile(page)) {
-        await page.getByRole("button", { name: "Open navigation" }).click();
-      }
-      const nav = page.getByRole("navigation", { name: `${panel} navigation` });
-      await expect(nav.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
-        "aria-current",
-        "page",
-      );
-      expect(errors).toEqual([]);
-    });
-  }
-});
-
-test("unknown routes show the custom 404 page", async ({ page }) => {
-  const response = await page.goto("/en/this-page-does-not-exist");
-
-  expect(response?.status()).toBe(404);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
-  await expect(page.getByRole("link", { name: "Go to homepage" })).toBeVisible();
 });
 
 test("internal links on every page resolve and use the right URL shape", async ({
