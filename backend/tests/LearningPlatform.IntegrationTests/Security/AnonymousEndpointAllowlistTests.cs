@@ -1,0 +1,87 @@
+using System.Net;
+using LearningPlatform.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LearningPlatform.IntegrationTests.Security;
+
+/// <summary>
+/// Secure by default (security-zone §7, D-11, D-12): exactly the endpoints on the approved list are
+/// anonymous, and every other endpoint of the real API rejects anonymous callers. Adding an anonymous
+/// endpoint therefore requires updating this list on purpose.
+/// </summary>
+public sealed class AnonymousEndpointAllowlistTests(ApiFactory factory) : IClassFixture<ApiFactory>
+{
+    /// <summary>"METHODS route" of every approved anonymous endpoint. Health checks accept any method.</summary>
+    private static readonly string[] Allowlist =
+    [
+        "* health/live",
+        "* health/ready",
+        "GET api/v{version:apiVersion}/auth/csrf",
+        "POST api/v{version:apiVersion}/auth/accept-invitation",
+        "POST api/v{version:apiVersion}/auth/forgot-password",
+        "POST api/v{version:apiVersion}/auth/login",
+        "POST api/v{version:apiVersion}/auth/logout",
+        "POST api/v{version:apiVersion}/auth/refresh",
+        "POST api/v{version:apiVersion}/auth/reset-password",
+        "GET api/v{version:apiVersion}/localization",
+        "GET api/v{version:apiVersion}/system/health",
+        "GET api/v{version:apiVersion}/system/info",
+    ];
+
+    [Fact]
+    public void AnonymousEndpoints_AreExactlyTheApprovedList()
+    {
+        var anonymous = Endpoints()
+            .Where(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+            .Select(Describe)
+            .Order(StringComparer.Ordinal);
+
+        Assert.Equal(Allowlist.Order(StringComparer.Ordinal), anonymous);
+    }
+
+    [Fact]
+    public async Task EveryOtherEndpoint_RejectsAnonymousCallers()
+    {
+        using var client = factory.CreateClient();
+        var protectedEndpoints = Endpoints()
+            .Where(endpoint => endpoint.Metadata.GetMetadata<IAllowAnonymous>() is null)
+            .ToList();
+
+        foreach (var endpoint in protectedEndpoints)
+        {
+            foreach (var method in Methods(endpoint))
+            {
+                using var request = new HttpRequestMessage(new HttpMethod(method), "/" + FillRoute(endpoint.RoutePattern.RawText!));
+                // An allowed origin passes the CSRF origin check, so the authorization result is what is observed.
+                request.Headers.Add("Origin", TestFrontend.Origin);
+                var response = await client.SendAsync(request);
+                Assert.True(
+                    response.StatusCode == HttpStatusCode.Unauthorized,
+                    $"{method} {endpoint.RoutePattern.RawText} answered {response.StatusCode} without a session");
+            }
+        }
+    }
+
+    private List<RouteEndpoint> Endpoints()
+    {
+        using var _ = factory.CreateClient(); // starts the host, so every endpoint is mapped
+        return factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
+    }
+
+    private static string Describe(RouteEndpoint endpoint) =>
+        $"{string.Join(',', Methods(endpoint))} {endpoint.RoutePattern.RawText!.TrimStart('/')}";
+
+    private static IReadOnlyList<string> Methods(RouteEndpoint endpoint) =>
+        endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is { Count: > 0 } methods
+            ? methods.Order(StringComparer.Ordinal).ToList()
+            : ["*"];
+
+    private static string FillRoute(string pattern) =>
+        System.Text.RegularExpressions.Regex.Replace(
+            pattern.TrimStart('/').Replace("{version:apiVersion}", "1", StringComparison.Ordinal),
+            "\\{[^}]+\\}",
+            Guid.NewGuid().ToString());
+}

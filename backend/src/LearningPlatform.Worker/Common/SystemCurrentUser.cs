@@ -9,5 +9,9 @@ public sealed class SystemCurrentUser : ICurrentUser
 {
     public Guid? UserId => null;
 
+    public Guid? SessionId => null;
+
+    public string? Role => null;
+
     public bool IsAuthenticated => false;
 }

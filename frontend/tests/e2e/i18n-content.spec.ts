@@ -9,13 +9,14 @@ import {
   type Locale,
 } from "./support/i18n";
 import { collectPageTexts, escapeRegExp, leftoversFor, SITE_NAME } from "./support/page-texts";
+import { openPage } from "./support/stub";
 
 /**
  * Translated page content (F4.4) and error states (F4.5). Expected texts are read from the message
  * catalogs, so the tests follow wording changes. For every page in both languages they check that
  * no text of the other language is left: visible and screen-reader text, aria-label/title/alt/
  * placeholder attributes, the document title, the meta description and og:description, and open
- * mobile drawers.
+ * mobile drawers. Panels sign in first (test-only stub API).
  */
 
 /** Every page, with the start of its document title in the given language. */
@@ -27,10 +28,29 @@ function pagesFor(locale: Locale) {
     { path: `/${locale}/register`, title: auth.register.metaTitle },
     { path: `/${locale}/forgot-password`, title: auth.forgotPassword.metaTitle },
     { path: `/${locale}/reset-password`, title: auth.resetPassword.metaTitle },
+    { path: `/${locale}/accept-invitation`, title: auth.acceptInvitation.metaTitle },
     // A layout's title.template does not apply to the page in its own segment (Next.js rule).
     { path: "/student", title: navigation.panels.dashboard, drawer: true },
     { path: "/admin", title: navigation.panels.dashboard, drawer: true },
     { path: "/marketing", title: navigation.panels.dashboard, drawer: true },
+    {
+      path: "/student/security",
+      // A child page: the panel layout's title.template ("%s · Panel | Site") applies.
+      title: `${catalogs[locale].account.security.metaTitle} · ${navigation.panels.student}`,
+      drawer: true,
+    },
+    {
+      path: "/admin/security",
+      // A child page: the panel layout's title.template ("%s · Panel | Site") applies.
+      title: `${catalogs[locale].account.security.metaTitle} · ${navigation.panels.admin}`,
+      drawer: true,
+    },
+    {
+      path: "/marketing/security",
+      // A child page: the panel layout's title.template ("%s · Panel | Site") applies.
+      title: `${catalogs[locale].account.security.metaTitle} · ${navigation.panels.marketing}`,
+      drawer: true,
+    },
     // The dev layout's plain-string title replaces the root title template (pre-existing).
     { path: "/dev/health", title: dev.health.metaTitle, exactTitle: true },
     // Known F4.3 gap: not-found.tsx metadata is not applied, so the 404 title is the site name.
@@ -76,17 +96,16 @@ test.describe("Bangla pages", () => {
       ["/bn/register", auth.register],
       ["/bn/forgot-password", auth.forgotPassword],
       ["/bn/reset-password", auth.resetPassword],
+      ["/bn/accept-invitation", auth.acceptInvitation],
     ] as const) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 }), path).toHaveText(texts.title);
-      await expect(page.getByText(auth.shared.unavailableTitle)).toBeVisible();
     }
   });
 
-  test("panels show Bangla dashboards", async ({ page, context, baseURL }) => {
-    await useLocale(context, baseURL, "bn");
+  test("panels show Bangla dashboards", async ({ page }) => {
     for (const path of ["/student", "/admin", "/marketing"]) {
-      await page.goto(path);
+      await openPage(page, path, "bn");
       await expect(page.getByRole("heading", { level: 1 }), path).toHaveText(
         navigation.panels.dashboard,
       );
@@ -101,7 +120,7 @@ test.describe("Bangla pages", () => {
     await useLocale(context, baseURL, "bn");
     await page.setViewportSize({ width: 390, height: 844 });
     for (const { path } of pagesFor("bn").slice(0, -1)) {
-      await page.goto(path);
+      await openPage(page, path, "bn");
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
@@ -130,7 +149,7 @@ for (const locale of LOCALES) {
       await useLocale(context, baseURL, locale);
       const description = siteDescription(locale);
       for (const { path, title, exactTitle } of pagesFor(locale)) {
-        await page.goto(path);
+        await openPage(page, path, locale);
         await expect(page, path).toHaveTitle(
           exactTitle ? title : new RegExp(`^${escapeRegExp(title)} \\| `),
         );
@@ -146,9 +165,11 @@ for (const locale of LOCALES) {
     });
 
     test(`no ${other} text is left on ${locale} pages`, async ({ page, context, baseURL }) => {
+      // Walks every page (each panel page signs in first) and opens the mobile drawers.
+      test.slow();
       await useLocale(context, baseURL, locale);
       for (const { path, drawer } of pagesFor(locale)) {
-        await page.goto(path);
+        await openPage(page, path, locale);
         await page.waitForLoadState("networkidle");
         expect(leftoversFor(locale, path, await collectPageTexts(page, locale)), path).toEqual([]);
 

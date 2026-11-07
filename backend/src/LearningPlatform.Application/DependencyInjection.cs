@@ -1,4 +1,20 @@
 using FluentValidation;
+using LearningPlatform.Application.Identity.Authentication.Login;
+using LearningPlatform.Application.Identity.Authentication.Logout;
+using LearningPlatform.Application.Identity.Authentication.Refresh;
+using LearningPlatform.Application.Identity.Bootstrap.BootstrapSuperAdmin;
+using LearningPlatform.Application.Identity.Invitations.AcceptInvitation;
+using LearningPlatform.Application.Identity.Invitations.CreateInvitation;
+using LearningPlatform.Application.Identity.Invitations.ResendInvitation;
+using LearningPlatform.Application.Identity.Me.ChangePassword;
+using LearningPlatform.Application.Identity.Me.GetCurrentUser;
+using LearningPlatform.Application.Identity.Me.Sessions;
+using LearningPlatform.Application.Identity.Users;
+using LearningPlatform.Application.Identity.Users.ChangeStatus;
+using LearningPlatform.Application.Identity.Users.RevokeSessions;
+using LearningPlatform.Application.Identity.Me.UpdateLanguage;
+using LearningPlatform.Application.Identity.PasswordReset.RequestPasswordReset;
+using LearningPlatform.Application.Identity.PasswordReset.ResetPassword;
 using LearningPlatform.Application.Platform.Localization.GetLocalizationSettings;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,6 +31,25 @@ public static class DependencyInjection
 
         // Module use-case handlers are registered here as modules are added.
         services.AddScoped<GetLocalizationSettingsHandler>();
+        services.AddScoped<BootstrapSuperAdminHandler>();
+        services.AddScoped<LoginHandler>();
+        services.AddScoped<RefreshSessionHandler>();
+        services.AddScoped<LogoutHandler>();
+        services.AddScoped<GetCurrentUserHandler>();
+        services.AddScoped<UpdateMyLanguageHandler>();
+        services.AddScoped<RequestPasswordResetHandler>();
+        services.AddScoped<ResetPasswordHandler>();
+        services.AddScoped<CreateInvitationHandler>();
+        services.AddScoped<ResendInvitationHandler>();
+        services.AddScoped<AcceptInvitationHandler>();
+        services.AddScoped<ListUsersHandler>();
+        services.AddScoped<GetUserHandler>();
+        services.AddScoped<ChangeUserStatusHandler>();
+        services.AddScoped<RevokeUserSessionsHandler>();
+        services.AddScoped<ListMySessionsHandler>();
+        services.AddScoped<RevokeMySessionHandler>();
+        services.AddScoped<RevokeOtherSessionsHandler>();
+        services.AddScoped<ChangeMyPasswordHandler>();
 
         return services;
     }

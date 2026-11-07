@@ -1,6 +1,6 @@
 # Security Zone (Zone 2): SZ-01 to SZ-08
 
-**Status: architecture approved 2026-11-04. Nothing is implemented yet.** Implementation starts after F4 (Localization Foundation); see [module-roadmap.md](module-roadmap.md).
+**Status: architecture approved 2026-11-04. S1's implementation is closed (2026-11-07): all eight reviewed milestones (S1.1–S1.8, §2a) are completed and approved. S1.1–S1.6 (backend) are completed: identity persistence and Data Protection, the SuperAdmin bootstrap and audit write path, the authentication API (§5.7), account tokens, email, password reset and invitations (§5.8), user management (§5.9), and sessions and account security (§5.10). S1.7 (frontend) is completed: S1.7a (client foundation), S1.7b (sign-in, session resume, panel guards, user menu and sign-out), S1.7c (forgot password, password reset, invitation acceptance) and S1.7d (Profile › Security: account summary, sessions, password change). S1.8 (hardening, §5.11) is completed and approved. The real-API verification (S1.8b): A1 (verified backup) completed 2026-11-07; A2–A6 and S1's operational closure are pending.** Accounts are created by the bootstrap command (the first SuperAdmin, §9.2) and by invitation (§5.8). Frontend behavior: [frontend-architecture.md §5](../architecture/frontend-architecture.md#5-auth-handling-on-the-frontend-from-s1-design-in-security-zonemd-5). See [module-roadmap.md](module-roadmap.md).
 
 Sources:
 - [Master Instruction](../MASTER_INSTRUCTION.md): Zone 2, Part 8 (roles and Marketing hierarchy), Part 15 (security) and Part 21 (Bangla and English).
@@ -42,7 +42,7 @@ SZ-01 and SZ-02 are delivered together in milestone S1, because user management 
 | D7 | Data Protection keys | Approved (extended 2026-11-04) | Persisted in PostgreSQL (`platform.data_protection_keys`) **and encrypted at rest with an X.509 certificate**. See §5.6 |
 | D8 | SuperAdmin 2FA | Approved | Mandatory TOTP + recovery codes, in SZ-08 |
 | D9 | First SuperAdmin | Approved | One-time bootstrap command reading environment variables or user-secrets; refuses to run if any SuperAdmin exists; never logs credentials; no hard-coded account |
-| D10 | Test database cleanup | Approved | Respawn, in the integration-test project only |
+| D10 | Test database cleanup | Approved | Respawn, in the integration-test project only. Not used so far (S1.8): every test class gets its own disposable container, so nothing needs cleaning |
 | D11 | Who creates accounts | Approved (corrected 2026-11-04) | Invitations only; no Student self-registration; SuperAdmin does not invite Students. See §3.3 |
 | D12 | Roles | Approved | Exactly four fixed system roles; no custom role creation |
 | D13 | Class access | Approved (revised) | AcademicAdmin and Marketing need explicitly assigned classes; SuperAdmin has all classes; assignments are implemented in SZ-04 after L1 |
@@ -58,6 +58,42 @@ Additional approved answers (Q-series, 2026-11-04):
 - Audit events are written from S1.
 - Accounts created for other people use email invitations, never temporary passwords.
 - AcademicAdmin does not manage Students initially.
+
+## 2a. S1 implementation decisions (S1-A–S1-K, approved 2026-11-05)
+
+| # | Decision | Rule |
+|---|---|---|
+| S1-A | Milestones | S1.1 identity persistence and Data Protection → S1.2 bootstrap and audit write path → S1.3 authentication API → S1.4 account tokens and email → S1.5 user management → S1.6 sessions and account security → S1.7 frontend → S1.8 hardening, tests and docs. Review and approval after each |
+| S1-B | JWT signing | HMAC-SHA256, key of at least 256 random bits in `Jwt:SigningKey` (user secrets or environment variables only), validated `Jwt:Issuer` and `Jwt:Audience`. **Rotation:** tokens are signed with the current key (with a `kid`); keys listed in `Jwt:PreviousSigningKeys` are still accepted for an overlap of at least the access-token lifetime (15 min), then removed. Refresh tokens are opaque and unaffected (S1.3) |
+| S1-C | Data Protection certificate | §5.6; development procedure in [backend/README.md](../../backend/README.md#data-protection-certificate). Tests use temporary certificates generated in memory |
+| S1-D | First SuperAdmin | A one-shot command mode of the API that does not start the web server (S1.2) |
+| S1-E | `/register` | No public account creation: the links are removed and `/register` becomes a localized invitation-only page (S1.7) |
+| S1-F | `student_profiles` | Basic table in S1 (no `class_id`, no referral fields); class in S4, referral in S3 |
+| S1-G | Panel authentication | `proxy.ts` redirects when `lp_at` is absent (a hint, never proof of authentication); panel layouts check `GET /api/v1/me` at request time; the API stays authoritative; the F4.5 cookie rules are kept |
+| S1-H | Language preference | Applied after sign-in through a page load; explicit switches also call `PUT /api/v1/me/language`; background fetches never write `lp_locale` |
+| S1-I | Localization endpoint | `GET /api/v1/localization` is on the explicit anonymous list (§7) |
+| S1-J | Git checkpoint | Verified with `git ls-remote` (2026-11-05): all F4 commits are on GitHub |
+| S1-K | Packages | Stable versions compatible with .NET 10, added only in the milestone that needs them; `zod` declared explicitly; no unrelated upgrades |
+| – | Cookie domain | Host-only by default (no `Domain` attribute) until the deployment domain is decided |
+| – | Session lifetime | **Sliding 14 days:** every successful refresh issues a new refresh token valid for 14 days and moves `sessions.expires_at` forward. **There is no separate absolute maximum session lifetime in S1** (§5.3) |
+
+### 2b. S1.3 decisions (approved 2026-11-05)
+
+| # | Decision | Rule |
+|---|---|---|
+| D-1 | Security stamp | `identity.sessions.security_stamp_hash` (SHA-256 of the stamp at sign-in), added by the additive migration `Identity_SessionSecurityStamp`; checked on every request and refresh |
+| D-2 | Permissions before SZ-03 | A code-defined catalog (`Application/Identity/Authorization/Permissions.cs`) and `[RequirePermission]` policies. SuperAdmin holds every permission; the other roles hold none until S2. No permission tables before S2 |
+| D-3 | JWT signing key | Created by the developer in user secrets (command in `backend/README.md`); never generated or printed by tooling |
+| D-4 | Rate limits (per IP unless stated) | Sign-in 10/minute and 5 per normalized email per 5 minutes; refresh 30/minute; CSRF token 60/minute; sign-out and language update 20/minute |
+| D-5 | Redis session cache | Superseded by D-13 (no session cache) |
+| D-6 | Error codes | `auth.session_invalid` for every refresh/session failure, plus `auth.csrf_invalid`, `auth.origin_invalid`, `auth.invalid_credentials`, `auth.refresh_in_progress` |
+| D-7 | Failed sign-in audit | Unknown (and deleted) accounts: masked email and `unknown_account`; known accounts: referenced by user id only |
+| D-8 | CSRF token binding | User-bound tokens; the client fetches a new token after sign-in and sign-out, and once more on `auth.csrf_invalid` |
+| D-9 | Generated API types | The frontend's `schema.ts` is regenerated in S1.7 |
+| D-10 | Remember me | No `rememberMe`; the 14-day sliding session always applies; the checkbox is removed in S1.7 |
+| D-11 | Sign-out | `POST /auth/logout` is anonymous (works after the access token expired), always behind Origin + CSRF, and revokes only the caller's own session |
+| D-12 | Unknown routes | The secure-by-default fallback policy lets requests that match no endpoint through, so they keep their 404 |
+| D-13 | Session validation | **PostgreSQL is authoritative for every authenticated request** (one indexed query); nothing is cached in Redis, so a committed revocation is effective on the next request |
 
 ## 3. Roles, statuses and account rules
 
@@ -76,7 +112,7 @@ Exactly four seeded system roles, identified by stable names: `SuperAdmin`, `Aca
 
 - **Automatic lockout** after failed sign-ins is separate from the status. It uses Identity's lockout fields and expires by itself.
 - An account invited but not yet accepted has status `Active`, no password and an unconfirmed email. It cannot sign in until the invitation is accepted.
-- **Every transition away from `Active` revokes all of the user's sessions immediately** (§5.3) and writes an audit event.
+- **Every transition away from `Active` revokes all of the user's sessions immediately** (§5.3) and writes an audit event. As implemented in S1.5: §5.9.
 
 ### 3.3 Who may create which accounts
 
@@ -142,7 +178,8 @@ Safe methods (GET, HEAD, OPTIONS) never change state.
 ### 5.3 Sessions and refresh-token rotation
 
 - Each sign-in creates an `identity.sessions` row. Its id is the `sid` claim.
-- **Immediate revocation:** every authenticated request checks that the session is still active (Redis cache, PostgreSQL fallback). The session must not be revoked or expired, and the user's security stamp must be unchanged. Logout, "sign out other sessions", admin revoke, status changes, password changes and role changes therefore take effect at once.
+- **Lifetime (sliding):** a refresh token is valid for 14 days from issue (D15). Every successful refresh issues a new one, valid for another 14 days, and moves `sessions.expires_at` forward. A session therefore ends when it is not refreshed for 14 days, or when it is logged out or revoked. **There is no separate absolute maximum session lifetime in S1.**
+- **Immediate revocation:** every authenticated request checks that the session is still active in PostgreSQL (one indexed query, nothing cached: D-13). The session must not be revoked or expired, and the user's security stamp must be unchanged. Logout, "sign out other sessions", admin revoke, status changes, password changes and role changes therefore take effect at once.
 - **Atomic rotation:** `POST /api/v1/auth/refresh` consumes the presented token with a single conditional statement: `UPDATE identity.refresh_tokens SET consumed_at = now() WHERE token_hash = @hash AND consumed_at IS NULL AND expires_at > now() RETURNING …`. Exactly one concurrent request can win. The winner issues a new refresh token in the same transaction and sets `replaced_by_id`.
 - **Reuse detection:**
   - An already consumed token presented again **after** a short grace window (10 s, configurable) means theft. The whole session is revoked and audited.
@@ -158,6 +195,7 @@ Safe methods (GET, HEAD, OPTIONS) never change state.
 - **Delivered only by email** through `IEmailSender`. In Development, the development sender logs the link on the server only. **Tokens never appear in an API response.** Without a configured provider, production email-dependent flows return a clear "unavailable" error.
 - After a valid token is consumed, the password or confirmation change is done with **Identity's `UserManager`** (password validation, re-hash, security-stamp change). Identity's own token mechanism is used only internally within that same request, never sent to users. There is one identity system.
 - **Lifetimes (defaults, configurable):** password reset 1 h, email verification 24 h, invitation 7 days.
+- **As implemented (S1.4c–S1.4f):** §5.8.
 - **`EmailVerification` is reserved.** No S1 flow uses it, because accepting an invitation already confirms the email address. It remains available for a future approved flow (e.g. changing the email address).
 - `POST /auth/forgot-password` always answers `202` with the same body, whether or not the account exists. Login failures use one generic error (`auth.invalid_credentials`), whatever the cause.
 
@@ -170,6 +208,7 @@ Safe methods (GET, HEAD, OPTIONS) never change state.
   3. Accepting the invitation sets the password through Identity and confirms the email.
 - **Expiry and resending:** unaccepted invitations expire (7 days by default). Resending issues a new token and invalidates the previous one.
 - **Without a configured email provider**, production invitations are unavailable. In Development, the invitation link is logged on the server only.
+- **As implemented (S1.4e):** SuperAdmin → AcademicAdmin only; Marketing and Student invitations follow in S3/S4. Details in §5.8.
 - **Student invitations:**
   - They start in S3 (SZ-05), when Marketing profiles exist.
   - The Student's class must be one of the inviting marketer's assigned classes (S4).
@@ -191,12 +230,186 @@ ASP.NET Core Data Protection keys sign or encrypt the anti-forgery tokens, Ident
   - certificate path or store thumbprint;
   - certificate password.
 
-  They live in **User Secrets** (Development) or **environment variables / the host's secret store** (other environments). Configuration keys are defined when S1 implements this (e.g. `DataProtection__Certificate__Path`, `DataProtection__Certificate__Password`).
-- **Validation at startup:** the certificate is checked: it loads, has a private key and is within its validity period.
+  They live in **User Secrets** (Development) or **environment variables / the host's secret store** (other environments). **Configuration keys (S1.1):** `DataProtection:Certificate:Path` + `DataProtection:Certificate:Password` (a `.pfx` file), or `DataProtection:Certificate:Thumbprint` (a certificate in the CurrentUser or LocalMachine "My" store). As environment variables: `DataProtection__Certificate__Path`, `DataProtection__Certificate__Password`, `DataProtection__Certificate__Thumbprint`.
+- **Validation at startup:** the certificate is loaded while services are registered and checked: it loads, has an RSA private key and is within its validity period. Otherwise the API and the Worker refuse to start, in every environment; error messages never contain the path or the password. The startup log shows only the thumbprint and expiry date, and warns 30 days before expiry. The development procedure (PowerShell and OpenSSL) is in [backend/README.md](../../backend/README.md#data-protection-certificate).
 - **Application name:** the API and the Worker use the **same fixed Data Protection application name** (`SetApplicationName`), so data protected by one can be read by the other.
 - **Never committed:** certificates, private keys and passwords (`*.pfx`, `*.pem`, `*.key` stay git-ignored).
 - **Packages:** no extra package. Certificate protection is part of ASP.NET Core Data Protection; only the planned `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` (S1) is needed for PostgreSQL storage.
-- **Rotation:** key rotation is automatic (default 90-day key lifetime). When the **certificate** itself is rotated, the previous certificate must stay available for decryption (`UnprotectKeysWithAnyCertificate`) until all old keys have expired. This procedure is documented with the deployment step.
+- **Rotation:** key rotation is automatic (default 90-day key lifetime). **Certificate rotation (implemented in S1.4a):** the current certificate (`DataProtection:Certificate:*`) encrypts new keys (`ProtectKeysWithCertificate`); `DataProtection:PreviousCertificates:N:*` lists older certificates that only decrypt (`UnprotectKeysWithAnyCertificate` with the current and all previous certificates). Previous certificates are validated at startup like the current one (load, RSA private key, not not-yet-valid, no duplicates) except that an expired one is accepted: existing keys are never re-encrypted and the key active at the switch stays the default until it expires, so the old certificate stays configured until every key it encrypted has expired (at most about 90 days after the switch). Multi-instance rollouts use two phases (add as previous everywhere, then switch). Procedure: [backend/README.md](../../backend/README.md#rotating-the-data-protection-certificate-s14a).
+
+### 5.7 As implemented in S1.3 (authentication API)
+
+**Request pipeline (order):** forwarded headers (trusted proxies only) → correlation id → localization → request logging → exception handler → CORS → **Origin/Referer check** → **rate limiter** → **authentication** (JWT from `lp_at` + PostgreSQL session check) → **authorization** (fallback, role and permission policies) → **anti-forgery check** → endpoint.
+
+**Access token (S1-B):**
+- HS256 JWT, 15 minutes (`Jwt:AccessTokenMinutes`), claims `sub`, `sid`, `role`, `amr` (`pwd`), `jti`, `iss`, `aud`, `iat`, `nbf`, `exp`. Permissions are never in the token.
+- Accepted **only from the `lp_at` cookie**; an `Authorization` header is ignored. Only HS256, `typ` `JWT`, a known `kid` (derived from the key: first 8 bytes of its SHA-256), the configured issuer and audience, and a lifetime checked against `TimeProvider` with 30 s skew. No error details are sent to clients.
+- **Key rotation:** new tokens are signed with `Jwt:SigningKey`; keys in `Jwt:PreviousSigningKeys` are still accepted. Keep a previous key for at least 15 minutes, then remove it. Every key is base64 with at least 256 bits; the API refuses to start otherwise (the message names the setting, never the value). The bootstrap command mode needs no JWT settings.
+
+**Session check (every authenticated request, D-1/D-13):** one query (session joined to its user by primary key). The session must belong to the token's `sub` and be neither revoked nor expired; the user must not be deleted, must be `Active` (or `Suspended` past `suspended_until`), must still have the token's role, and must have the security stamp recorded at sign-in (SHA-256, constant-time comparison). Otherwise the request is anonymous (protected endpoints: `401`). If the database cannot be reached the request is never authenticated and protected endpoints answer `503 server.unavailable`. The same query supplies the safe profile used by `GET /me`.
+
+**Cookies** (all `HttpOnly`; `Secure` everywhere except Development over `http://localhost`, enforced at startup; host-only unless `Auth:Cookies:Domain` is set):
+
+| Cookie | Content | SameSite | Path | Max-Age |
+|---|---|---|---|---|
+| `lp_at` | access token | Lax | `/` | 900 s |
+| `lp_rt` | refresh token (opaque, 256 bits, base64url; only its SHA-256 is stored) | Strict | `/api/v1/auth` | 14 days |
+| `lp_csrf` | antiforgery cookie token | Strict | `/` | browser session |
+
+**CSRF (§5.2):** every state-changing request (anything but GET, HEAD, OPTIONS, TRACE) to an endpoint needs (1) an `Origin` (or, without it, the origin of `Referer`) that exactly matches `Cors:AllowedOrigins` (`403 auth.origin_invalid`; no header, `Origin: null` and lookalikes are rejected) and (2) the token from `GET /api/v1/auth/csrf` in `X-CSRF-TOKEN` (`403 auth.csrf_invalid`), bound to the current caller (D-8). Both checks apply to every endpoint type and have no opt-out; requests matching no endpoint keep their 404. Tokens use the shared Data Protection key ring, so every instance accepts them.
+
+**Sign-in** (`POST /auth/login`): per-IP and per-email limits; one transaction locks the user row (`SELECT … FOR UPDATE`) so concurrent attempts cannot lose failure counts. Every failure (unknown or deleted account, wrong password, lockout, status, unconfirmed email, no password) returns the same `401 auth.invalid_credentials` after exactly one password-hash verification. Five failures lock the account for 15 minutes (end set with `TimeProvider`). Success: failure count reset, `last_login_at`, the browser's previous sessions revoked (`replaced_by_sign_in`; the access cookie's and the refresh cookie's, locked in the database's id order since S1.8, §5.11; their ids are in the `auth.sign_in` metadata as `replacedSessionIds`), a new session (with the current stamp hash, including a stamp renewed by password re-hashing) and refresh token, then `auth.sign_in`; the response is `MeResponse`.
+
+**Refresh** (`POST /auth/refresh`, token only from `lp_rt`): the session row is locked first, then the token is consumed atomically with `UPDATE identity.refresh_tokens SET consumed_at = @now WHERE token_hash = @hash AND consumed_at IS NULL AND expires_at > @now`, so concurrent requests serialize without deadlocks and exactly one can win.
+- Won: session active, user allowed, stamp unchanged → new token (linked through `replaced_by_id`), session expiry slides to now + 14 days, `last_seen_at` updated; `204` with new cookies. A stamp or account change instead revokes the session (`security_stamp_changed` / `account_inactive`).
+- The immediate predecessor of the current unconsumed token, consumed at most `Auth:Refresh:ReuseGraceSeconds` (10) ago → `409 auth.refresh_in_progress`; nothing changes.
+- Otherwise (outside the grace period, or an older token) → replay: the session is revoked (`refresh_token_reuse`), every remaining token of the family is consumed, and `auth.refresh_token_reused` is audited.
+- Every failure: `401 auth.session_invalid` and both cookies cleared.
+
+**Sign-out** (`POST /auth/logout`, D-11): revokes the session of a valid access token and/or of the `lp_rt` cookie (the latter only if it belongs to the same user when a valid access token is present; both are locked in the database's id order since S1.8, §5.11), consumes its refresh tokens, and audits `auth.sign_out` per session actually revoked; always `204` with both cookies cleared. Expired or already revoked sessions are left unchanged.
+
+**Every revocation** (sign-out, replay, account or stamp change found at refresh, sign-in replacement) locks the session row, applies only to an active session and consumes the family's remaining refresh tokens.
+
+**Current user:** `GET /api/v1/me` returns `MeResponse` (id, email, full name, role, permissions, preferred and effective language, session id and access-token expiry). `PUT /api/v1/me/language` (`bn`, `en` or `null`; enabled languages only) changes only the session's own user and keeps the session valid (the stamp is unchanged). Language changes are not audited.
+
+**Rate limits:** D-4; `429 rate_limit.exceeded` with `Retry-After`, the same whether or not an account exists. The per-email limit is keyed by the SHA-256 of the normalized address.
+
+**Trusted proxies (S1.3g):** `X-Forwarded-For` / `X-Forwarded-Proto` are honored only from loopback and from `ForwardedHeaders:KnownProxies` / `KnownNetworks`, last hop only. They decide the client IP (rate-limit partition, session and audit IP) and the scheme (the `Secure` antiforgery cookie is issued only over HTTPS).
+
+**Audit events written:** `identity.superadmin_bootstrapped`, `identity.superadmin_bootstrap_refused` (S1.2); `auth.sign_in`, `auth.sign_in_failed`, `auth.lockout`, `auth.refresh_token_reused`, `auth.sign_out` (S1.3); `auth.password_reset_requested`, `auth.password_reset_completed`, `auth.password_reset_failed` (S1.4d); `identity.invitation_created`, `identity.invitation_resent`, `identity.invitation_accepted`, `identity.invitation_accept_failed` (S1.4e); `identity.user_status_changed` (S1.5b); `auth.session_revoked`, `auth.other_sessions_revoked` (S1.6a); `identity.user_sessions_revoked` (S1.6b); `auth.password_changed`, and `auth.lockout` with source `failed_password_changes` (S1.6c). Successful refreshes and language changes are not audited. Tests scan audit rows, response bodies and verbose application logs for passwords, tokens, cookie values, stamps, hashes and keys.
+
+**Code map:** Application `Identity/Authentication/{Login,Refresh,Logout}`, `Identity/Me/*`, `Identity/Authorization/Permissions.cs`; Infrastructure `Identity/PasswordSignInService.cs`, `Identity/Sessions/*`; API `Common/Security/{Authentication,Authorization,Csrf}`, `Common/RateLimiting`, `Controllers/V1/Identity/{AuthController,MeController}`.
+
+### 5.8 As implemented in S1.4c–S1.4e (account tokens, email, password reset, invitations)
+
+**Account tokens (S1.4c):** `IAccountTokenStore` over `identity.account_tokens` (no schema change). 256-bit random values (base64url, 43 characters); only the SHA-256 is stored. Lifetimes `AccountTokens:{PasswordResetMinutes=60, InvitationDays=7, EmailVerificationHours=24}` (verification reserved). Issuing locks the user's row and supersedes every unused, unexpired token of the same user and purpose (`consumed_at` set, approved Option A). Consuming locks the owner's user row first (the same lock order as issuing, so forgot/reset and resend/accept for one user cannot deadlock), then runs one conditional `UPDATE … WHERE token_hash AND purpose AND consumed_at IS NULL AND expires_at > now RETURNING user_id`. All times come from `TimeProvider`. `ITransactionRunner.ExecuteWithOutcomeAsync` commits or rolls back by an explicit `TransactionOutcome`.
+
+**Email (S1.4c):** `IEmailSender` with `Email:Delivery = Disabled` (default: nothing can be sent, and email-dependent endpoints answer `503 auth.email_unavailable` for every request) or `Development` (Development environment only, enforced at startup: the message and its link are written to the server log). `IAccountEmails` renders embedded English/Bangla templates (text and HTML, values HTML-encoded) in the recipient's language, else the platform default. Links come only from `Frontend:BaseUrl` (HTTPS outside Development), never from the request's host: `/{lang}/reset-password#token=…`, `/{lang}/accept-invitation#token=…`. Emails are sent only after the transaction that issued the token committed, and are not cancelled with the request. A delivery failure keeps the committed token and is logged with the user id and exception type only. A production provider needs an outbox: sending synchronously would reveal through response times which addresses have accounts.
+
+**Password reset (S1.4d):**
+- `POST /auth/forgot-password` always answers `202` (no body). Only an eligible account (exists, not deleted, status allows use, email confirmed, has a password) gets a token and an email. Audit `auth.password_reset_requested` (`Success`: token issued; `Failure` with a `reason`, unknown addresses only masked).
+- `POST /auth/reset-password`: one transaction consumes the token, re-checks eligibility, replaces the password through Identity (remove + add: re-hash, new security stamp), clears the lockout, revokes every session and refresh-token family (`password_reset`) and audits `auth.password_reset_completed`. Answer: `204`, authentication cookies cleared. A password rejected by Identity's policy rolls everything back (the link stays usable; `400 validation.failed` on `newPassword`). A valid token for an account that is no longer eligible is consumed for good and audited as `auth.password_reset_failed` (user id, reason). Every unusable token gets the same `400 auth.token_invalid`, with no change and no audit.
+
+**Invitations (S1.4e):**
+- **Rules:** `InvitationPolicy` (Application) derives the role from the requested account **type**; a role is never accepted from the client. S1: SuperAdmin invites AcademicAdmin only. `InvitationTypes` contains only `AcademicAdmin` (any other type is `400`); SuperAdmin is never invitable or manageable. Marketing and Student invitations come with S3/S4. The policy is enforced on create and resend in addition to `[RequirePermission(users.invite)]` (only SuperAdmin holds it before S2).
+- `POST /users/invitations` `{email, fullName, preferredLanguage?, type}`: one transaction creates the account through Identity's `CreateAsync` (no password, email unconfirmed, status `Active`, the derived role, `created_by` = the inviter), issues an invitation token (7 days) and audits `identity.invitation_created` (actor and role of the inviter; metadata `role`, `expiresAt`); the email follows the commit. `201 InvitationResponse` (`userId`, `email`, `fullName`, `role`, `preferredLanguage`, `invitationExpiresAt`, `emailSent`), never the token. `409 identity.account.email_taken` for an address already in use (also by a deleted account). Concurrent invitations for one address are serialized with a transaction-scoped advisory lock on the normalized address, so exactly one succeeds and the others get `409` instead of a unique-index error.
+- `POST /users/{id}/invitations/resend`: the account row is locked; the invitation must still be pending (not deleted, status allows use, no password, email unconfirmed) and of a role the caller may manage, otherwise `404 identity.invitation.not_found`. A new token supersedes the earlier ones; audit `identity.invitation_resent` (`superseded`, `expiresAt`); `202 InvitationResponse`. 3 per invitation per hour.
+- `POST /auth/accept-invitation` `{token, password}` (anonymous, Origin + CSRF, 10 per IP per 15 minutes): one transaction consumes the token (invitation purpose only), checks that the invitation is still pending, sets the password through Identity (policy, hash, new security stamp), confirms the email and audits `identity.invitation_accepted` (actor = the user). The role is never read or changed. `204`; no session or cookie is created, the user signs in. A rejected password rolls everything back (`400 validation.failed` on `password`, the link stays usable). A valid token for an account that can no longer accept (blocked, already accepted, …) is consumed for good with `identity.invitation_accept_failed` (user id, reason). Every unusable token gets the same `400 auth.token_invalid`.
+
+**Rate limits (per API instance):** forgot-password 5 per IP per 15 minutes and 3 per normalized address per hour; reset-password 5 per IP per 15 minutes; accept-invitation 10 per IP per 15 minutes; invitation create 10 per IP per hour; invitation resend 3 per invitation per hour. Email keys are normalized at the limiter (trim, NFC, Identity's upper-invariant normalizer) and kept only as SHA-256.
+
+**Response codes (final, S1.4):**
+
+| Endpoint | Success | Errors |
+|---|---|---|
+| `POST /api/v1/auth/forgot-password` | `202`, no body (always the same) | `400 validation.failed`, `403 auth.origin_invalid` / `auth.csrf_invalid`, `429 rate_limit.exceeded`, `503 auth.email_unavailable` |
+| `POST /api/v1/auth/reset-password` | `204`, cookies cleared | `400 auth.token_invalid`, `400 validation.failed` (shape, or `newPassword` rejected by the policy), `403`, `429` |
+| `POST /api/v1/auth/accept-invitation` | `204`, no session | `400 auth.token_invalid`, `400 validation.failed` (shape, or `password` rejected by the policy), `403`, `429` |
+| `POST /api/v1/users/invitations` | `201 InvitationResponse` | `400 validation.failed`, `401`, `403 auth.forbidden` (no `users.invite`) / `identity.invitation.type_forbidden`, `409 identity.account.email_taken`, `429`, `503 auth.email_unavailable` |
+| `POST /api/v1/users/{id}/invitations/resend` | `202 InvitationResponse` | `401`, `403`, `404 identity.invitation.not_found`, `429`, `503 auth.email_unavailable` |
+
+All errors are RFC 9457 ProblemDetails with a stable `code`, localized `title`/`detail` (English and Bangla) and `traceId`/`correlationId`. No response contains a token, a link, a password or a hash. `InvitationResponse` = `userId`, `email`, `fullName`, `role`, `preferredLanguage`, `invitationExpiresAt`, `emailSent`.
+
+**Development and production configuration:**
+
+| Setting | Development | Production / Staging |
+|---|---|---|
+| `Frontend:BaseUrl` (API and Worker) | `http://localhost:15300` (`appsettings.Development.json`) | required, `https`; the host refuses to start otherwise |
+| `Email:Delivery` | `Development` in the API (links in the server log), `Disabled` in the Worker | `Disabled` (the only allowed value until a provider exists): forgot-password and invitations answer `503 auth.email_unavailable` |
+| `AccountTokens:*` | 60 min / 7 days / 24 h | the same approved defaults |
+| `RateLimiting:*` | the approved limits (`appsettings.json`) | the same; they count per API instance |
+
+The API and the Worker share the Infrastructure registration: the token store, the email services and their startup checks run in both (the Worker sends no email yet), as do the Data Protection key ring, its certificate and its fixed application name (§5.6). Account tokens do not use Data Protection, so certificate rotation never invalidates an email link.
+
+**Sensitive data:** tokens exist in plain form only in memory and in the email; the database keeps their SHA-256. `IssuedAccountToken` and `EmailMessage` print neither the token nor the bodies, and `EmailMessage` masks the recipient; the server-side outcomes of the use cases are never logged. Audit metadata holds ids, counts, expiry times and reasons only (unknown addresses masked, `a***@example.com`), and passes through the redactor. Server logs hold the user id and the exception type of a failed delivery; only the Development sender writes a link, and it cannot run outside Development. `LogExposureTests` signs in, resets a password and invites, resends and accepts with every log event captured, and finds no token, link, password, address, stamp or hash.
+
+**Known limitations and deferred work:**
+- **Production email outbox (required before go-live with a real provider):** the token and an outbox message must be written in the same transaction, and the Worker must deliver the message with retries. Sending synchronously from the request, as S1.4 does with the Development sender, would reveal through response times which addresses have accounts (forgot-password) and couples delivery to the request. Once delivery is asynchronous, `emailSent` in `InvitationResponse` will mean "queued", and its meaning (or name) must be revisited. Not implemented in S1.4.
+- **S1.5 follow-up: done.** A status change to a non-active status supersedes every outstanding account token of the user in the same transaction (§5.9). Deletion has no endpoint yet; when it is added, it must do the same.
+- **Cleanup:** consumed and expired account tokens, and invited accounts that never accept, are not deleted (with the retention decision).
+- **Rate limits are per API instance** (with N instances, up to N times the limit); lockout and token single use are global.
+- **Invitations:** only SuperAdmin → AcademicAdmin. No invitation preview endpoint; no list of pending invitations (user management, S1.5).
+- **Bangla email and error texts** are drafts pending native-speaker review, like all Bangla UI text.
+- **Frontend (S1.7c):** the forgot-password, reset-password and accept-invitation pages (`/{lang}/forgot-password`, `/{lang}/reset-password`, `/{lang}/accept-invitation`) handle these endpoints. The token is read from the fragment, removed from the address bar at once and kept in memory only. See [frontend-architecture.md §5.3](../architecture/frontend-architecture.md#53-forgot-password-reset-password-and-invitation-acceptance-s17c).
+
+**Code map:** Application `Identity/AccountTokens`, `Common/Email`, `Identity/PasswordReset/*`, `Identity/Invitations/*`; Infrastructure `Identity/AccountTokens`, `Email/*` (templates in `Email/Templates`), `Identity/UserAccountService.cs`; API `Controllers/V1/Identity/{AuthController,UsersController}`.
+
+### 5.9 As implemented in S1.5 (user management: list, details, status)
+
+Backend only: the Admin › Users pages are built in S1.7. Deletion, role changes, profile editing and manual unlocking are deferred (approved S1.5 decisions 2–4).
+
+**Access (approved decision 9):** `users.read` (list, details) and `users.manage-status` (status) are held only by SuperAdmin; no other role is granted either. The handlers also apply a visibility rule: only SuperAdmin sees accounts. Any other caller, even one granted `users.read` later in S2, gets an empty list and `404` for details and status changes until scope rules (marketing S3, classes S4) are approved. Reads are not audited. No extra rate limit; no ETag/If-Match.
+
+**`GET /api/v1/users`:** `PagedResponse<UserSummaryResponse>`.
+- Query: `page` (from 1, default 1, at most 100,000), `pageSize` (1–100, default 20), `sort` (comma-separated, whitelist `createdAt`, `fullName`, `email`, `lastLoginAt`, `-` for descending; default `-createdAt`; the id is always the final tie-breaker), `search` (at most 100 characters; trimmed, Unicode NFC; a case-insensitive substring of the email or full name, with `%`, `_` and `\` matched literally), `role` and `status` (exact names), `invitationPending` (`true`/`false`). Anything else is `400 validation.failed`.
+- Deleted accounts are always excluded. Names sort with the database's collation; accounts that never signed in sort last by `lastLoginAt` in both directions. ICU collation and trigram indexes are deferred.
+- Item fields: `id`, `email`, `fullName`, `role`, `status`, `suspendedUntil`, `emailConfirmed`, `invitationPending`, `lastLoginAt`, `createdAt`.
+
+**`GET /api/v1/users/{id}`:** `UserDetailResponse`, or `404 identity.user.not_found` (unknown, deleted, or not visible). Fields: the summary fields plus `statusReason`, `statusChangedAt`, `invitationExpiresAt` (the newest usable invitation link, else `null`), `preferredLanguage`, `lockedOutUntil` (read-only; `null` once the lockout has ended), `createdBy`.
+
+**Never returned:** password hashes, security and concurrency stamps, tokens or their hashes, lockout counters, normalized names, phone or two-factor fields. The read queries project only the documented fields, so these are not even read.
+
+**`POST /api/v1/users/{id}/status`** `{status, reason?, suspendedUntil?}` (Origin + CSRF): `200 UserDetailResponse`.
+- **Body:** `status` is `Active`, `Suspended`, `Blocked` or `Disabled` (exact). `reason` is required for the three non-active statuses (1–500 characters after trimming, no control characters) and is ignored and cleared for `Active`. `suspendedUntil` is optional, only with `Suspended`, and must be in the future (injected clock). Otherwise `400 validation.failed`.
+- **Transitions:** any status may follow any other, and repeating the current status updates the reason or end and is audited again. Restrictions: own account `422 identity.user.self_change_forbidden`; a SuperAdmin target `422 identity.user.last_superadmin` (no other active SuperAdmin) or `422 identity.user.superadmin_protected` (SuperAdmin accounts are never changed through this endpoint); setting or leaving `Blocked` by anyone but SuperAdmin `403 identity.user.unblock_forbidden`; unknown, deleted or not visible `404 identity.user.not_found`.
+- **One transaction, explicit outcome, user row first:** lock the target's user row; for a SuperAdmin target also lock the SuperAdmin role row (the bootstrap's lock) and count the other active SuperAdmins; stage the status (`status_reason`, `suspended_until`, `status_changed_at`); for any non-active result, supersede every unused, unexpired account token of every purpose (password reset, invitation, email verification; `consumed_at` set) and revoke every active session and refresh-token family with reason `account_status_changed`; audit `identity.user_status_changed`; commit. Every refusal rolls back, so status, tokens, sessions and audit stay unchanged. The security stamp is not renewed: sessions are revoked explicitly and validated against the status on every request.
+- **Lock order and concurrency:** sign-in, reset, invitation acceptance, invitation resend and forgot-password also lock the user row first; refresh locks only the session row; so status changes serialize with them and cannot deadlock. Tests run blocking concurrently with sign-in, refresh, reset and acceptance (no server error; the account always ends with no active session, refresh token or usable link), and concurrent status changes on one account (each sees the previous one; the audit forms one from → to chain).
+- **Returning to `Active`** clears the reason and end and restores no session or link: the user signs in again, and a pending invitee needs a resend.
+- **Suspension end:** once `suspended_until` has passed, sign-in and refresh work again (`AccountAccess`) while the stored status stays `Suspended` until an administrator changes it.
+- **Audit `identity.user_status_changed`:** actor and actor role; entity `user`; `changes` with `from`/`to` for `status`, `statusReason` and `suspendedUntil`; metadata `revokedSessions` and `superseded`. No token, password or email address.
+
+**Code map:** Application `Common/Paging`, `Identity/Users/*` (read-query interface, visibility rule, validators, handlers, `ChangeStatus/`); Domain `Identity/AccountStatusRules.cs`; Infrastructure `Identity/Users/UserReadQueries.cs`, `Identity/UserAccountService.cs`, `Identity/AccountTokens/AccountTokenStore.cs`; API `Controllers/V1/Identity/UsersController.cs`.
+
+### 5.10 As implemented in S1.6 (sessions and account security)
+
+The Profile › Security pages were built in S1.7d (frontend-architecture §5.4). Every endpoint requires a signed-in session (the secure-by-default policy); the state-changing ones also require an allowed `Origin` and the CSRF token. The user is always the session's own user, never an id from the client, except for the administrator endpoint.
+
+**`GET /api/v1/me/sessions`** (S1.6a): a plain array (bounded: active sessions only, not revoked and not expired), most recently seen first. Fields: `id`, `createdAt`, `lastSeenAt`, `expiresAt`, `ipAddress` (in full, to its owner), `userAgent` (as received, at most 512 characters; the frontend must escape it), `isCurrent`. `lastSeenAt` is the last sign-in or refresh; nothing is written on ordinary requests (D-13). Never returned: the security-stamp hash, refresh tokens or their hashes, `mfa_verified`. Not audited.
+
+**`DELETE /api/v1/me/sessions/{id}`** (S1.6a): `204`. Ends one of the caller's own active sessions (reason `revoked_by_user`) and consumes its refresh tokens. Ownership is checked under the session row lock in the store (the handler passes the session's user id): another user's session, an unknown id or an already ended session is the same `404 auth.session_not_found` and changes nothing. Ending the current session is a sign-out: the API clears `lp_at` and `lp_rt`. Audit `auth.session_revoked` (`sessionId`, `current`).
+
+**`POST /api/v1/me/sessions/revoke-others`** (S1.6a): `200 {revokedSessions}`. Ends every other active session of the caller (reason `revoked_by_user`; rows locked in id order) and consumes their refresh tokens; the current session stays. It does not lock the user row: a sign-in that completes at the same time may create a session that survives (accepted as created after the operation). Audit `auth.other_sessions_revoked` (`keptSessionId`, `revokedSessions`), also when nothing was revoked.
+
+**`POST /api/v1/users/{id}/sessions/revoke`** (S1.6b): `200 {revokedSessions}`. Requires `sessions.manage` (SuperAdmin only) and applies the S1.5 target rules through `ManagedAccountGuard` (shared with the status change): only SuperAdmin sees accounts (`404 identity.user.not_found` otherwise, and for unknown or deleted accounts); not your own account (`422 identity.user.self_change_forbidden`); not a SuperAdmin (`422 identity.user.last_superadmin` / `identity.user.superadmin_protected`, under the SuperAdmin role lock). One transaction, user row first: every active session revoked (reason `revoked_by_admin`), every unused refresh token of the user consumed (also of already expired sessions), audit `identity.user_sessions_revoked` (`revokedSessions`, also 0). The account's status, security stamp and account tokens are not changed.
+
+**`PUT /api/v1/me/password`** `{currentPassword, newPassword}` (S1.6c): `204` with new `lp_at` and `lp_rt` cookies (fetch a new CSRF token afterwards).
+- **Protection:** 5 attempts per user per 15 minutes (`RateLimiting:PasswordChange`, keyed by the hashed user id, per API instance; every attempt that reaches the endpoint counts) on top of the Identity lockout.
+- **One transaction, user row first:** lock the user's row; the account must still be allowed and the caller's session (locked next) still active, otherwise `401 auth.session_invalid` and the cookies are cleared (no failure is counted). Then Identity verifies the current password. A wrong one, and any attempt while the account is locked out, is the same `400 auth.password_incorrect` (generic message); the failure counts toward the lockout (5 failures, 15 minutes; the end set from the injected clock), only that is committed, and reaching the lockout records `auth.lockout` with source `failed_password_changes`. The new password must pass the policy (at least 10 characters, no composition rules), otherwise `400 validation.failed` on `newPassword` and everything rolls back.
+- **On success, committed together:** the new hash and a renewed security stamp (Identity remove + add; the failure count cleared), outstanding password-reset links superseded (invitation and email-verification links are not touched), every session of the user revoked including the current one (reason `password_changed`), a replacement session created under the new stamp with its refresh token, and audit `auth.password_changed` (`revokedSessions` including the replaced session, `replacedSessionId`, `newSessionId`, `superseded`). The access token for the new session is issued after the commit.
+
+**Immediate effect:** sessions are checked in PostgreSQL on every request (revocation, expiry, account status, role and security stamp), so a revoked session's access token fails on its next request, and its refresh tokens are consumed and refused. Revocation and its audit event commit together.
+
+**Concurrency (tested):** self-service revocation locks session rows (one, or the caller's others in id order); admin revocation and the password change lock the user row first, then the user's sessions in id order (the order of sign-in, reset, invitations and status changes); refresh locks only its own session row. The password change checks the current session by locking all of the user's active sessions in id order: locking the current one first deadlocked with a concurrent revoke-others from another session (found and fixed in S1.6d; regression test `Change_RacingRevokeOthersFromAnotherSession_NeverDeadlocks`). Tests race revocation with refresh, two revoke-others with each other, admin revocation with refresh, sign-in and a status change, two password changes from one session (exactly one wins, the other gets `401`), and a password change with refreshes, a reset, sign-in and a status change: no server error, and no live session or refresh token survives where none should. Sign-in and sign-out with two presented sessions joined the same id order in S1.8 (§5.11).
+
+**Audit and logs:** the events above carry ids, counts and flags only; no password, cookie, token, hash or stamp. `LogExposureTests` covers a wrong and a successful password change with every log event captured.
+
+**Deferred:** cleanup of expired and revoked sessions and consumed refresh tokens (no job and no retention rule exist; with the pending session and audit-retention decision); an administrator view of another user's sessions (not documented, not built); per-IP limiting of the password change (not required); a frontend for these endpoints (S1.7).
+
+**Code map:** Application `Identity/Me/Sessions/*`, `Identity/Me/ChangePassword/*`, `Identity/Users/ManagedAccountGuard.cs`, `Identity/Users/RevokeSessions/*`; Infrastructure `Identity/Sessions/{SessionStore,SessionReadQueries}.cs`, `Identity/UserAccountService.cs`, `Identity/AccountTokens/AccountTokenStore.cs`; API `Controllers/V1/Identity/{MeController,UsersController}.cs`, `Common/RateLimiting/RateLimitingSetup.cs` (`PasswordChangeRateLimiter`).
+
+### 5.11 As implemented in S1.8 (hardening)
+
+**Session lock order for sign-in and sign-out.** The access cookie and the refresh cookie can name different sessions (rare: the app always sets and clears them together). Sign-in and sign-out used to end them one at a time in arbitrary order. They could then deadlock with an operation locking the same user's sessions in id order (revoke-others, password change, password reset, status change, administrator revocation). PostgreSQL aborted one transaction, which became a `500`; nothing partial was ever committed.
+- **Now:** both go through `ISessionStore.RevokeManyAsync`, which sorts the ids **in PostgreSQL** (`ORDER BY id`, the `uuid` order of every bulk revocation; never .NET's `Guid` order, which differs). It then locks and revokes each still-active session through `SessionFamily`, the session row before its tokens.
+- Sign-in still revokes whatever this browser presented, whoever owns it (switching accounts on a shared device). Its `auth.sign_in` metadata now names them: `replacedSessionIds` (ids only) next to the `replacedSessions` count.
+- Sign-out still writes one `auth.sign_out` per session actually ended, each with its `sessionId`.
+- **No retry policy was added:** a retried sign-in would count a failed password twice.
+- **Tests:**
+  - `MultiSessionLockOrderTests`: deterministic interleavings for sign-in and sign-out. A raw transaction holds the lower session; once the request is seen waiting for a lock (`pg_stat_activity`), it asks for the higher one. With the arbitrary order this deadlocked.
+  - Stress tests race two presented sessions against revoke-others, a password change, a status change and an administrator revocation.
+  - Functional and audit tests.
+
+**Minimal security headers** on every API response (`SecurityHeadersMiddleware`, first in the pipeline, applied when the response starts so error responses keep them, never duplicated) and every frontend response (`next.config.ts` `headers()`):
+- `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY` (no framing);
+- `X-Content-Type-Options: nosniff`;
+- `Referrer-Policy: strict-origin-when-cross-origin`. `no-referrer` was ruled out: browsers would send `Origin: null` on same-origin POSTs under the one-host topology, and the Origin check would reject them.
+
+The full Content-Security-Policy remains SZ-08.
+
+**Error bodies are `application/problem+json` everywhere.**
+- `[Produces("application/json")]` on `ApiControllerBase` (kept, for the OpenAPI document) labelled controller errors `application/json`: the model-binding `400` for an unreadable body and every `Result` error.
+- A global result filter (`ProblemDetailsContentTypeFilter`, registered as an instance so its order applies after `[Produces]`) now labels every ProblemDetails result `application/problem+json`. Success bodies stay `application/json`.
+- `AllowInputFormatterExceptionMessages = false`: an unreadable body gets the generic model-binding message, never System.Text.Json's exception text.
 
 ## 6. Data model
 
@@ -210,7 +423,7 @@ All tables use UUID v7 primary keys (except fixed catalogs), `timestamptz`, snak
 | `identity.account_tokens` | `id`, `user_id` FK, `purpose` (`PasswordReset`, `EmailVerification`, `Invitation`), `token_hash`, `expires_at`, `consumed_at`, `created_at` | `ux_account_tokens_token_hash`; `ix_account_tokens_user_id_purpose` | SZ-02 |
 | `identity.sessions` | `id` (= `sid`), `user_id` FK, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`, `revoked_reason`, `ip_address`, `user_agent`, `mfa_verified` | `ix_sessions_user_id` (partial on active) | SZ-02 |
 | `identity.refresh_tokens` | `id`, `session_id` FK, `token_hash`, `expires_at`, `consumed_at`, `replaced_by_id` | `ux_refresh_tokens_token_hash` | SZ-02 |
-| `identity.student_profiles` | `user_id` PK/FK, `created_by_user_id` FK, `referred_by_marketing_profile_id` FK (SZ-05, immutable once set), `class_id` FK → `academic.classes` (SZ-04) | FK indexes | SZ-01 (+SZ-04, SZ-05) |
+| `identity.student_profiles` | `user_id` PK/FK, `created_by_user_id` FK, audit columns. **Added later:** `referred_by_marketing_profile_id` FK (SZ-05/S3, immutable once set), `class_id` FK → `academic.classes` (SZ-04/S4) | FK indexes | SZ-01 (basic table in S1.1; +SZ-04, SZ-05) |
 | `identity.permissions` | `id`, `code` (`users.read`…), `description`, `group` | `ux_permissions_code`; catalog defined in code and seeded | SZ-03 |
 | `identity.role_permissions` | `role_id` FK, `permission_id` FK | PK (`role_id`, `permission_id`) | SZ-03 |
 | `identity.user_class_access` | `user_id` FK, `class_id` FK → `academic.classes`, `granted_by`, `granted_at` | PK (`user_id`, `class_id`) | SZ-04 |
@@ -218,6 +431,13 @@ All tables use UUID v7 primary keys (except fixed catalogs), `timestamptz`, snak
 | `identity.recovery_codes` | `id`, `user_id` FK, `code_hash`, `consumed_at` | | SZ-08 |
 | `audit.audit_logs` | `id`, `occurred_at`, `actor_user_id`, `actor_role`, `action`, `entity_type`, `entity_id`, `outcome`, `ip_address`, `user_agent`, `correlation_id`, `changes` jsonb, `metadata` jsonb | append-only trigger; indexes (`occurred_at` desc), (`actor_user_id`, `occurred_at`), (`entity_type`, `entity_id`), (`action`, `occurred_at`) | SZ-02 (write), SZ-07 (read) |
 | `platform.languages`, `platform.settings`, `platform.data_protection_keys` | see [localization.md](../architecture/localization.md) | | F4 / S1 |
+
+**As implemented in S1.1** (migration `20261105013537_Identity_Initial`):
+- Identity's tables use schema version 2, fixed in `AppDbContext` (no passkey table); Identity's role tables do not exist.
+- `users`: unique partial indexes `ux_users_normalized_email` and `ux_users_normalized_user_name` (`is_deleted = false`); check constraint on `status`; FKs to `identity.roles` and `platform.languages`.
+- `account_tokens`, `refresh_tokens`: check constraint `octet_length(token_hash) = 32` (SHA-256).
+- `audit.audit_logs`: trigger `trg_audit_logs_append_only` (function `audit.reject_audit_log_change()`) rejects every UPDATE and DELETE. No foreign key to users, so audit rows never block or depend on other tables. Integration tests never delete audit rows: every test class uses its own fresh container (Respawn is not used, S1.8). If Respawn is ever introduced, it must exclude this table.
+- Down removes exactly these objects and drops the `identity` and `audit` schemas with `RESTRICT`; it never touches `platform.languages`, `platform.settings` or their history row (verified by `MigrationSafetyTests`).
 
 The marketing constraints enforce **in the database**:
 - a Layer 2 profile's parent exists and is Layer 1;
@@ -237,11 +457,12 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 
 - **Secure by default:** a fallback authorization policy requires an authenticated, active session for every endpoint. Anonymous endpoints are explicit and listed:
   - `/health/live`, `/health/ready`, `GET /api/v1/system/info`, `GET /api/v1/system/health`;
+  - `GET /api/v1/localization` (F4; the frontend's language routing reads it without a session, S1-I);
   - `GET /api/v1/auth/csrf`;
   - `POST /api/v1/auth/login`, `/refresh`, `/forgot-password`, `/reset-password`, `/accept-invitation`;
   - Swagger (Development only).
 - **Role policies:** `SuperAdminOnly`, `Staff` (SuperAdmin or AcademicAdmin), `MarketingOnly`, `StudentOnly`.
-- **Permission policies (SZ-03):** `[RequirePermission(Permissions.Users.Manage)]` resolved from `role_permissions` (cached, invalidated on change).
+- **Permission policies:** `[RequirePermission(Permissions.UsersRead)]`. **As implemented in S1.3 (D-2):** a code-defined catalog; SuperAdmin holds every permission, the other roles none. **SZ-03 (S2)** adds `role_permissions` (editable for AcademicAdmin and Marketing) behind the same attribute.
   - SuperAdmin implicitly has every permission and its mapping cannot be edited.
   - AcademicAdmin and Marketing mappings are editable by SuperAdmin.
   - Initial catalog: `users.read`, `users.invite`, `users.manage-status`, `roles.manage`, `sessions.manage`, `audit.read`, `marketing.manage`, `settings.manage`. Later modules add their own (`academic.manage`…).
@@ -261,11 +482,12 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 
 - **Account lockout** (database, works across instances): 5 failed sign-ins → locked for 15 minutes (Identity lockout).
 - **Rate limiting** (ASP.NET Core rate limiter, **per API instance**): on sign-in, forgot/reset password, refresh, invitation creation and invitation acceptance endpoints, partitioned by client IP (and by normalized email for sign-in). Exceeding it returns `429 rate_limit.exceeded`.
+- **As implemented in S1.3:** sign-in, refresh, sign-out, CSRF token and language update (limits in D-4, configurable under `RateLimiting`). Forgot/reset password and invitations were added in S1.4 (limits in §5.8). Behind a reverse proxy the client IP comes from `X-Forwarded-For` only via trusted proxies (§5.7).
 - **Known limitation:** with several API instances, each instance counts separately. A distributed limiter (Redis) is a later decision. Account lockout is already global.
 - **SZ-08 adds:**
   - mandatory TOTP for SuperAdmin, with QR enrollment and 10 one-time recovery codes. The codes are stored hashed, and the authenticator key is encrypted with Data Protection;
   - sign-in step-up (password → `mfa_required` → `POST /auth/2fa/verify`);
-  - security headers on API and frontend.
+  - the full Content-Security-Policy on API and frontend (the minimal headers are in place since S1.8, §5.11).
 - **Production go-live requires SZ-08.**
 
 ## 9. Audit (write path in S1, viewer in SZ-07)
@@ -279,17 +501,46 @@ The application enforces the same rules with clear errors (`identity.marketing.i
   - account created, status changed, role changed;
   - session revoked.
 - **Events added by later modules:** permission mapping changes (SZ-03), class assignments (SZ-04), marketing hierarchy changes (SZ-05), 2FA events (SZ-08), and each business module's sensitive operations.
-- **Redaction:** before storing, `changes` and `metadata` are filtered by a deny-list of field names (`password*`, `*token*`, `*secret*`, `*key*`, `security_stamp`, `code`, `recovery*`…) and value patterns. Values are replaced with `"[redacted]"`. Raw request bodies are never logged.
+- **Redaction:** before storing, `changes` and `metadata` are filtered by field names and value patterns (exact rules in §9.1). Values are replaced with `"[redacted]"`. Raw request bodies are never logged.
 - **Append-only:** a database trigger rejects `UPDATE` and `DELETE` on `audit.audit_logs`. Reading requires `audit.read`.
 - **Retention:** pending a separate decision. It stays configurable, and no deletion job exists.
 
-## 10. Endpoints (planned)
+### 9.1 As implemented in S1.2
+
+- **API:** `IAuditLog.Record(AuditEvent)` (Application, `Common/Auditing`). It only **stages** the row in the current unit of work; it never saves on its own, so the row commits or rolls back with the change (`ITransactionRunner`). Implementation: `Infrastructure/Auditing/EfAuditLog`.
+- **Action names** are lower-case dotted names (`identity.superadmin_bootstrapped`), at most 100 characters; anything else throws (`AuditEvent.IsValidAction`).
+- **Filled automatically:** `occurred_at` (`TimeProvider`), the actor (`ICurrentUser`, unless the event sets one), and from `IRequestContext` the IP address, user agent and correlation id. The trace id goes into `metadata.traceId`. `IRequestContext` has one implementation per host: `HttpRequestContext` (API requests), `SystemRequestContext` (Worker), and the command's own context (bootstrap: no IP, user agent `LearningPlatform.API bootstrap-superadmin`, a new correlation id per run).
+- **Redaction rules** (`AuditRedactor`, recursive through objects and arrays, case-insensitive). Field names are split into words (camelCase, snake_case, kebab-case, acronyms):
+  - always redacted when a word is one of: password(s), passwd, pwd, passphrase, secret(s), cookie(s), credential(s), certificate(s), cert, pfx, otp, totp, pin, recovery, signature;
+  - key(s) and token(s) are redacted unless the next word only describes them (`keyId`, `tokenCount`, `tokenType`, `…Name`, `…Version`, `…Purpose`, `…Expiry`);
+  - the pairs security stamp, connection string, authorization header/value; `authorization` and `code` alone; `code` after verification, reset, auth, confirmation, invitation, mfa, access or security;
+  - **not** redacted (tested false positives): `email`, `fullName`, `keyboardLayout`, `monkey`, `languageCode`, `errorCode`, `statusCode`, `authorizationPolicy`, `secretary`, `traceId`, GUIDs, URLs, slugs, timestamps;
+  - by value, whatever the field name: JWT-like strings, `Bearer`/`Basic` credentials, PEM blocks, `password=`/`secret=`/`token=`/`api_key=` assignments (connection strings), and opaque secrets of 40+ characters (hex only, or base64 mixing digits, upper and lower case);
+  - a redacted document longer than 16 KiB is stored as `{"_truncated":true}`.
+- **Emails** are an identifier: the full address is stored only in the audit record. Console output and logs show it masked (`a***@example.com`, `EmailMask`).
+
+### 9.2 First SuperAdmin bootstrap (D9, S1-D, implemented in S1.2)
+
+- **Command:** `dotnet run --project src/LearningPlatform.API -- bootstrap-superadmin` (from `backend/`). Command mode is entered only when the first argument is exactly `bootstrap-superadmin`; the web server and hosted services are never started. Operator steps: [backend/README.md](../../backend/README.md#first-superadmin-bootstrap).
+- **Configuration:** `Bootstrap:SuperAdmin:Email`, `FullName`, `Password`, and optional `PreferredLanguage` (`bn` or `en`), from user secrets (Development) or environment variables `Bootstrap__SuperAdmin__*`. A normal API start ignores them.
+- **Rules:**
+  - Refused when **any** SuperAdmin exists, whatever its status or soft deletion.
+  - Concurrent runs are serialized by a PostgreSQL row lock (`SELECT … FOR UPDATE` on the SuperAdmin role row) inside the transaction, so exactly one SuperAdmin is created.
+  - The password policy is Identity's (§4, D15); the account is `Active` with the email confirmed.
+  - The user and the success event are committed in one transaction. A refused attempt creates no user, but its failure event is committed.
+  - The password is never logged, displayed or stored in audit data; `BootstrapSuperAdminCommand.ToString()` hides it.
+- **Exit codes:** `0` created; `1` unexpected error (nothing committed); `2` invalid configuration or password rejected; `3` a SuperAdmin already exists.
+- **Audit events:** `identity.superadmin_bootstrapped` (success; `entity_type` `user`, changes `email`, `role`, `emailConfirmed`; metadata `source` `bootstrap-superadmin`) and `identity.superadmin_bootstrap_refused` (failure; metadata `reason` = the error code). Missing or malformed configuration is rejected before the transaction and writes nothing.
+- **Identity core services (S1.2 decision A):** `AddIdentityCore<ApplicationUser>` with the no-auto-save user store, the D15 password and lockout options, and unique emails. There are no sign-in services, token providers or role store yet (S1.3/S1.4).
+- **Schema preserved (approved option (a)):** registering Identity's options would give `users.phone_number`, `user_logins.login_provider`/`provider_key` and `user_tokens.login_provider`/`name` a maximum length. They are pinned to unbounded `text`, as `Identity_Initial` created them, so no migration was needed. `IdentityModelDriftTests` fails if the model and the migrated schema ever differ.
+
+## 10. Endpoints (SZ-02 implemented in S1.3–S1.4; SZ-01 invitations in S1.4e; the rest planned)
 
 | Module | Endpoints |
 |---|---|
-| SZ-02 | `GET /api/v1/auth/csrf`; `POST /api/v1/auth/login`, `/refresh`, `/logout`, `/forgot-password`, `/reset-password`, `/accept-invitation`; `GET /api/v1/me`; `PUT /api/v1/me/language` |
-| SZ-01 | `GET /api/v1/users` (paged, filter by role/status/search); `GET /api/v1/users/{id}`; `POST /api/v1/users/invitations` (SuperAdmin: AcademicAdmin in S1; Marketing Layer 1 from S3, when Marketing profiles exist); `POST /api/v1/users/{id}/status`; `POST /api/v1/users/{id}/invitations/resend` |
-| SZ-06 | `GET /api/v1/me/sessions`; `DELETE /api/v1/me/sessions/{id}`; `POST /api/v1/me/sessions/revoke-others`; `PUT /api/v1/me/password`; `POST /api/v1/users/{id}/sessions/revoke` |
+| SZ-02 | **Implemented (S1.3):** `GET /api/v1/auth/csrf`; `POST /api/v1/auth/login`, `/refresh`, `/logout`; `GET /api/v1/me`; `PUT /api/v1/me/language`. **Implemented (S1.4d/e):** `POST /api/v1/auth/forgot-password`, `/reset-password`, `/accept-invitation` (§5.8) |
+| SZ-01 | **Implemented (S1.4e):** `POST /api/v1/users/invitations` (SuperAdmin: AcademicAdmin in S1; Marketing Layer 1 from S3, when Marketing profiles exist), `POST /api/v1/users/{id}/invitations/resend` (§5.8). **Implemented (S1.5):** `GET /api/v1/users` (paged, filter by role/status/pending invitation, search); `GET /api/v1/users/{id}`; `POST /api/v1/users/{id}/status` (§5.9). **Deferred:** deletion, role changes (S2), profile editing, manual unlocking |
+| SZ-06 | **Implemented (S1.6):** `GET /api/v1/me/sessions`; `DELETE /api/v1/me/sessions/{id}`; `POST /api/v1/me/sessions/revoke-others`; `PUT /api/v1/me/password`; `POST /api/v1/users/{id}/sessions/revoke` (§5.10) |
 | SZ-03 | `GET /api/v1/roles`; `GET /api/v1/permissions`; `PUT /api/v1/roles/{id}/permissions` |
 | SZ-07 | `GET /api/v1/audit-logs` (cursor pagination, filters); `GET /api/v1/audit-logs/{id}` |
 | SZ-08 | `POST /api/v1/auth/2fa/verify`; `POST /api/v1/me/2fa/setup`, `/enable`; `POST /api/v1/me/2fa/recovery-codes` |
@@ -300,16 +551,16 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 
 | Phase | Backend | Frontend |
 |---|---|---|
-| S1 | `Microsoft.AspNetCore.Identity.EntityFrameworkCore`, `Microsoft.AspNetCore.Authentication.JwtBearer`, `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore`; tests: `Respawn` | `@tanstack/react-query`, `react-hook-form`, `@hookform/resolvers` |
+| S1 | `Microsoft.AspNetCore.Identity.EntityFrameworkCore`, `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` (S1.1), `Microsoft.AspNetCore.Authentication.JwtBearer` (S1.3; all 10.0.14); tests: `Respawn` (not needed so far: each test class uses a fresh container) | `@tanstack/react-query`, `react-hook-form`, `@hookform/resolvers` |
 | SZ-08 | none expected (Identity's authenticator support) | a QR-code renderer |
 
 ## 12. Frontend per module
 
 | Module | Pages / components |
 |---|---|
-| SZ-02 | The existing `/login`, `/forgot-password`, `/reset-password` become functional (bilingual), plus `/accept-invitation`; sign-out in panel top bars; language switcher; `proxy.ts` coarse redirect; panel layouts verify the session server-side through `GET /api/v1/me`. The F2 `/register` page and the public "Create account" links stop offering sign-up (accounts are invitation-only); the exact replacement (an invitation-only notice or removal) is confirmed in the S1 plan |
-| SZ-01 | Admin › Users (list, detail, invite AcademicAdmin, change status; inviting Marketing Layer 1 is added in S3) |
-| SZ-06 | Profile › Security in each panel (sessions, change password) |
+| SZ-02 | The existing `/login`, `/forgot-password`, `/reset-password` become functional (bilingual), plus `/accept-invitation`; sign-out in panel top bars; language switcher; `proxy.ts` coarse redirect; panel layouts verify the session server-side through `GET /api/v1/me`. The F2 `/register` page and the public "Create account" links stop offering sign-up (accounts are invitation-only). **S1.7b done:** login with silent session resume, the proxy redirect, the panel guards, sign-out in the user menu, the saved language preference, and `/register` as an invitation-only information page (the sign-up links are removed). **S1.7c done:** forgot password, reset password and invitation acceptance |
+| SZ-01 | Admin › Users (list, detail, invite AcademicAdmin, change status; inviting Marketing Layer 1 is added in S3). Not built yet, on the S1.4–S1.5 APIs. **Excluded from S1.7** (approved 2026-11-06); scheduled separately |
+| SZ-06 | Profile › Security in each panel (sessions, change password), as panel-specific routes with shared components. **S1.7d done:** `/student/security`, `/admin/security`, `/marketing/security` with a read-only account summary, the session list (browser-only, current session marked, confirmed endings) and the password change; see [frontend-architecture.md §5.4](../architecture/frontend-architecture.md#54-profile--security-s17d) |
 | SZ-03 | Admin › Roles & Permissions |
 | SZ-07 | Admin › Audit Log (filters, detail) |
 | SZ-08 | 2FA setup (QR, recovery codes) and 2FA challenge pages |
@@ -324,7 +575,7 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 - **Architecture:**
   - Domain and Application must not reference `Microsoft.AspNetCore.Identity*`;
   - Application must not reference EF Core or Dapper.
-- **Integration** (Testcontainers + migrations + Respawn):
+- **Integration** (Testcontainers + migrations; one disposable container per test class, so no Respawn):
   - every auth flow;
   - concurrent refresh and concurrent token consumption (only one wins);
   - reuse detection; immediate revocation;
@@ -338,8 +589,13 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 ## 14. Risks
 
 - Production cookie sharing between `www.` and `api.` depends on the final domain.
-- Redis becomes part of the request path for session checks (PostgreSQL fallback).
+- Every authenticated request queries PostgreSQL for its session (D-13); a database outage makes protected endpoints answer `503` (fail closed).
 - Email-dependent flows (password reset and invitations, which are the only way to create accounts) are unavailable in production until a provider is selected.
 - Per-instance rate limiting under horizontal scaling.
+- A session created by a sign-in that completes while revoke-others runs survives it (accepted in S1.6a: created after the operation).
+- No retry policy for database errors: an unexpected deadlock or serialization failure is a `500`, never silently retried (S1.8: every multi-session operation now locks in one order, so none is expected).
+- The OpenAPI document still lists `application/json` for error bodies; the API sends `application/problem+json` (S1.8). The generated frontend types are unaffected. Regenerating them (`npm run api:types`) alone does not change this, because `[Produces("application/json")]` stays on `ApiControllerBase`; aligning the document needs a separate approved change (corrected 2026-11-07).
+- Expired and revoked sessions and consumed refresh tokens are not deleted yet; clean-up is still deferred to a session-management/retention decision (with the pending audit-retention decision). S1.6 added no cleanup job and no retention rule.
+- Rate limiting and recorded client IPs depend on the trusted-proxy configuration (`ForwardedHeaders`) in every deployment behind a reverse proxy.
 - Class scope (SZ-04) depends on L1; subscription-based access on P3.
 - SuperAdmin accounts have no 2FA until SZ-08.

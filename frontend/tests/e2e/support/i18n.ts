@@ -1,11 +1,13 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
+import bnAccount from "../../../messages/bn/account.json";
 import bnAuth from "../../../messages/bn/auth.json";
 import bnCommon from "../../../messages/bn/common.json";
 import bnDev from "../../../messages/bn/dev.json";
 import bnNavigation from "../../../messages/bn/navigation.json";
 import bnPanels from "../../../messages/bn/panels.json";
 import bnPublic from "../../../messages/bn/public.json";
+import enAccount from "../../../messages/en/account.json";
 import enAuth from "../../../messages/en/auth.json";
 import enCommon from "../../../messages/en/common.json";
 import enDev from "../../../messages/en/dev.json";
@@ -21,6 +23,7 @@ export type Locale = (typeof LOCALES)[number];
 /** The message catalogs, so tests expect exactly the texts the app renders. */
 export const catalogs = {
   bn: {
+    account: bnAccount,
     auth: bnAuth,
     common: bnCommon,
     dev: bnDev,
@@ -29,6 +32,7 @@ export const catalogs = {
     public: bnPublic,
   },
   en: {
+    account: enAccount,
     auth: enAuth,
     common: enCommon,
     dev: enDev,

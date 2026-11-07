@@ -72,7 +72,7 @@ public sealed class LocalizationTests(LocalizationApiFactory factory) : IClassFi
     [Fact]
     public async Task GetLocalization_WhenDatabaseUnavailable_ReturnsConfiguredDefaultAndSupportedLanguages()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
 
         var settings = await client.GetFromJsonAsync<LocalizationSettingsResponse>("/api/v1/localization");
 
@@ -91,7 +91,7 @@ public sealed class LocalizationTests(LocalizationApiFactory factory) : IClassFi
     [InlineData(null, "bn", BanglaNotFoundTitle)]
     public async Task NotFound_UsesRequestLanguage_AndKeepsCode(string? acceptLanguage, string expectedLanguage, string expectedTitle)
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/does-not-exist");
         if (acceptLanguage is not null)
         {
@@ -112,7 +112,7 @@ public sealed class LocalizationTests(LocalizationApiFactory factory) : IClassFi
     [InlineData("bn", "যাচাইকরণ ব্যর্থ হয়েছে", "এক বা একাধিক ঘরের তথ্য সঠিক নয়।")]
     public async Task ValidationFailure_IsLocalized_IncludingFluentValidationMessages(string language, string title, string detail)
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/test-localization/validated")
         {
             Content = JsonContent.Create(new LocalizedProbeRequest("")),
@@ -140,7 +140,7 @@ public sealed class LocalizationTests(LocalizationApiFactory factory) : IClassFi
     [Fact]
     public async Task MalformedJson_FrameworkValidationTitle_IsLocalized()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/test-localization/validated")
         {
             Content = new StringContent("{ not json", System.Text.Encoding.UTF8, "application/json"),
@@ -158,7 +158,7 @@ public sealed class LocalizationTests(LocalizationApiFactory factory) : IClassFi
     [Fact]
     public async Task ExplicitErrorMessage_IsNotReplaced()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/test-localization/explicit-error");
         request.Headers.Add("Accept-Language", "bn");
 
@@ -175,7 +175,7 @@ public sealed class LocalizationTests(LocalizationApiFactory factory) : IClassFi
     [InlineData("bn", "একটি অপ্রত্যাশিত ত্রুটি ঘটেছে")]
     public async Task UnhandledException_IsLocalized_AndLeaksNoInternals(string language, string title)
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/test-localization/unhandled");
         request.Headers.Add("Accept-Language", language);
 
@@ -193,7 +193,7 @@ public sealed class LocalizationTests(LocalizationApiFactory factory) : IClassFi
     [Fact]
     public async Task JsonStrings_AreNormalizedToNfc()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
         // "é" as e + combining acute, and Bangla "ো" as ে + া (both decomposed).
         var decomposed = "Résumé কো";
 

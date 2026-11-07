@@ -1,0 +1,60 @@
+{
+  "security": {
+    "metaTitle": "Security",
+    "title": "Security",
+    "description": "Your account details, where you are signed in, and your password."
+  },
+  "summary": {
+    "title": "Account",
+    "name": "Name",
+    "email": "Email",
+    "role": "Role",
+    "language": "Language",
+    "platformDefault": "{language} (platform default)"
+  },
+  "sessions": {
+    "title": "Where you're signed in",
+    "description": "Every browser or device that is signed in to your account. End any session you don't recognise.",
+    "listLabel": "Signed-in sessions",
+    "thisDevice": "This device",
+    "device": "Browser",
+    "unknownDevice": "Unknown browser",
+    "showFull": "Show full browser details",
+    "showLess": "Show less",
+    "ipAddress": "IP address",
+    "unknownIp": "Unknown",
+    "signedIn": "Signed in",
+    "lastSignInOrRefresh": "Last sign-in or refresh",
+    "expires": "Expires unless used",
+    "dateTime": "{date}, {time}",
+    "currentHint": "To end this session, log out.",
+    "end": "End session",
+    "ending": "Ending…",
+    "endConfirmTitle": "End this session?",
+    "endConfirmDescription": "That browser or device will be signed out at its next request.",
+    "endConfirm": "End session",
+    "cancel": "Cancel",
+    "ended": "The session has been ended.",
+    "alreadyEnded": "That session had already ended. The list has been updated.",
+    "endOthers": "Log out all other sessions",
+    "endingOthers": "Logging out…",
+    "endOthersConfirmTitle": "Log out all other sessions?",
+    "endOthersConfirmDescription": "Every other browser and device will be signed out. This device stays signed in.",
+    "endOthersConfirm": "Log out others",
+    "othersEnded": "{count, plural, =0 {There were no other sessions to end.} one {{count, number, integer} other session has been ended.} other {{count, number, integer} other sessions have been ended.}}",
+    "noOthers": "No other browser or device is signed in.",
+    "errorTitle": "Couldn't change your sessions",
+    "loadErrorTitle": "Couldn't load your sessions"
+  },
+  "password": {
+    "title": "Change password",
+    "description": "After the change, you stay signed in here and every other device is signed out.",
+    "formLabel": "Change password",
+    "current": "Current password",
+    "submit": "Change password",
+    "submitting": "Changing…",
+    "errorTitle": "Couldn't change the password",
+    "successTitle": "Your password has been changed",
+    "successDescription": "You are still signed in on this device. Every other device was signed out."
+  }
+}

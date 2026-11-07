@@ -1,0 +1,27 @@
+Subject: Educational Learning Platform-এ আপনাকে আমন্ত্রণ জানানো হয়েছে
+--- text
+প্রিয় {{name}},
+
+Educational Learning Platform-এ আপনার জন্য একটি অ্যাকাউন্ট তৈরি করা হয়েছে।
+
+আমন্ত্রণ গ্রহণ করে পাসওয়ার্ড সেট করতে এই লিংকটি খুলুন:
+{{link}}
+
+লিংকটি একবারই কাজ করবে এবং {{expiry}} পরে মেয়াদ শেষ হবে।
+
+আপনি এই আমন্ত্রণ আশা না করে থাকলে এই ইমেইলটি উপেক্ষা করুন।
+
+Educational Learning Platform
+--- html
+<!DOCTYPE html>
+<html lang="bn">
+<head><meta charset="utf-8"><title>আপনার আমন্ত্রণ</title></head>
+<body style="font-family: Arial, sans-serif; line-height: 1.5; color: #1f2937;">
+<p>প্রিয় {{name}},</p>
+<p>Educational Learning Platform-এ আপনার জন্য একটি অ্যাকাউন্ট তৈরি করা হয়েছে।</p>
+<p><a href="{{link}}">আমন্ত্রণ গ্রহণ করে পাসওয়ার্ড সেট করুন</a></p>
+<p>লিংকটি একবারই কাজ করবে এবং {{expiry}} পরে মেয়াদ শেষ হবে।</p>
+<p>আপনি এই আমন্ত্রণ আশা না করে থাকলে এই ইমেইলটি উপেক্ষা করুন।</p>
+<p>Educational Learning Platform</p>
+</body>
+</html>

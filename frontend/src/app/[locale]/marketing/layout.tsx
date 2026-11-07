@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { PanelShell } from "@/components/layouts/panel-shell";
 import { siteConfig } from "@/config/site";
 import { enableStaticLocale } from "@/i18n/server";
+import { requirePanel } from "@/lib/auth/session.server";
 
 export async function generateMetadata({
   params,
@@ -27,5 +28,12 @@ export default async function MarketingLayout({
   params: Promise<{ locale: string }>;
 }) {
   await enableStaticLocale(params);
-  return <PanelShell area="marketing">{children}</PanelShell>;
+  // Server-side session and role check (GET /api/v1/me, no-store); redirects when it fails. It reads
+  // cookies, so this layout renders per request inside the [locale]/loading.tsx Suspense boundary.
+  const user = await requirePanel("marketing");
+  return (
+    <PanelShell area="marketing" user={user}>
+      {children}
+    </PanelShell>
+  );
 }

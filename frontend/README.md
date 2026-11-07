@@ -4,24 +4,27 @@ Next.js frontend of the Educational Learning Platform (Class 5–12). It lives i
 the ASP.NET Core API in `../backend`. Architecture and conventions:
 [docs/architecture/frontend-architecture.md](../docs/architecture/frontend-architecture.md).
 
-**Status: foundation, API integration and Bangla/English localization (F2, Step 5, F4).** The app
+**Status: foundation, API integration and Bangla/English localization (F2, Step 5, F4); sign-in, session resume, panel guards, sign-out, password reset, invitation acceptance and the Security pages (S1.7a–S1.7d).** The app
 contains the five route areas in both languages, the design system, shared components, the API client
-with generated API types, and a development-only API connection check (`/dev/health`). It has no
-business features and no real authentication yet.
+with generated API types, and a development-only API connection check (`/dev/health`). Sign-in, the
+silent session resume, the panel guards and sign-out work against the authentication API; there are
+no business features yet.
 
 ## Stack
 
-| Concern         | Choice                                                                           |
-| --------------- | -------------------------------------------------------------------------------- |
-| Framework       | Next.js 16.4 (App Router, Turbopack, Cache Components enabled)                   |
-| UI              | React 19.3, TypeScript 6.0 (`strict`, `noUncheckedIndexedAccess`)                |
-| Styling         | Tailwind CSS 4.3 (CSS-first config in `src/styles/globals.css`)                  |
-| Components      | shadcn/ui (Radix primitives, `radix-nova` style), Lucide icons                   |
-| Localization    | next-intl 4 (Bangla `bn`, English `en`); see [Localization](#localization)       |
-| Validation      | Zod 4 (environment configuration)                                                |
-| Quality         | ESLint 9 flat config (`eslint-config-next`), Prettier 3 + Tailwind class sorting |
-| Tests           | Playwright (Chromium, desktop and mobile viewports), in both languages           |
-| Package manager | npm                                                                              |
+| Concern         | Choice                                                                                                                       |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Framework       | Next.js 16.4 (App Router, Turbopack, Cache Components enabled)                                                               |
+| UI              | React 19.3, TypeScript 6.0 (`strict`, `noUncheckedIndexedAccess`)                                                            |
+| Styling         | Tailwind CSS 4.3 (CSS-first config in `src/styles/globals.css`)                                                              |
+| Components      | shadcn/ui (Radix primitives, `radix-nova` style), Lucide icons                                                               |
+| Localization    | next-intl 4 (Bangla `bn`, English `en`); see [Localization](#localization)                                                   |
+| Server state    | TanStack Query 5 (S1.7a; provider in `app/[locale]/providers.tsx`)                                                           |
+| Forms           | React Hook Form 7 + `@hookform/resolvers` (Zod), installed in S1.7a for S1.7b                                                |
+| Validation      | Zod 4 (environment configuration)                                                                                            |
+| Quality         | ESLint 9 flat config (`eslint-config-next`), Prettier 3 + Tailwind class sorting                                             |
+| Tests           | Playwright (Chromium, desktop and mobile viewports), in both languages; Playwright runner for Node logic tests (`test:unit`) |
+| Package manager | npm                                                                                                                          |
 
 Requires Node.js 20.9 or newer (developed on Node 24).
 
@@ -36,34 +39,63 @@ npm run dev                      # http://localhost:15300
 
 ## Commands
 
-| Command                           | What it does                                                             |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| `npm run dev`                     | Development server on `PORT` (default 15300)                             |
-| `npm run build`                   | Production build                                                         |
-| `npm run start`                   | Serve the production build                                               |
-| `npm run lint`                    | ESLint                                                                   |
-| `npm run typecheck`               | Generates Next.js route types, then `tsc --noEmit`                       |
-| `npm run format` / `format:check` | Prettier write / check                                                   |
-| `npm run i18n:check`              | Message catalogs: identical keys in `bn`/`en`, named number formats      |
-| `npm run test:e2e`                | Builds the app, serves it on `E2E_PORT` (default 15400), runs Playwright |
-| `npm run test:e2e:api`            | Frontend ↔ API integration tests; the API must be running                |
-| `npm run api:types`               | Regenerates `src/lib/api/schema.ts` from the running API's OpenAPI       |
+| Command                           | What it does                                                              |
+| --------------------------------- | ------------------------------------------------------------------------- |
+| `npm run dev`                     | Development server on `PORT` (default 15300)                              |
+| `npm run build`                   | Production build                                                          |
+| `npm run start`                   | Serve the production build                                                |
+| `npm run lint`                    | ESLint                                                                    |
+| `npm run typecheck`               | Generates Next.js route types, then `tsc --noEmit`                        |
+| `npm run format` / `format:check` | Prettier write / check                                                    |
+| `npm run i18n:check`              | Message catalogs: identical keys in `bn`/`en`, named number formats       |
+| `npm run test:unit`               | Logic tests in Node (no browser, server or API), a few seconds            |
+| `npm run test:e2e`                | Starts the test-only stub API, builds the app against it, runs Playwright |
+| `npm run test:e2e:api`            | Frontend ↔ real API tests (`playwright.api.config.ts`); API must run      |
+| `npm run api:types`               | Regenerates `src/lib/api/schema.ts` from the running API's OpenAPI        |
 
 First time only, before `test:e2e`: `npx playwright install chromium`.
 
-Playwright projects: `desktop` and `mobile` run the page specs (smoke, i18n, content) and `proxy` the
-HTTP-level language routing tests (`npm run test:e2e`, no API needed). `integration` runs
-`tests/e2e/integration/` (`npm run test:e2e:api`) against the API at `NEXT_PUBLIC_API_BASE_URL`, which
-must allow `http://localhost:<E2E_PORT>` in its CORS settings (development default: 15300 and 15400).
-The e2e build sets `ENABLE_DEV_PAGES=true` and `LOCALE_FALLBACK=bn`. What each spec covers:
+`test:unit` (`playwright.unit.config.ts`, `tests/unit/`) runs logic tests with the Playwright test
+runner in Node: the API client's CSRF and refresh handling, the server cookie forwarding and the
+TanStack Query defaults, against an in-memory fake `fetch` (`tests/unit/support/fake-api.ts`). No
+browser, web server or API is started and nothing leaves the process. The fake API fails a test with
+`RunawayRequestError` after 50 requests, so an unbounded retry fails at once instead of hanging.
+
+`npm run test:e2e` (`playwright.config.ts`): projects `desktop` and `mobile` run the page specs
+(smoke, i18n, content, authentication) and `proxy` the HTTP-level language routing and session
+redirect tests. No real API or database is needed: Playwright first starts the **test-only stub API**
+(`tests/e2e/support/stub-api.mjs`, on `STUB_API_PORT`, default 15480), then builds the app with
+`NEXT_PUBLIC_API_BASE_URL` pointing at it (environment variables win over `.env.local`).
+
+The stub is a plain `node:http` server with fake in-memory users. It never serves anything but these
+tests: it refuses to start without `LP_STUB_API=test-only`, listens on the loopback address only, and
+no application code imports it. It mirrors the contract the frontend relies on:
+
+- the HttpOnly `lp_at`, `lp_rt` and `lp_csrf` cookies;
+- Origin checks and caller-bound CSRF tokens;
+- refresh rotation and the generic `auth.invalid_credentials`;
+- `/api/v1/me`, `/api/v1/me/language` and `/api/v1/localization` (platform default `bn`).
+
+It deliberately closes the connection for `/api/v1/system/*`, so the `/dev/health` error states stay
+covered. Tests create their own users and sessions through its `/__stub/*` control endpoints (which
+reject browser requests) with the helpers in `tests/e2e/support/stub.ts`. The stub logs the requests
+it receives, including the Next.js server's own `GET /api/v1/me`, so tests can check what the server
+forwards.
+
+`npm run test:e2e:api` (`playwright.api.config.ts`, `tests/e2e/integration/`) runs against the real
+API at `NEXT_PUBLIC_API_BASE_URL` (anonymous reads only). The API must allow
+`http://localhost:<E2E_PORT>` in its CORS settings (development default: 15300 and 15400).
+
+Both e2e builds set `ENABLE_DEV_PAGES=true` and `LOCALE_FALLBACK=bn`. What each spec covers:
 [localization.md §8](../docs/architecture/localization.md#8-testing-and-verification).
 
 ### Ports
 
-| Purpose                         | Variable   | Default |
-| ------------------------------- | ---------- | ------- |
-| Dev server (`npm run dev`)      | `PORT`     | 15300   |
-| E2E server (`npm run test:e2e`) | `E2E_PORT` | 15400   |
+| Purpose                         | Variable        | Default |
+| ------------------------------- | --------------- | ------- |
+| Dev server (`npm run dev`)      | `PORT`          | 15300   |
+| E2E server (`npm run test:e2e`) | `E2E_PORT`      | 15400   |
+| Test-only stub API (`test:e2e`) | `STUB_API_PORT` | 15480   |
 
 - The defaults are defined once, in `scripts/ports.mjs`. `scripts/dev.mjs` starts `next dev` with
   them, and `playwright.config.ts` reads `E2E_PORT`. An explicit `npm run dev -- --port <n>` still
@@ -105,7 +137,7 @@ src/
 ├── app/                      Routes (App Router)
 │   ├── [locale]/             Every page, rendered once per language (bn, en)
 │   │   ├── (public)/         Public website: layout (header/footer) + home page
-│   │   ├── (auth)/           login, register, forgot-password, reset-password
+│   │   ├── (auth)/           login, register, forgot-password, reset-password, accept-invitation
 │   │   ├── student/ admin/ marketing/   Panels: layout (PanelShell), dashboard, loading, error
 │   │   ├── dev/              Development-only pages (404 in production builds): health/
 │   │   ├── [...rest]/        Unknown paths → localized 404
@@ -124,23 +156,31 @@ src/
 │                             formats.ts (named formats, Western digits)
 ├── proxy.ts                  Language routing and the lp_locale cookie (Next.js 16 middleware)
 ├── instrumentation.ts        Startup check of LOCALE_FALLBACK (instrumentation-node.ts)
-├── features/<module>/        Module code (components, api, hooks, schemas). Now: features/auth,
-│                             features/diagnostics (API connection check)
+├── features/<module>/        Module code (components, api, hooks, schemas). Now: features/account
+│                             (Security page: account summary, sessions, change password), features/auth
+│                             (login, forgot-password and token password forms, user menu, schemas,
+│                             fragment-token, ["me"] query), features/diagnostics
 ├── hooks/                    Shared React hooks (empty)
 ├── services/                 Cross-feature API services: system.ts (/api/v1/system/*),
-│                             localization.ts (/api/v1/localization)
+│                             localization.ts (/api/v1/localization), auth.ts (/api/v1/auth/*),
+│                             me.ts (/api/v1/me/*)
 ├── types/                    Shared types (empty)
 ├── config/                   site.ts (brand name), env.ts, env.server.ts, navigation.ts
 ├── lib/
 │   ├── api/                  client.ts (core + browser client), server.ts, errors.ts,
 │   │                         schema.ts (GENERATED by `npm run api:types`)
-│   ├── auth/                 roles.ts (role and panel-access definitions)
+│   ├── auth/                 roles.ts (role and panel-access definitions); constants.ts, csrf.ts,
+│   │                         refresh.ts, browser-auth.ts, forwarded-cookie.ts (S1.7a); return-to.ts,
+│   │                         session.server.ts (getCurrentUser, requirePanel), session-ended.ts (S1.7b)
+│   ├── query-client.ts       TanStack Query defaults
 │   └── format.ts             formatNumber / formatDate (Western digits)
 └── styles/globals.css        Design tokens and base styles
 messages/{bn,en}/             Message catalogs, one JSON file per namespace (see messages/README.md)
 scripts/                      ports.mjs, dev.mjs (npm run dev), api-types.mjs (npm run api:types),
                               check-messages.mjs (npm run i18n:check)
-tests/e2e/                    Playwright specs; support/ shared helpers; integration/ needs the API
+tests/e2e/                    Playwright specs; support/ helpers and the test-only stub API;
+                              integration/ needs the real API
+tests/unit/                   Node logic tests (npm run test:unit); support/fake-api.ts
 ```
 
 Deviations from the planned structure: environment config lives in `src/config/` (not
@@ -149,14 +189,18 @@ maintainers; replaces `clsx` + `tailwind-merge`) directly, so a local wrapper wo
 
 ## Routes
 
-| Route                                                                | Area   | Notes                                                                                                                                               |
-| -------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/bn`, `/en`                                                         | Public | Hero, platform introduction (`#about`), benefits (`#benefits`), features (`#features`), call to action. Static copy, no statistics or testimonials. |
-| `/{bn,en}/login`, `/register`, `/forgot-password`, `/reset-password` | Auth   | Form UI only, rendered disabled with an "accounts are not available yet" notice                                                                     |
-| `/student`, `/admin`, `/marketing`                                   | Panels | No language prefix (cookie language). Shell + dashboard with an empty state. `noindex`. **Not access-protected yet.**                               |
-| `/dev/health`                                                        | Dev    | API connection check: server → API and browser → API (CORS). Development only (404 in production builds unless `ENABLE_DEV_PAGES=true`), `noindex`  |
-| `/`, `/login` … (no prefix)                                          | –      | 307 to the visitor's language (`/bn/...` or `/en/...`)                                                                                              |
-| anything else                                                        | –      | Localized 404                                                                                                                                       |
+| Route                                                         | Area   | Notes                                                                                                                                                                                          |
+| ------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/bn`, `/en`                                                  | Public | Hero, platform introduction (`#about`), benefits (`#benefits`), features (`#features`), call to action. Static copy, no statistics or testimonials.                                            |
+| `/{bn,en}/login`                                              | Auth   | Sign-in (S1.7b). With a panel `returnTo`, first a silent session resume. No remember-me                                                                                                        |
+| `/{bn,en}/register`                                           | Auth   | Information page: accounts are created by invitation. Linked from the login page only                                                                                                          |
+| `/{bn,en}/forgot-password`                                    | Auth   | Requests a reset link (S1.7c). One generic confirmation, whether or not the address has an account                                                                                             |
+| `/{bn,en}/reset-password`, `/accept-invitation`               | Auth   | Email links (`#token=…`, S1.7c): the token is read from the fragment, removed from the address bar at once and kept in memory; sets a password, then offers Log in (never signs in). `noindex` |
+| `/student`, `/admin`, `/marketing`                            | Panels | No language prefix (cookie language). Signed in only: the proxy redirects without `lp_at`, the layout checks `GET /me` and the role. User menu with sign-out. `noindex`                        |
+| `/student/security`, `/admin/security`, `/marketing/security` | Panels | Profile › Security (S1.7d): read-only account summary, signed-in sessions (fetched in the browser only; this device marked; confirmed endings), password change                                |
+| `/dev/health`                                                 | Dev    | API connection check: server → API and browser → API (CORS). Development only (404 in production builds unless `ENABLE_DEV_PAGES=true`), `noindex`                                             |
+| `/`, `/login` … (no prefix)                                   | –      | 307 to the visitor's language (`/bn/...` or `/en/...`)                                                                                                                                         |
+| anything else                                                 | –      | Localized 404                                                                                                                                                                                  |
 
 ## Design system
 
@@ -218,16 +262,25 @@ Every page exists in Bangla (`bn`) and English (`en`). Full reference:
 - `lib/api/client.ts`: `createApiClient()` core and `apiClient` for the browser
   (`NEXT_PUBLIC_API_BASE_URL`, `credentials: "include"`). JSON bodies (or `FormData`), query
   parameters, custom headers, `AbortSignal`, Next.js fetch cache options, 204 handling. Every
-  request carries an `X-Correlation-Id`.
-- `lib/api/server.ts`: `serverApiClient` for Server Components (`server-only`; `API_INTERNAL_URL`
-  when set, otherwise `NEXT_PUBLIC_API_BASE_URL`).
+  request carries an `X-Correlation-Id` (the same one on its retry). An optional request policy adds
+  per-attempt headers and one retry; a request is sent at most twice.
+- **Authentication plumbing (S1.7a):** the browser `apiClient` sends the in-memory anti-forgery token
+  as `X-CSRF-TOKEN` on state-changing requests (one retry with a new token on `auth.csrf_invalid`),
+  and refreshes the session once on a `401` outside `/api/v1/auth/`, coordinated across tabs with
+  Web Locks (`browserAuth.session.refresh()` is the silent refresh). Details:
+  [frontend-architecture.md §5](../docs/architecture/frontend-architecture.md#5-auth-handling-on-the-frontend-from-s1-design-in-security-zonemd-5).
+- `lib/api/server.ts`: `serverApiClient` for anonymous Server Component calls (`server-only`;
+  `API_INTERNAL_URL` when set, otherwise `NEXT_PUBLIC_API_BASE_URL`), and the read-only
+  `authenticatedServerApiClient`, which forwards only a well-formed `lp_at` cookie and always uses
+  `cache: "no-store"`.
 - Both clients send `Accept-Language` with the current interface language; API errors are shown by
   their stable `code` from `common.apiErrors`.
 - `lib/api/errors.ts`: `ApiError` with `status`, `code`, `title`, `detail`, `fieldErrors`,
   `traceId` and `correlationId`, parsed from the API's ProblemDetails. Network failures, timeouts and
   aborts become `ApiError`s with `status: 0` and a `client.*` code. `getUserFacingMessage()` never
   exposes internals.
-- Tokens are never stored in `localStorage`; authentication will use HttpOnly cookies set by the API.
+- Tokens live only in HttpOnly cookies set by the API: never in `localStorage`, `sessionStorage`,
+  URLs or logs, and never readable by JavaScript. The CSRF token is held in memory only.
 - **Types:** `lib/api/schema.ts` is generated from the API's OpenAPI document by
   `npm run api:types` (API running in Development) and committed. Never write API response types by
   hand; derive them from `components["schemas"][...]`. Regenerating is deterministic, so a diff means
@@ -240,9 +293,9 @@ Every page exists in Bangla (`bn`) and English (`en`). Full reference:
 
 ## Deferred work
 
-| Later step                     | Frontend work                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deployment step (TBD)          | Frontend Dockerfile, CI running lint/typecheck/build/e2e                                                                                                                                                                                                                                                                                 |
-| S1                             | Real login/registration, session handling, the coarse session redirect in the existing `proxy.ts` (at the marked place, keeping its cookie rules), role checks using `lib/auth/roles.ts`, session forwarding in `lib/api/server.ts`, saved language preference, `validation` message namespace, TanStack Query provider, React Hook Form |
-| Business modules (L, P, S2–S3) | Module pages under `features/`, their navigation entries, real dashboard content                                                                                                                                                                                                                                                         |
-| Later                          | Theme toggle (`next-themes`), sitemap/robots, structured data, CMS-managed public pages, final brand name and copy                                                                                                                                                                                                                       |
+| Later step                     | Frontend work                                                                                                                                                                                                                                                                          |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deployment step (TBD)          | Frontend Dockerfile, CI running lint/typecheck/build/e2e                                                                                                                                                                                                                               |
+| S1 (S1.7e–S1.7f)               | Further signed-in tests, final S1.7 documentation and verification. Done: S1.7a (client foundation), S1.7b (sign-in, resume, guards, user menu, saved language), S1.7c (forgot/reset password, invitation acceptance), S1.7d (Profile › Security). Admin › Users is excluded from S1.7 |
+| Business modules (L, P, S2–S3) | Module pages under `features/`, their navigation entries, real dashboard content                                                                                                                                                                                                       |
+| Later                          | Theme toggle (`next-themes`), sitemap/robots, structured data, CMS-managed public pages, final brand name and copy                                                                                                                                                                     |

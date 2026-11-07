@@ -14,6 +14,9 @@ Local base URL: `http://localhost:15080`.
 - Errors are `application/problem+json` (RFC 9457) with `code`, `traceId` and `correlationId`. Validation errors (400, `validation.failed`) also contain an `errors` map keyed by camelCase field name.
 - Every response carries `X-Correlation-Id` (sent by the client when safe, otherwise generated).
 - CORS: only explicitly configured origins, with credentials (development: `http://localhost:15300`, `http://localhost:15400`).
+- **Authentication (S1.3):** secure by default; only the endpoints marked anonymous below work without a session. The session is carried by `HttpOnly` cookies (`lp_at`, `lp_rt`) that JavaScript never reads; tokens never appear in a response body. Browsers call with `credentials: "include"`.
+- **State-changing requests** (POST, PUT, PATCH, DELETE) need an allowed `Origin` (or `Referer`) and `X-CSRF-TOKEN` from `GET /api/v1/auth/csrf`; otherwise `403 auth.origin_invalid` / `403 auth.csrf_invalid`. Fetch a new token after sign-in and sign-out, and once more after `auth.csrf_invalid`.
+- **Rate limits** (per client IP, per API instance): `429 rate_limit.exceeded` with `Retry-After`.
 - Language: send `Accept-Language` (`bn` or `en`; both frontend clients always do). Otherwise the platform default language applies. The language used is returned in `Content-Language`. ProblemDetails `title`/`detail` are localized; `code` never changes with the language. Incoming JSON strings are normalized to Unicode NFC. Details: [localization.md](../architecture/localization.md).
 
 ## Endpoints
@@ -26,6 +29,124 @@ Local base URL: `http://localhost:15080`.
 | GET | `/health/live` | anonymous | `HealthReportResponse` (no checks) | Liveness probe (infrastructure) |
 | GET | `/health/ready` | anonymous | `HealthReportResponse` | Readiness probe (infrastructure). 200 when all checks are healthy, 503 otherwise |
 | GET | `/swagger`, `/swagger/v1/swagger.json` | anonymous | – | Swagger UI and OpenAPI document (Development only) |
+| GET | `/api/v1/auth/csrf` | anonymous (60/min) | `CsrfTokenResponse` | Anti-forgery token for `X-CSRF-TOKEN`; sets the `lp_csrf` cookie |
+| POST | `/api/v1/auth/login` | anonymous, CSRF (10/min, 5 per email per 5 min) | `MeResponse` | Body `LoginRequest`. Sets `lp_at` and `lp_rt`. Every failure is `401 auth.invalid_credentials` |
+| POST | `/api/v1/auth/refresh` | anonymous, CSRF (30/min) | `204` | Rotates `lp_rt` (cookie only) and sets new cookies. `401 auth.session_invalid` (cookies cleared), `409 auth.refresh_in_progress` (another tab just refreshed; retry the original request) |
+| POST | `/api/v1/auth/logout` | anonymous, CSRF (20/min) | `204` | Revokes the caller's own session; always clears both cookies |
+| POST | `/api/v1/auth/forgot-password` | anonymous, CSRF (5 per 15 min, 3 per address per hour) | `202` | Body `ForgotPasswordRequest`. Always the same answer; only an eligible account gets a reset email. `503 auth.email_unavailable` while email delivery is disabled |
+| POST | `/api/v1/auth/reset-password` | anonymous, CSRF (5 per 15 min) | `204` | Body `ResetPasswordRequest`. Password replaced, every session revoked, cookies cleared. `400 auth.token_invalid` for any unusable link; `400 validation.failed` (`newPassword`) when the policy rejects the password (the link stays usable) |
+| POST | `/api/v1/auth/accept-invitation` | anonymous, CSRF (10 per 15 min) | `204` | Body `AcceptInvitationRequest`. Sets the password and confirms the email; the role is unchanged; sign in afterwards. `400 auth.token_invalid`; `400 validation.failed` (`password`) |
+| POST | `/api/v1/users/invitations` | session + `users.invite`, CSRF (10 per hour) | `201 InvitationResponse` | Body `CreateInvitationRequest` (`type`: `AcademicAdmin` in S1; the role is derived by the server). `403` (permission or type not allowed), `409 identity.account.email_taken`, `503 auth.email_unavailable`. Never returns the token |
+| POST | `/api/v1/users/{id}/invitations/resend` | session + `users.invite`, CSRF (3 per invitation per hour) | `202 InvitationResponse` | New link for a pending invitation (earlier links stop working). `404 identity.invitation.not_found`, `503 auth.email_unavailable` |
+| GET | `/api/v1/users` | session + `users.read` | `PagedResponse<UserSummaryResponse>` | Query `page`, `pageSize` (≤ 100), `sort` (`createdAt`, `fullName`, `email`, `lastLoginAt`, `-` descending; default `-createdAt`), `search` (≤ 100, email or name), `role`, `status`, `invitationPending`. Deleted accounts excluded. S1: SuperAdmin only |
+| GET | `/api/v1/users/{id}` | session + `users.read` | `UserDetailResponse` | `404 identity.user.not_found` (unknown, deleted, not visible) |
+| POST | `/api/v1/users/{id}/status` | session + `users.manage-status`, CSRF | `UserDetailResponse` | Body `ChangeUserStatusRequest`. A non-active status revokes every session and invalidates every outstanding link. `400`, `403 identity.user.unblock_forbidden`, `404`, `422 identity.user.self_change_forbidden` / `identity.user.last_superadmin` / `identity.user.superadmin_protected` |
+| GET | `/api/v1/me` | session | `MeResponse` | The signed-in user |
+| GET | `/api/v1/me/sessions` | session | `SessionResponse[]` | The caller's active sessions, most recently seen first; `isCurrent` marks this one |
+| DELETE | `/api/v1/me/sessions/{id}` | session, CSRF | `204` | Ends one of the caller's own sessions (the current one: sign-out, cookies cleared). `404 auth.session_not_found` (unknown, ended or another user's) |
+| POST | `/api/v1/me/sessions/revoke-others` | session, CSRF | `RevokedSessionsResponse` | Ends every other session of the caller |
+| PUT | `/api/v1/me/password` | session, CSRF (5 per user per 15 min) | `204` | Body `ChangePasswordRequest`. Every session ends; a new one is issued with new `lp_at` / `lp_rt`. `400 auth.password_incorrect`, `400 validation.failed` (`newPassword`), `401 auth.session_invalid` |
+| POST | `/api/v1/users/{id}/sessions/revoke` | session + `sessions.manage`, CSRF | `RevokedSessionsResponse` | Ends every session of the account; status, stamp and links unchanged. `404`, `422` (own account, SuperAdmin) |
+| PUT | `/api/v1/me/language` | session, CSRF (20/min) | `LanguagePreferenceResponse` | Body `UpdateLanguageRequest` (`bn`, `en` or `null`; enabled languages only) |
+
+Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
+
+Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, every unusable reset or invitation link: unknown, expired, used, superseded, other purpose, or an account that can no longer use it), `auth.email_unavailable` (503, email delivery is not configured; returned for every request), `identity.account.email_taken` (409), `identity.invitation.type_forbidden` (403), `identity.invitation.not_found` (404). Sessions and password (S1.6): `auth.session_not_found` (404), `auth.password_incorrect` (400; the same answer for a wrong password and a locked-out account). User management (S1.5): `identity.user.not_found` (404), `identity.user.self_change_forbidden` (422), `identity.user.last_superadmin` (422), `identity.user.superadmin_protected` (422), `identity.user.unblock_forbidden` (403). A password rejected by the policy is `400 validation.failed` with the message on `newPassword` / `password`. Full behavior: [security-zone.md §5.8](../modules/security-zone.md#58-as-implemented-in-s14cs14e-account-tokens-email-password-reset-invitations).
+
+### Password reset and invitation bodies (S1.4)
+
+```json
+// POST /api/v1/auth/forgot-password  → 202, no body
+{ "email": "ada@example.com" }
+
+// POST /api/v1/auth/reset-password  → 204
+{ "token": "<from the link fragment #token=…>", "newPassword": "…" }
+
+// POST /api/v1/auth/accept-invitation  → 204
+{ "token": "<from the link fragment #token=…>", "password": "…" }
+
+// POST /api/v1/users/invitations  → 201 (resend: 202, same body)
+{ "email": "teacher@example.com", "fullName": "Teacher One", "preferredLanguage": "bn", "type": "AcademicAdmin" }
+{
+  "userId": "0193…",
+  "email": "teacher@example.com",
+  "fullName": "Teacher One",
+  "role": "AcademicAdmin",
+  "preferredLanguage": "bn",
+  "invitationExpiresAt": "2026-11-13T09:00:00+00:00",
+  "emailSent": true
+}
+```
+
+`emailSent` is `false` when the account and link were saved but the email could not be delivered; resend later. Links (`{Frontend:BaseUrl}/{bn|en}/reset-password#token=…`, `…/accept-invitation#token=…`) reach users only by email.
+
+### User management bodies (S1.5)
+
+```json
+// GET /api/v1/users?search=teacher&status=Active&sort=fullName&page=1&pageSize=20
+{
+  "items": [
+    {
+      "id": "0193…", "email": "teacher@example.com", "fullName": "Teacher One", "role": "AcademicAdmin",
+      "status": "Active", "suspendedUntil": null, "emailConfirmed": true, "invitationPending": false,
+      "lastLoginAt": "2026-11-06T08:00:00+00:00", "createdAt": "2026-11-01T09:00:00+00:00"
+    }
+  ],
+  "page": 1, "pageSize": 20, "totalCount": 1, "totalPages": 1
+}
+
+// GET /api/v1/users/{id}: the summary fields plus
+{ "statusReason": null, "statusChangedAt": null, "invitationExpiresAt": null, "preferredLanguage": "bn", "lockedOutUntil": null, "createdBy": "0193…" }
+
+// POST /api/v1/users/{id}/status  → 200 UserDetailResponse
+{ "status": "Suspended", "reason": "Under review", "suspendedUntil": "2026-11-13T00:00:00+00:00" }
+```
+
+`reason` is required (1–500 characters) for `Suspended`, `Blocked` and `Disabled` and cleared for `Active`; `suspendedUntil` is optional, only for `Suspended`, and in the future. Behavior: [security-zone.md §5.9](../modules/security-zone.md#59-as-implemented-in-s15-user-management-list-details-status).
+
+### Session and password bodies (S1.6)
+
+```json
+// GET /api/v1/me/sessions
+[
+  {
+    "id": "0193…", "createdAt": "2026-11-05T08:00:00+00:00", "lastSeenAt": "2026-11-06T09:40:00+00:00",
+    "expiresAt": "2026-11-20T09:40:00+00:00", "ipAddress": "203.0.113.10", "userAgent": "Mozilla/5.0 …", "isCurrent": true
+  }
+]
+
+// POST /api/v1/me/sessions/revoke-others and POST /api/v1/users/{id}/sessions/revoke
+{ "revokedSessions": 2 }
+
+// PUT /api/v1/me/password  → 204 with new lp_at / lp_rt cookies
+{ "currentPassword": "…", "newPassword": "…" }
+```
+
+Behavior: [security-zone.md §5.10](../modules/security-zone.md#510-as-implemented-in-s16-sessions-and-account-security).
+
+### `LoginRequest` / `MeResponse` / `LanguagePreferenceResponse`
+
+```json
+// POST /api/v1/auth/login
+{ "email": "ada@example.com", "password": "…" }
+
+// 200 (login) and GET /api/v1/me
+{
+  "id": "0193…",
+  "email": "ada@example.com",
+  "fullName": "Ada Lovelace",
+  "role": "SuperAdmin",
+  "permissions": ["users.read", "users.invite", "users.manage-status", "roles.manage", "sessions.manage", "audit.read", "marketing.manage", "settings.manage"],
+  "preferredLanguage": null,
+  "effectiveLanguage": "bn",
+  "session": { "id": "0193…", "accessTokenExpiresAt": "2026-11-05T09:15:00+00:00" }
+}
+
+// PUT /api/v1/me/language   { "language": "en" }  →
+{ "preferredLanguage": "en", "effectiveLanguage": "en" }
+```
+
+`permissions` follows the code-defined catalog: SuperAdmin holds all, the other roles none until S2. `preferredLanguage` `null` follows the platform default.
 
 ### `HealthReportResponse`
 

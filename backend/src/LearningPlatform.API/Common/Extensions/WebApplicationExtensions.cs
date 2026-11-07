@@ -2,6 +2,8 @@ using Asp.Versioning.ApiExplorer;
 using LearningPlatform.API.Common.Cors;
 using LearningPlatform.API.Common.Health;
 using LearningPlatform.API.Common.Middleware;
+using LearningPlatform.API.Common.Security;
+using LearningPlatform.API.Common.Security.Csrf;
 using Microsoft.AspNetCore.HttpOverrides;
 using Serilog;
 
@@ -14,11 +16,12 @@ public static class WebApplicationExtensions
     /// </summary>
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
-        // TLS terminates at Cloudflare / the reverse proxy; trusted proxies are configured per deployment.
-        app.UseForwardedHeaders(new ForwardedHeadersOptions
-        {
-            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-        });
+        // First, so every response carries the minimal security headers (S1.8), errors and redirects included.
+        app.UseMiddleware<SecurityHeadersMiddleware>();
+
+        // TLS terminates at Cloudflare / the reverse proxy. Forwarded headers are honored only from trusted
+        // proxies (loopback, plus ForwardedHeaders:KnownProxies / KnownNetworks; ForwardedHeadersSetup).
+        app.UseForwardedHeaders();
 
         app.UseMiddleware<CorrelationIdMiddleware>();
 
@@ -51,8 +54,14 @@ public static class WebApplicationExtensions
 
         app.UseCors(CorsExtensions.FrontendPolicy);
 
+        // CSRF defence for state-changing requests (security-zone §5.2): the origin check runs before
+        // authentication; the anti-forgery token check after authorization, because the token is bound
+        // to the authenticated caller.
+        app.UseMiddleware<OriginValidationMiddleware>();
+        app.UseRateLimiter(); // per-endpoint policies (sign-in, CSRF), before any authentication work
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseMiddleware<CsrfValidationMiddleware>();
 
         app.MapHealthEndpoints();
         app.MapControllers();

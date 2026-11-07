@@ -72,6 +72,33 @@ public sealed class LayerDependencyTests
         Assert.True(result.IsSuccessful, Describe(result));
     }
 
+    /// <summary>
+    /// security-zone §4: ASP.NET Core Identity stays in Infrastructure. Domain, Application and the
+    /// API contracts work through purpose-built interfaces and never see Identity types.
+    /// </summary>
+    [Fact]
+    public void DomainApplicationAndContracts_DoNotDependOnAspNetCoreIdentity()
+    {
+        var result = Types.InAssemblies([DomainAssembly, ApplicationAssembly, ContractsAssembly])
+            .ShouldNot()
+            .HaveDependencyOnAny("Microsoft.AspNetCore.Identity", "Microsoft.Extensions.Identity")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, Describe(result));
+    }
+
+    /// <summary>Tokens are an API concern (S1.3): only the API project knows JWT and the authentication handlers.</summary>
+    [Fact]
+    public void DomainApplicationAndContracts_DoNotDependOnTokenOrAuthenticationLibraries()
+    {
+        var result = Types.InAssemblies([DomainAssembly, ApplicationAssembly, ContractsAssembly])
+            .ShouldNot()
+            .HaveDependencyOnAny("Microsoft.IdentityModel", "System.IdentityModel", "Microsoft.AspNetCore.Authentication")
+            .GetResult();
+
+        Assert.True(result.IsSuccessful, Describe(result));
+    }
+
     [Theory]
     [InlineData(typeof(Entity))]
     [InlineData(typeof(PagedResponse<>))]

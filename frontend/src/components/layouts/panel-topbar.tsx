@@ -18,11 +18,13 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { panelConfigs } from "@/config/navigation";
+import { UserMenu } from "@/features/auth/components/user-menu";
 import { Link } from "@/i18n/link";
 import type { PanelArea } from "@/lib/auth/roles";
+import type { CurrentUser } from "@/services/auth";
 
-/** Top bar of a panel: mobile menu (below `lg`), breadcrumbs and global actions. */
-export function PanelTopbar({ area }: { area: PanelArea }) {
+/** Top bar of a panel: mobile menu (below `lg`), breadcrumbs, global actions and the user menu. */
+export function PanelTopbar({ area, user }: { area: PanelArea; user: CurrentUser }) {
   const t = useTranslations("navigation");
   const tActions = useTranslations("common.actions");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -66,7 +68,8 @@ export function PanelTopbar({ area }: { area: PanelArea }) {
         <PanelBreadcrumbs area={area} />
       </div>
 
-      <LanguageSwitcher />
+      {/* Signed in: a switch is also saved as the user's preference (PUT /api/v1/me/language). */}
+      <LanguageSwitcher persistPreference />
 
       <Button asChild variant="outline" size="sm">
         <Link href="/">
@@ -75,6 +78,8 @@ export function PanelTopbar({ area }: { area: PanelArea }) {
           <ExternalLinkIcon data-icon="inline-end" aria-hidden="true" />
         </Link>
       </Button>
+
+      <UserMenu initialUser={user} securityHref={`${config.basePath}/security`} />
     </header>
   );
 }

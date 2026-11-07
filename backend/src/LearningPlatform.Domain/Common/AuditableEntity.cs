@@ -3,7 +3,7 @@ namespace LearningPlatform.Domain.Common;
 /// <summary>
 /// Entity with audit columns. Values are set by the persistence layer, never by business code.
 /// </summary>
-public abstract class AuditableEntity : Entity
+public abstract class AuditableEntity : Entity, IAuditable
 {
     protected AuditableEntity()
     {

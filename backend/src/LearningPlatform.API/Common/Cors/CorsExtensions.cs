@@ -14,6 +14,9 @@ public static class CorsExtensions
     {
         var origins = GetAllowedOrigins(configuration);
 
+        // The same list is the Origin/Referer allowlist for state-changing requests (security-zone §5.2).
+        services.AddSingleton(new FrontendOrigins(origins));
+
         services.AddCors(options => options.AddPolicy(FrontendPolicy, policy =>
         {
             if (origins.Length == 0)

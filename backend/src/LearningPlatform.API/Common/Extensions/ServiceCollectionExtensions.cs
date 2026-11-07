@@ -5,9 +5,14 @@ using LearningPlatform.API.Common.ErrorHandling;
 using LearningPlatform.API.Common.Json;
 using LearningPlatform.API.Common.Localization;
 using LearningPlatform.API.Common.OpenApi;
+using LearningPlatform.API.Common.RateLimiting;
 using LearningPlatform.API.Common.Security;
+using LearningPlatform.API.Common.Security.Authentication;
+using LearningPlatform.API.Common.Security.Authorization;
+using LearningPlatform.API.Common.Security.Csrf;
 using LearningPlatform.API.Common.Validation;
 using LearningPlatform.Application.Common.Abstractions;
+using LearningPlatform.Application.Identity.Authentication;
 using LearningPlatform.Infrastructure;
 
 namespace LearningPlatform.API.Common.Extensions;
@@ -20,11 +25,21 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddApiServices(this IServiceCollection services, IConfiguration configuration)
     {
         services
-            .AddControllers(options => options.Filters.Add<FluentValidationActionFilter>())
+            .AddControllers(options =>
+            {
+                options.Filters.Add<FluentValidationActionFilter>();
+                // S1.8: controller errors are application/problem+json, like every other error response.
+                // An instance, so its own Order applies (Add<T>() would wrap it in a factory with order 0, and
+                // [Produces] on the controller would then run after it).
+                options.Filters.Add(new ProblemDetailsContentTypeFilter());
+            })
             .AddJsonOptions(options =>
             {
                 options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
                 options.JsonSerializerOptions.Converters.Add(new NormalizeToNfcJsonConverter());
+                // S1.8: an unreadable body gets the generic model-binding message, never System.Text.Json's exception
+                // text (positions, expected tokens, CLR type names).
+                options.AllowInputFormatterExceptionMessages = false;
             });
 
         services.AddApiLocalization(configuration);
@@ -51,13 +66,18 @@ public static class ServiceCollectionExtensions
         services.AddExceptionHandler<GlobalExceptionHandler>();
 
         services.AddFrontendCors(configuration);
+        services.AddTrustedProxies(configuration);
 
-        // Authentication schemes and authorization policies are configured by the Security zone (module S1).
-        services.AddAuthentication();
-        services.AddAuthorization();
+        // Security zone (S1.3): JWT in the lp_at cookie, secure-by-default authorization.
+        services.AddJwtCookieAuthentication(configuration);
+        services.AddApiAuthorization();
+        services.AddCsrfProtection(configuration);
+        services.AddApiRateLimiting(configuration);
 
         services.AddHttpContextAccessor();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
+        services.AddScoped<IRequestContext, HttpRequestContext>();
+        services.AddScoped<ICurrentUserProfile, HttpCurrentUserProfile>();
 
         services.AddHealthChecks().AddInfrastructureHealthChecks();
 

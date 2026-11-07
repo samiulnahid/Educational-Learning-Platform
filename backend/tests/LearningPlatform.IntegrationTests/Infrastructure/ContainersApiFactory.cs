@@ -56,7 +56,13 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Postgres", _postgres.GetConnectionString());
         builder.UseSetting("ConnectionStrings:Redis", _redis?.GetConnectionString() ?? ApiFactory.UnreachableRedis);
+        ApiFactory.UseTestDataProtectionCertificate(builder);
+        ApiFactory.UseTestJwtSigningKey(builder);
+        ApiFactory.UseTestFrontendOrigin(builder);
     }
+
+    /// <summary>The container's connection string, for tests that open their own connections.</summary>
+    public string PostgresConnectionString => _postgres.GetConnectionString();
 
     async Task IAsyncLifetime.DisposeAsync()
     {

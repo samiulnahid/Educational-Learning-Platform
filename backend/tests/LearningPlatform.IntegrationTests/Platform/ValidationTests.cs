@@ -45,6 +45,15 @@ public sealed class ValidationProbeController : ApiControllerBase
 
     [HttpPost("unvalidated")]
     public ActionResult<UnvalidatedProbeRequest> Unvalidated(UnvalidatedProbeRequest request) => Ok(request);
+
+    /// <summary>An expected failure returned by a controller (<c>Result</c> error → <c>LocalizedProblem</c>).</summary>
+    /// <summary>An unexpected failure: the exception handler's 500 (which clears the response's headers first).</summary>
+    [HttpGet("unexpected-failure")]
+    public IActionResult UnexpectedFailure() => throw new InvalidOperationException("probe internals: secret-ish detail");
+
+    [HttpGet("result-error")]
+    public IActionResult ResultError() =>
+        LocalizedProblem(LearningPlatform.Application.Common.Results.Error.NotFound("probe.not_found", "Probe not found."));
 }
 
 public sealed class ValidationApiFactory : ApiFactory
@@ -65,7 +74,7 @@ public sealed class ValidationTests(ValidationApiFactory factory) : IClassFixtur
     [Fact]
     public async Task Post_ValidRequest_ReachesAction()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
 
         var response = await client.PostAsJsonAsync("/api/v1/test-validation/validated", new ProbeRequest("Rafi", 12));
 
@@ -77,7 +86,7 @@ public sealed class ValidationTests(ValidationApiFactory factory) : IClassFixtur
     [Fact]
     public async Task Post_InvalidRequest_ReturnsStandardValidationProblem()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
 
         var response = await client.PostAsJsonAsync("/api/v1/test-validation/validated", new ProbeRequest("", 40));
 
@@ -97,17 +106,63 @@ public sealed class ValidationTests(ValidationApiFactory factory) : IClassFixtur
     [Fact]
     public async Task Post_ModelWithoutValidator_IsNotValidated()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
 
         var response = await client.PostAsJsonAsync("/api/v1/test-validation/unvalidated", new UnvalidatedProbeRequest(""));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
+    // ---- S1.8: every error is RFC 9457 application/problem+json, without parser internals ----
+
+    [Theory]
+    [InlineData("{ not json")]
+    [InlineData("{\"name\": \"Rafi\", \"age\": \"twelve\"}")]
+    [InlineData("[1, 2, 3]")]
+    [InlineData("")]
+    public async Task Post_UnreadableBody_IsAProblemJsonValidationError_WithoutParserDetails(string json)
+    {
+        using var client = factory.CreateBrowserClient();
+        using var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+
+        var response = await client.PostAsync("/api/v1/test-validation/validated", content);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var text = await response.Content.ReadAsStringAsync();
+        using var body = JsonDocument.Parse(text);
+        Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
+        Assert.Equal(400, body.RootElement.GetProperty("status").GetInt32());
+        Assert.False(string.IsNullOrEmpty(body.RootElement.GetProperty("traceId").GetString()));
+        // No System.Text.Json internals (exception messages, byte positions, CLR types) reach the client.
+        foreach (var internals in new[] { "LineNumber", "BytePositionInLine", "System.", "JsonException", "invalid start", "could not be converted" })
+        {
+            Assert.DoesNotContain(internals, text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public async Task ControllerResultErrors_AreProblemJson_WhileSuccessStaysJson()
+    {
+        using var client = factory.CreateBrowserClient();
+
+        var error = await client.GetAsync("/api/v1/test-validation/result-error");
+        Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+        Assert.Equal("application/problem+json", error.Content.Headers.ContentType?.MediaType);
+        using (var body = JsonDocument.Parse(await error.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("probe.not_found", body.RootElement.GetProperty("code").GetString());
+        }
+
+        var ok = await client.PostAsJsonAsync("/api/v1/test-validation/validated", new ProbeRequest("Rafi", 12));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal("application/json", ok.Content.Headers.ContentType?.MediaType);
+    }
+
     [Fact]
     public async Task Post_MalformedJson_ReturnsValidationProblemFromModelBinding()
     {
-        using var client = factory.CreateClient();
+        using var client = factory.CreateBrowserClient();
         using var content = new StringContent("{ not json", System.Text.Encoding.UTF8, "application/json");
 
         var response = await client.PostAsync("/api/v1/test-validation/validated", content);

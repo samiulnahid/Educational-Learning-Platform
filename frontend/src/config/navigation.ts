@@ -1,5 +1,6 @@
 import {
   GraduationCapIcon,
+  KeyRoundIcon,
   LayoutDashboardIcon,
   MegaphoneIcon,
   ShieldCheckIcon,
@@ -52,9 +53,13 @@ export const publicNav: readonly NavLink[] = [
   { labelKey: "public.features", href: "/#features" },
 ];
 
+/**
+ * Account links on public pages. Only sign-in: accounts are created by invitation (security-zone
+ * S1-E), so there is no public sign-up link. `/register` explains this and is linked from the login
+ * page only.
+ */
 export const publicAuthLinks = {
   login: { labelKey: "auth.login", href: "/login" },
-  register: { labelKey: "auth.register", href: "/register" },
 } as const satisfies Record<string, NavLink>;
 
 export const panelConfigs: Record<PanelArea, PanelConfig> = {
@@ -64,7 +69,12 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
     basePath: "/student",
     icon: GraduationCapIcon,
     sections: [
-      { items: [{ labelKey: "panels.dashboard", href: "/student", icon: LayoutDashboardIcon }] },
+      {
+        items: [
+          { labelKey: "panels.dashboard", href: "/student", icon: LayoutDashboardIcon },
+          { labelKey: "panels.security", href: "/student/security", icon: KeyRoundIcon },
+        ],
+      },
     ],
   },
   admin: {
@@ -73,7 +83,12 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
     basePath: "/admin",
     icon: ShieldCheckIcon,
     sections: [
-      { items: [{ labelKey: "panels.dashboard", href: "/admin", icon: LayoutDashboardIcon }] },
+      {
+        items: [
+          { labelKey: "panels.dashboard", href: "/admin", icon: LayoutDashboardIcon },
+          { labelKey: "panels.security", href: "/admin/security", icon: KeyRoundIcon },
+        ],
+      },
     ],
   },
   marketing: {
@@ -82,7 +97,12 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
     basePath: "/marketing",
     icon: MegaphoneIcon,
     sections: [
-      { items: [{ labelKey: "panels.dashboard", href: "/marketing", icon: LayoutDashboardIcon }] },
+      {
+        items: [
+          { labelKey: "panels.dashboard", href: "/marketing", icon: LayoutDashboardIcon },
+          { labelKey: "panels.security", href: "/marketing/security", icon: KeyRoundIcon },
+        ],
+      },
     ],
   },
 };

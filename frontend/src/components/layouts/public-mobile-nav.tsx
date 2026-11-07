@@ -54,15 +54,8 @@ export function PublicMobileNav() {
         </nav>
         <div className="mt-auto grid gap-2 border-t p-4">
           <SheetClose asChild>
-            <Button asChild variant="outline" size="lg">
-              <Link href={publicAuthLinks.login.href}>{t(publicAuthLinks.login.labelKey)}</Link>
-            </Button>
-          </SheetClose>
-          <SheetClose asChild>
             <Button asChild size="lg">
-              <Link href={publicAuthLinks.register.href}>
-                {t(publicAuthLinks.register.labelKey)}
-              </Link>
+              <Link href={publicAuthLinks.login.href}>{t(publicAuthLinks.login.labelKey)}</Link>
             </Button>
           </SheetClose>
         </div>

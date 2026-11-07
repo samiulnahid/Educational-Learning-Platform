@@ -64,4 +64,97 @@
   <data name="server.unavailable.framework_title" xml:space="preserve">
     <value>Service Unavailable</value>
   </data>
+  <data name="auth.origin_invalid.title" xml:space="preserve">
+    <value>Request origin not allowed</value>
+  </data>
+  <data name="auth.origin_invalid.detail" xml:space="preserve">
+    <value>This request did not come from an allowed site.</value>
+  </data>
+  <data name="auth.csrf_invalid.title" xml:space="preserve">
+    <value>Security check failed</value>
+  </data>
+  <data name="auth.csrf_invalid.detail" xml:space="preserve">
+    <value>Reload the page and try again.</value>
+  </data>
+  <data name="auth.invalid_credentials.title" xml:space="preserve">
+    <value>Sign-in failed</value>
+  </data>
+  <data name="auth.invalid_credentials.detail" xml:space="preserve">
+    <value>The email address or password is incorrect.</value>
+  </data>
+  <data name="auth.token_invalid.title" xml:space="preserve">
+    <value>The link is invalid or has expired</value>
+  </data>
+  <data name="auth.token_invalid.detail" xml:space="preserve">
+    <value>Request a new link and try again.</value>
+  </data>
+  <data name="auth.email_unavailable.title" xml:space="preserve">
+    <value>Email is not available</value>
+  </data>
+  <data name="auth.email_unavailable.detail" xml:space="preserve">
+    <value>Emails cannot be sent at the moment, so this request cannot be completed. Please contact support.</value>
+  </data>
+  <data name="auth.password_policy" xml:space="preserve">
+    <value>The password must be at least {0} characters long.</value>
+  </data>
+  <data name="identity.account.email_taken.title" xml:space="preserve">
+    <value>The email address is already in use</value>
+  </data>
+  <data name="identity.account.email_taken.detail" xml:space="preserve">
+    <value>Another account already uses this email address.</value>
+  </data>
+  <data name="identity.invitation.type_forbidden.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.invitation.type_forbidden.detail" xml:space="preserve">
+    <value>You are not allowed to invite this type of account.</value>
+  </data>
+  <data name="identity.invitation.not_found.title" xml:space="preserve">
+    <value>Invitation not found</value>
+  </data>
+  <data name="identity.invitation.not_found.detail" xml:space="preserve">
+    <value>There is no pending invitation for this account.</value>
+  </data>
+  <data name="identity.user.not_found.title" xml:space="preserve">
+    <value>User not found</value>
+  </data>
+  <data name="identity.user.not_found.detail" xml:space="preserve">
+    <value>The user does not exist or is not available to you.</value>
+  </data>
+  <data name="identity.user.self_change_forbidden.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.user.self_change_forbidden.detail" xml:space="preserve">
+    <value>You cannot do this to your own account.</value>
+  </data>
+  <data name="identity.user.last_superadmin.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.user.last_superadmin.detail" xml:space="preserve">
+    <value>The last active SuperAdmin account cannot be changed.</value>
+  </data>
+  <data name="identity.user.superadmin_protected.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.user.superadmin_protected.detail" xml:space="preserve">
+    <value>SuperAdmin accounts cannot be changed here.</value>
+  </data>
+  <data name="identity.user.unblock_forbidden.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.user.unblock_forbidden.detail" xml:space="preserve">
+    <value>Only a SuperAdmin can block or unblock an account.</value>
+  </data>
+  <data name="auth.session_not_found.title" xml:space="preserve">
+    <value>Session not found</value>
+  </data>
+  <data name="auth.session_not_found.detail" xml:space="preserve">
+    <value>This session does not exist or has already ended.</value>
+  </data>
+  <data name="auth.password_incorrect.title" xml:space="preserve">
+    <value>Password not changed</value>
+  </data>
+  <data name="auth.password_incorrect.detail" xml:space="preserve">
+    <value>The current password is incorrect.</value>
+  </data>
 </root>

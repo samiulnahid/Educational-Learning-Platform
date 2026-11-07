@@ -7,9 +7,12 @@ import { SiteLogo } from "@/components/layouts/site-logo";
 import { MAIN_CONTENT_ID, SkipLink } from "@/components/layouts/skip-link";
 import { panelConfigs } from "@/config/navigation";
 import type { PanelArea } from "@/lib/auth/roles";
+import type { CurrentUser } from "@/services/auth";
 
 type PanelShellProps = {
   area: PanelArea;
+  /** The signed-in user, from the layout's `requirePanel` (server-side `GET /me`). */
+  user: CurrentUser;
   children: ReactNode;
 };
 
@@ -17,10 +20,10 @@ type PanelShellProps = {
  * Shared layout of the Student, Admin and Marketing panels: a fixed sidebar from `lg` upwards,
  * a drawer below it, a sticky top bar and the page content area.
  *
- * Access is NOT enforced here yet. From the authentication module onward, the panel layouts check
- * the session and role (see lib/auth/roles.ts); the API stays the real security boundary.
+ * The panel layouts check the session and role before rendering it (`requirePanel`, S1.7b). That
+ * decides what is shown, not what is allowed: the API authorizes every request.
  */
-export function PanelShell({ area, children }: PanelShellProps) {
+export function PanelShell({ area, user, children }: PanelShellProps) {
   const t = useTranslations("navigation");
   const config = panelConfigs[area];
 
@@ -38,7 +41,7 @@ export function PanelShell({ area, children }: PanelShellProps) {
       </aside>
 
       <div className="flex min-w-0 flex-col">
-        <PanelTopbar area={area} />
+        <PanelTopbar area={area} user={user} />
         <main
           id={MAIN_CONTENT_ID}
           tabIndex={-1}

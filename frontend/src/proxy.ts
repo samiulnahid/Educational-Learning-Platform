@@ -4,12 +4,15 @@ import { getLocaleFallback, getServerEnv } from "@/config/env.server";
 import { isLocale, LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE, type Locale } from "@/i18n/locales";
 import { isPanelPath, localeOf, stripLocale } from "@/i18n/paths";
 import { createApiClient } from "@/lib/api/client";
+import { ACCESS_TOKEN_COOKIE } from "@/lib/auth/constants";
+import { loginUrl, RESUMED_MARKER, RETURN_TO_HEADER, validateReturnTo } from "@/lib/auth/return-to";
+import { isPanelArea } from "@/lib/auth/roles";
 import { getLocalizationSettings } from "@/services/localization";
 
 /**
- * Language routing (F4). This is NOT an authentication or authorization mechanism: it only chooses
- * the language and the internal route. Access control is enforced by the API; the coarse session
- * redirect of S1 will be added at the marked place, before any rewrite.
+ * Language routing (F4) and the coarse session redirect of the role panels (S1.7b). This is NOT an
+ * authentication or authorization mechanism: it only chooses the language, the internal route and
+ * whether to show the login page first. Access control is enforced by the API.
  *
  * - Public/auth URLs carry the language (/bn/..., /en/...). Without one → 307 to the prefixed URL,
  *   language from: cookie → Accept-Language → platform default.
@@ -23,12 +26,17 @@ export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const prefix = localeOf(pathname);
 
-  // (S1: coarse session redirect for panel areas goes here, before any rewrite or redirect.)
+  // S1.7b: coarse session redirect for the role panels, before any rewrite or redirect.
+  const sessionRedirect = await panelSessionRedirect(request, prefix);
+  if (sessionRedirect) return sessionRedirect;
 
   if (prefix) {
     if (isPanelPath(pathname)) {
       return withLocaleCookie(
-        NextResponse.redirect(new URL(`${stripLocale(pathname)}${search}`, request.url), 307),
+        NextResponse.redirect(
+          new URL(`${stripLocale(pathname)}${withoutResumedMarker(search)}`, request.url),
+          307,
+        ),
         request,
         prefix,
       );
@@ -37,8 +45,21 @@ export async function proxy(request: NextRequest) {
   }
 
   if (isPanelPath(pathname)) {
+    // The marker has done its job once the access cookie is present: keep panel URLs clean.
+    if (search !== withoutResumedMarker(search)) {
+      return NextResponse.redirect(
+        new URL(`${pathname}${withoutResumedMarker(search)}`, request.url),
+        307,
+      );
+    }
     const locale = await resolveLocale(request, false);
-    return NextResponse.rewrite(new URL(`/${locale}${pathname}${search}`, request.url));
+    // The visible path, for the server-side guard's return path. Always overwritten, never trusted
+    // from the client (the login page validates it again).
+    const headers = new Headers(request.headers);
+    headers.set(RETURN_TO_HEADER, `${pathname}${search}`);
+    return NextResponse.rewrite(new URL(`/${locale}${pathname}${search}`, request.url), {
+      request: { headers },
+    });
   }
 
   const locale = await resolveLocale(request, true);
@@ -50,6 +71,48 @@ export const config = {
   // Everything except Next.js internals, API routes and files with an extension (icons, images…).
   matcher: ["/((?!_next|api|.*\\..*).*)"],
 };
+
+/**
+ * S1.7b (security-zone S1-G): a role-panel request (`/student`, `/admin`, `/marketing`, with or
+ * without a language prefix) without the `lp_at` cookie goes to the localized login page, with the
+ * panel path as `returnTo`. The login page first tries a silent refresh (`lp_at` lasts 15 minutes,
+ * the session 14 days, and `lp_rt` never reaches this server).
+ *
+ * A HINT ONLY: the cookie's presence proves nothing. The panel layout checks the session with
+ * `GET /api/v1/me`, and the API authorizes every request. `/dev` is not a role panel.
+ *
+ * After a silent resume the login page marks the target (`lp_resumed=1`); arriving here without the
+ * cookie anyway means the cookie cannot reach this server, so the login form is shown (`resume=0`)
+ * instead of resuming again: no redirect loop.
+ */
+async function panelSessionRedirect(request: NextRequest, prefix: Locale | undefined) {
+  const { pathname, search } = request.nextUrl;
+  const area = stripLocale(pathname).split("/")[1];
+  if (!isPanelArea(area) || request.cookies.get(ACCESS_TOKEN_COOKIE)?.value) return undefined;
+
+  const resumed = new URLSearchParams(search).has(RESUMED_MARKER);
+  const panelPath = stripLocale(pathname);
+  // An over-long query string is dropped rather than losing the panel path.
+  const returnTo =
+    validateReturnTo(`${panelPath}${withoutResumedMarker(search)}`) ?? validateReturnTo(panelPath);
+  const locale = prefix ?? (await resolveLocale(request, false));
+  const response = NextResponse.redirect(
+    new URL(loginUrl(locale, returnTo, { resume: !resumed }), request.url),
+    307,
+  );
+  // A prefixed panel URL also remembers its language, as without the redirect.
+  return prefix ? withLocaleCookie(response, request, prefix) : response;
+}
+
+/** The query string without the one-time resume marker ("" when nothing else is left). */
+function withoutResumedMarker(search: string): string {
+  if (!search) return search;
+  const params = new URLSearchParams(search);
+  if (!params.has(RESUMED_MARKER)) return search;
+  params.delete(RESUMED_MARKER);
+  const rest = params.toString();
+  return rest ? `?${rest}` : "";
+}
 
 /**
  * Sets `lp_locale` when it differs from the language being shown. HttpOnly: never read by client JS.

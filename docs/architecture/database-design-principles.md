@@ -21,7 +21,7 @@ There is one database and one `AppDbContext`, with a separate PostgreSQL schema 
 | `learning` | Progress, mistakes, revision, bookmarks |
 | `subscription` | Plans, prices, academic durations, coupons, student subscriptions |
 | `billing` | Payments, payment transactions, invoices, refunds |
-| `platform` | `languages` and `settings` (default language): created in F4 by the first migration, `20261104040248_Platform_AddLanguagesAndSettings`; Data Protection keys from S1; feature flags and other settings (Zone 4, later) |
+| `platform` | `languages` and `settings` (default language): created in F4 by the first migration, `20261104040248_Platform_AddLanguagesAndSettings`; Data Protection keys (`data_protection_keys`, created in S1.1 by `20261105013537_Identity_Initial`, together with the `identity` and `audit` schemas); feature flags and other settings (Zone 4, later) |
 | `hangfire` | Background-job storage (managed by Hangfire) |
 
 A foreign key across schemas is allowed when the relationship is real, for example `subscription.student_subscriptions.user_id → identity.users.id`. The Application layer still accesses another module only through that module's interfaces.

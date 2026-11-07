@@ -173,6 +173,7 @@ Rules:
    - a **read-query interface** for screens and reports (`IChapterReadQueries.GetPagedAsync(...)` returning Contracts DTOs or `PagedResponse<T>`).
 
    Only the methods a use case really needs are added. There are no "just in case" CRUD methods.
+   As built: `IUserReadQueries` (S1.5a, first read-query interface) returns `PagedResponse<UserSummaryResponse>` and `UserDetailResponse`; Infrastructure implements it with no-tracking EF Core projections. Shared paging limits and sort parsing live in `Application/Common/Paging`.
 4. **Infrastructure implements them** using `AppDbContext` (EF Core) or Dapper, and registers them in `AddInfrastructure()`.
 5. **No generic repositories** (`IRepository<T>`, `IReadRepository<T>`).
 6. **Committing changes:** the existing `IAppDbContext` abstraction in Application exposes only `SaveChangesAsync` and acts as the unit of work. It must **never** expose `DbSet<T>` or `IQueryable`. Its current XML comment still says module `DbSet`s will be added there; that comment is obsolete. The first database-dependent module will correct it, and may rename the interface (for example to `IUnitOfWork`), with approval. Operations that need an explicit transaction get a purpose-built abstraction defined at that time.
@@ -306,7 +307,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
   - Each user has exactly one role (`users.role_id`).
   - Role policies: `SuperAdminOnly`, `Staff`, `MarketingOnly`, `StudentOnly`.
 - **Permissions:**
-  - `[RequirePermission(...)]`, resolved per request from `identity.role_permissions` (cached).
+  - `[RequirePermission(...)]` with a code-defined catalog (S1.3, D-2); `identity.role_permissions` follows in SZ-03 (S2).
   - SuperAdmin has every permission.
   - Permissions are never put in the JWT.
 - **Resource and scope checks happen in the handler**, using ids from the session, never trusting ids supplied by the client:
@@ -324,15 +325,15 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - **Identity framework:**
   - **ASP.NET Core Identity, isolated in Infrastructure** (`Infrastructure/Identity/`). `ApplicationUser : IdentityUser<Guid>` never leaves Infrastructure.
   - `AppDbContext` derives from `IdentityUserContext<ApplicationUser, Guid>`, so **Identity's role tables are not used**.
-  - Domain and Application use purpose-built interfaces (`IUserAccountService`, `IPasswordSignInService`, `ISessionService`, `IAccountTokenService`) and never reference Identity types (architecture test).
+  - Domain and Application use purpose-built interfaces (`IUserAccountService`, `IPasswordSignInService`, `ISessionStore`, `ISessionValidator`, `ISessionRefreshService`; from S1.4 `IAccountTokenStore`, `IAccountEmails`, `IEmailSender`, `IFrontendLinks`) and never reference Identity or token types (architecture tests).
 - **What Identity provides:** password hashing and validation (length ≥ 10, no composition rules), lockout (5 failures → 15 min), the security stamp and, in SZ-08, the TOTP authenticator.
 - **Our own code provides:**
-  - sessions (`identity.sessions`, checked per request through Redis with a PostgreSQL fallback);
-  - the JWT access cookie and refresh tokens (rotation is atomic through one conditional `UPDATE`, with reuse detection and a short grace window);
-  - hashed, single-use account tokens (`identity.account_tokens`: password reset, email verification, invitation; atomic consumption; delivered only by `IEmailSender`, never in API responses).
+  - sessions (`identity.sessions`, checked in PostgreSQL on every request, nothing cached: S1.3 decision D-13);
+  - the JWT access cookie and refresh tokens (session row locked first, then atomic consumption through one conditional `UPDATE`; reuse detection with a 10 s grace window for the immediate predecessor). As built: [security-zone.md §5.7](../modules/security-zone.md#57-as-implemented-in-s13-authentication-api);
+  - hashed, single-use account tokens (`identity.account_tokens`: password reset, email verification, invitation; the user row locked first, then atomic consumption; delivered only by email after the issuing transaction commits, never in API responses). As built: [security-zone.md §5.8](../modules/security-zone.md#58-as-implemented-in-s14cs14e-account-tokens-email-password-reset-invitations).
 - **CSRF:** SameSite cookies, plus ASP.NET Core Antiforgery tokens (`GET /api/v1/auth/csrf`, header `X-CSRF-TOKEN`), plus `Origin`/`Referer` validation on every state-changing request.
 - **Audit write path:** `IAuditLog` writes in the same transaction as the change, with secrets removed, from S1. `audit.audit_logs` is append-only (a database trigger). The viewer comes in SZ-07.
-- **Rate limiting:** ASP.NET Core rate limiter **per instance**, plus database-backed lockout. A distributed limiter is a later decision.
+- **Rate limiting:** ASP.NET Core rate limiter **per instance**, plus database-backed lockout. A distributed limiter is a later decision. Behind a reverse proxy the client IP is taken from `X-Forwarded-For` only from trusted proxies (`ForwardedHeaders:KnownProxies` / `KnownNetworks`).
 - **Data Protection keys (D7):**
   - Persisted in PostgreSQL (`platform.data_protection_keys`) and **encrypted at rest with an X.509 certificate** (`ProtectKeysWithCertificate`).
   - Production and Staging use a certificate supplied by the hosting environment. The API refuses to start outside Development if it is missing or invalid.
@@ -340,12 +341,13 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
   - Certificate references and passwords live in User Secrets or environment configuration, never in the repository.
   - API and Worker share one fixed application name.
   - Details: [security-zone.md](../modules/security-zone.md) §5.6.
-- **`IAppDbContext`** keeps its name (unit of work). Operations that write a user, a profile and an audit event atomically use a purpose-built transaction abstraction, with Identity's store auto-save turned off.
+- **Lock order (S1.4–S1.6):** every use case that changes an account locks the user row first (`SELECT … FOR UPDATE`), then sessions, then tokens; the SuperAdmin role row is locked after the user row (status changes, admin session revocation) or alone (bootstrap). Refresh, logout and self-service session revocation lock only session rows (several in id order). Every operation that locks several sessions takes them in PostgreSQL's `uuid` order (`ORDER BY id` in the query, never .NET's `Guid` order, which differs), including sign-in and sign-out with two presented sessions through `ISessionStore.RevokeManyAsync` (S1.8; deterministic tests in `MultiSessionLockOrderTests`). This keeps sign-in, reset, invitations, status changes, session revocation and password changes free of deadlocks (concurrency tests in `PasswordResetTests`, `InvitationTests`, `UserStatusTests`, `MySessionsTests`, `AdminSessionRevokeTests`, `ChangePasswordTests`).
+- **`IAppDbContext`** keeps its name (unit of work). Operations that write a user, a profile and an audit event atomically use `ITransactionRunner`, with Identity's store auto-save turned off (`NoAutoSaveUserStore`). `ExecuteAsync` commits on success and rolls back on an exception; `ExecuteWithOutcomeAsync` commits or rolls back by an explicit `TransactionOutcome` (S1.4c), so a use case can undo its work on an expected failure, e.g. a rejected password keeps a reset or invitation link usable.
 
 ### 7.9 Localization (implemented in F4)
 
 - Request localization (`bn`, `en`) from `Accept-Language`, defaulting to the platform's default-language setting (`platform.settings`, cached and refreshed in the background). The language used is echoed in `Content-Language`. Western digits.
-- **Resources:** F4 has one shared resource, `API/Resources/ErrorMessages.resx` (English, the neutral culture) + `ErrorMessages.bn.resx`, for ProblemDetails `title`/`detail`. From S1, each module adds its own resources under `Resources/<Module>/` (English neutral `.resx` + Bangla `.bn.resx`) for business-rule and validation messages and email templates. **Error `code`s never change with the language.**
+- **Resources:** F4 has one shared resource, `API/Resources/ErrorMessages.resx` (English, the neutral culture) + `ErrorMessages.bn.resx`, for ProblemDetails `title`/`detail`. From S1, each module adds its own resources under `Resources/<Module>/` (English neutral `.resx` + Bangla `.bn.resx`) for business-rule and validation messages and email templates. As built in S1.4c, the account-email templates are embedded files next to their renderer in Infrastructure (`Email/Templates/{purpose}.{bn|en}.template`: subject, text and HTML). **Error `code`s never change with the language.**
 - FluentValidation's built-in messages follow the request culture.
 - Text input is normalized to Unicode NFC (global JSON converter).
 - `GET /api/v1/localization` (anonymous) exposes the platform default and the enabled languages.
@@ -367,6 +369,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 
 - **The API** enqueues jobs only (as a Hangfire client).
 - **The Worker** hosts the Hangfire server and recurring jobs.
+- **Email outbox (required before a production email provider, S1.4b decision 10):** use cases write the message to an outbox in the same transaction as the token, and the Worker delivers it with retries. S1.4 sends synchronously after the commit, which is acceptable only with the Development (log-only) sender. Not implemented yet.
 - Storage: PostgreSQL (`hangfire` schema).
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.

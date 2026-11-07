@@ -10,4 +10,8 @@
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="LearningPlatform.UnitTests" />
+  </ItemGroup>
+
 </Project>

@@ -6,7 +6,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace LearningPlatform.Infrastructure.Persistence.Interceptors;
 
 /// <summary>
-/// Populates audit columns on <see cref="AuditableEntity"/> instances before they are saved.
+/// Populates audit columns on <see cref="IAuditable"/> instances (including every
+/// <see cref="AuditableEntity"/>) before they are saved.
 /// </summary>
 public sealed class AuditableEntityInterceptor(ICurrentUser currentUser, TimeProvider timeProvider)
     : SaveChangesInterceptor
@@ -36,7 +37,7 @@ public sealed class AuditableEntityInterceptor(ICurrentUser currentUser, TimePro
         var now = timeProvider.GetUtcNow();
         var userId = currentUser.UserId;
 
-        foreach (var entry in context.ChangeTracker.Entries<AuditableEntity>())
+        foreach (var entry in context.ChangeTracker.Entries<IAuditable>())
         {
             if (entry.State == EntityState.Added)
             {

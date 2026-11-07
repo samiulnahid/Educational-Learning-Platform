@@ -10,8 +10,7 @@
     "openMenu": "Open menu"
   },
   "auth": {
-    "login": "Log in",
-    "register": "Create account"
+    "login": "Log in"
   },
   "footer": {
     "explore": "Explore",
@@ -23,6 +22,7 @@
     "admin": "Admin",
     "marketing": "Marketing",
     "dashboard": "Dashboard",
+    "security": "Security",
     "navigationLabel": "{panel} navigation",
     "navigationDescription": "Panel navigation links",
     "openNavigation": "Open navigation",

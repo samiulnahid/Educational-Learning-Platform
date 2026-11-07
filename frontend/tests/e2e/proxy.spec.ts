@@ -1,11 +1,16 @@
 import { expect, test, type APIRequest, type APIResponse } from "@playwright/test";
 
+import { createSession, createUser, type Role } from "./support/stub";
+
 /**
  * Language routing in src/proxy.ts, tested at the HTTP level (no browser). Redirects are not followed,
  * so status codes, Location and Set-Cookie are checked exactly.
  *
- * The platform default is `bn`: from the API when it runs, otherwise from LOCALE_FALLBACK=bn
- * (set for the e2e server in playwright.config.ts). Both are configured to the same value.
+ * The platform default is `bn`: from the (stub) API, otherwise from LOCALE_FALLBACK=bn (set for the
+ * e2e server in playwright.config.ts). Both are configured to the same value.
+ *
+ * Role panels redirect to the login page without the `lp_at` cookie (S1.7b), so the panel routing
+ * tests send a real session cookie from the test-only stub API.
  */
 const DEFAULT_LOCALE = "bn";
 const noRedirect = { maxRedirects: 0 } as const;
@@ -38,6 +43,18 @@ async function getWithoutCookieJar(
     dispose: () => context.dispose(),
   };
 }
+
+/** `lp_at=…` of a new session of a new user with `role` (stub API). */
+async function accessCookie(role: Role): Promise<string> {
+  const user = await createUser({ role });
+  return `lp_at=${(await createSession(user.id)).accessToken}`;
+}
+
+const PANEL_ROLES = {
+  "/student": "Student",
+  "/admin": "AcademicAdmin",
+  "/marketing": "Marketing",
+} as const;
 
 function localeCookie(response: APIResponse): string | undefined {
   return response
@@ -213,17 +230,18 @@ test.describe("prefixed public URLs", () => {
 });
 
 test.describe("panel URLs", () => {
-  for (const panel of ["/student", "/admin", "/marketing"]) {
+  for (const [panel, role] of Object.entries(PANEL_ROLES)) {
     test(`${panel} stays unprefixed and is rendered in the cookie language`, async ({
       request,
     }) => {
-      const byDefault = await request.get(panel, noRedirect);
+      const session = await accessCookie(role);
+      const byDefault = await request.get(panel, { ...noRedirect, headers: { Cookie: session } });
       expect(byDefault.status()).toBe(200);
       expect(await byDefault.text()).toContain(`<html lang="${DEFAULT_LOCALE}"`);
 
       const english = await request.get(panel, {
         ...noRedirect,
-        headers: { Cookie: "lp_locale=en" },
+        headers: { Cookie: `${session}; lp_locale=en` },
       });
       expect(english.status()).toBe(200);
       expect(await english.text()).toContain('<html lang="en"');
@@ -233,7 +251,10 @@ test.describe("panel URLs", () => {
   test("panels ignore Accept-Language (cookie → platform default only)", async ({ request }) => {
     const response = await request.get("/student", {
       ...noRedirect,
-      headers: { "Accept-Language": DEFAULT_LOCALE === "bn" ? "en" : "bn" },
+      headers: {
+        Cookie: await accessCookie("Student"),
+        "Accept-Language": DEFAULT_LOCALE === "bn" ? "en" : "bn",
+      },
     });
     expect(await response.text()).toContain(`<html lang="${DEFAULT_LOCALE}"`);
   });
@@ -243,7 +264,7 @@ test.describe("panel URLs", () => {
   }) => {
     const response = await request.get("/en/marketing?tab=2", {
       ...noRedirect,
-      headers: BROWSER_NAVIGATION,
+      headers: { ...BROWSER_NAVIGATION, Cookie: await accessCookie("Marketing") },
     });
     expect(response.status()).toBe(307);
     expect(location(response)).toBe("/marketing?tab=2");
@@ -283,7 +304,7 @@ test.describe("redirect chains and not-found", () => {
   test("unknown panel sub-paths are 404 in the cookie language", async ({ request }) => {
     const response = await request.get("/student/nope", {
       ...noRedirect,
-      headers: { Cookie: "lp_locale=en" },
+      headers: { Cookie: `${await accessCookie("Student")}; lp_locale=en` },
     });
     expect(response.status()).toBe(404);
     expect(await response.text()).toContain('<html lang="en"');
@@ -292,5 +313,166 @@ test.describe("redirect chains and not-found", () => {
   test("files with an extension are not handled by the proxy", async ({ request }) => {
     const response = await request.get("/icon.svg", noRedirect);
     expect(response.status()).toBe(200);
+  });
+});
+
+test.describe("session redirect (S1.7b: a hint, never authorization)", () => {
+  for (const panel of Object.keys(PANEL_ROLES)) {
+    test(`${panel} without lp_at goes to the localized login page with returnTo`, async ({
+      request,
+    }) => {
+      const response = await request.get(panel, noRedirect);
+      expect(response.status()).toBe(307);
+      expect(location(response)).toBe(
+        `/${DEFAULT_LOCALE}/login?returnTo=${encodeURIComponent(panel)}`,
+      );
+    });
+  }
+
+  test("the login language follows the cookie, never Accept-Language (panel rules)", async ({
+    request,
+  }) => {
+    const english = await request.get("/admin", {
+      ...noRedirect,
+      headers: { Cookie: "lp_locale=en", "Accept-Language": "bn" },
+    });
+    expect(location(english)).toBe("/en/login?returnTo=%2Fadmin");
+
+    const byDefault = await request.get("/admin", {
+      ...noRedirect,
+      headers: { "Accept-Language": DEFAULT_LOCALE === "bn" ? "en" : "bn" },
+    });
+    expect(location(byDefault)).toBe(`/${DEFAULT_LOCALE}/login?returnTo=%2Fadmin`);
+  });
+
+  test("a prefixed panel URL keeps its language and query, and remembers the language", async ({
+    request,
+  }) => {
+    const response = await request.get("/en/marketing?tab=2&x=a%20b", {
+      ...noRedirect,
+      headers: BROWSER_NAVIGATION,
+    });
+    expect(response.status()).toBe(307);
+    expect(location(response)).toBe(
+      `/en/login?returnTo=${encodeURIComponent("/marketing?tab=2&x=a+b")}`,
+    );
+    expect(localeCookie(response)).toMatch(/^lp_locale=en;/);
+  });
+
+  test("an over-long query string is dropped, the panel path is kept", async ({ request }) => {
+    const response = await request.get(`/student?q=${"x".repeat(3000)}`, noRedirect);
+    expect(location(response)).toBe(`/${DEFAULT_LOCALE}/login?returnTo=%2Fstudent`);
+  });
+
+  test("an empty lp_at is no session hint", async ({ request }) => {
+    const response = await request.get("/student", {
+      ...noRedirect,
+      headers: { Cookie: "lp_at=" },
+    });
+    expect(response.status()).toBe(307);
+  });
+
+  test("a present lp_at passes the proxy even when it is invalid (the API decides)", async ({
+    request,
+  }) => {
+    const response = await request.get("/student", {
+      ...noRedirect,
+      headers: { Cookie: "lp_at=forged.not.valid" },
+    });
+    expect(response.status()).not.toBe(307);
+    expect(location(response)).toBeUndefined();
+  });
+
+  test("after a silent resume without the cookie: the login form, no second resume", async ({
+    request,
+  }) => {
+    const response = await request.get("/student?tab=1&lp_resumed=1", noRedirect);
+    expect(location(response)).toBe(
+      `/${DEFAULT_LOCALE}/login?returnTo=${encodeURIComponent("/student?tab=1")}&resume=0`,
+    );
+  });
+
+  test("with the cookie, the resume marker is removed from the panel URL", async ({ request }) => {
+    const cookie = await accessCookie("Student");
+    const unprefixed = await request.get("/student?tab=1&lp_resumed=1", {
+      ...noRedirect,
+      headers: { Cookie: cookie },
+    });
+    expect(unprefixed.status()).toBe(307);
+    expect(location(unprefixed)).toBe("/student?tab=1");
+
+    const prefixed = await request.get("/en/student?lp_resumed=1", {
+      ...noRedirect,
+      headers: { Cookie: cookie },
+    });
+    expect(location(prefixed)).toBe("/student");
+  });
+
+  test("public, auth and dev pages are not affected", async ({ request }) => {
+    for (const path of ["/bn", "/en/login", "/bn/register", "/dev/health"]) {
+      const response = await request.get(path, noRedirect);
+      expect(response.status(), path).toBe(200);
+    }
+  });
+
+  test("signed-in panel responses are never publicly cacheable", async ({ request }) => {
+    const response = await request.get("/student", {
+      ...noRedirect,
+      headers: { Cookie: await accessCookie("Student") },
+    });
+    expect(response.status()).toBe(200);
+    const cacheControl = response.headers()["cache-control"] ?? "";
+    expect(cacheControl).not.toMatch(/public|s-maxage/i);
+    expect(cacheControl).toMatch(/private|no-store/i);
+  });
+});
+
+test.describe("security headers (S1.8: the same minimal set as the API)", () => {
+  const EXPECTED: [string, string][] = [
+    ["content-security-policy", "frame-ancestors 'none'"],
+    ["x-frame-options", "DENY"],
+    ["x-content-type-options", "nosniff"],
+    ["referrer-policy", "strict-origin-when-cross-origin"],
+  ];
+
+  function expectHeadersOnce(response: APIResponse, label: string) {
+    const all = response.headersArray();
+    for (const [name, value] of EXPECTED) {
+      const values = all.filter((h) => h.name.toLowerCase() === name).map((h) => h.value);
+      expect(values, `${name} on ${label}`).toEqual([value]);
+    }
+  }
+
+  test("pages, redirects, errors and static files all carry them exactly once", async ({
+    request,
+  }) => {
+    const page = await request.get("/bn", noRedirect);
+    expect(page.status()).toBe(200);
+    expectHeadersOnce(page, "a page");
+
+    // A static asset of that page (Next.js build output).
+    const asset = /\/_next\/static\/[^"']+\.js/.exec(await page.text())?.[0];
+    expect(asset).toBeTruthy();
+    const assetResponse = await request.get(asset!, noRedirect);
+    expect(assetResponse.status()).toBe(200);
+    expectHeadersOnce(assetResponse, "a static asset");
+
+    for (const [path, status] of [
+      ["/", 307], // the proxy's language redirect
+      ["/student", 307], // the proxy's session redirect
+      ["/bn/does-not-exist", 404],
+      ["/icon.svg", 200],
+    ] as const) {
+      const response = await request.get(path, noRedirect);
+      expect(response.status(), path).toBe(status);
+      expectHeadersOnce(response, path);
+    }
+
+    const panel = await request.get("/student", {
+      ...noRedirect,
+      headers: { Cookie: await accessCookie("Student") },
+    });
+    expect(panel.status()).toBe(200);
+    expectHeadersOnce(panel, "a signed-in panel page");
   });
 });

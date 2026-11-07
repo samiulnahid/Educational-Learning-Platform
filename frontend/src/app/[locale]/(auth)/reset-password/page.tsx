@@ -1,11 +1,8 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
-import { FormField } from "@/components/shared/form-field";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { AuthCard } from "@/features/auth/components/auth-card";
-import { AuthUnavailableNotice } from "@/features/auth/components/auth-unavailable-notice";
+import { TokenPasswordForm } from "@/features/auth/components/token-password-form";
 import { Link } from "@/i18n/link";
 import { enableStaticLocale } from "@/i18n/server";
 
@@ -22,7 +19,11 @@ export async function generateMetadata({
   };
 }
 
-/* Reached from the reset email in the future; the reset token arrives as a URL parameter. */
+/*
+ * Reached from the password-reset email: /{lang}/reset-password#token=…. The token is in the URL
+ * fragment, which never reaches a server; the form reads it in the browser and removes it at once.
+ * The shell is static and contains no token.
+ */
 export default async function ResetPasswordPage({
   params,
 }: {
@@ -42,20 +43,7 @@ export default async function ResetPasswordPage({
         </p>
       }
     >
-      <AuthUnavailableNotice />
-      <form aria-label={t("resetPassword.formLabel")} noValidate>
-        <fieldset disabled className="grid gap-4">
-          <FormField id="password" label={t("fields.newPassword")}>
-            {(control) => <Input type="password" autoComplete="new-password" {...control} />}
-          </FormField>
-          <FormField id="confirmPassword" label={t("fields.confirmPassword")}>
-            {(control) => <Input type="password" autoComplete="new-password" {...control} />}
-          </FormField>
-          <Button type="submit" size="lg" className="w-full">
-            {t("resetPassword.submit")}
-          </Button>
-        </fieldset>
-      </form>
+      <TokenPasswordForm flow="resetPassword" />
     </AuthCard>
   );
 }

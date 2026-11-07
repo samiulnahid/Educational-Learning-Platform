@@ -113,6 +113,8 @@ npm run infra:up      # start PostgreSQL + Redis
 npm run db:migrate    # apply the EF Core migrations (again after pulling new ones)
 ```
 
+Also once: create the local **Data Protection certificate** and store its path and password as user secrets for the API and the Worker (PowerShell steps: [backend/README.md → Data Protection certificate](backend/README.md#data-protection-certificate)). Without it, the API and the Worker refuse to start. The Worker has its own user-secret store: to run it, also set its two connection strings (same commands with `--project src/LearningPlatform.Worker`). The API also needs a **JWT signing key** in its user secrets (PowerShell steps: [backend/README.md → JWT signing key](backend/README.md#jwt-signing-key-s13)); without it the API refuses to start.
+
 **Start** (three terminals, from the repository root; the same commands work in PowerShell and Bash)
 
 ```bash

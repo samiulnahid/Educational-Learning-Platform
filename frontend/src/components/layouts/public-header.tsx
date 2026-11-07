@@ -30,11 +30,8 @@ export function PublicHeader() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
-          <Button asChild variant="ghost">
-            <Link href={publicAuthLinks.login.href}>{t(publicAuthLinks.login.labelKey)}</Link>
-          </Button>
           <Button asChild>
-            <Link href={publicAuthLinks.register.href}>{t(publicAuthLinks.register.labelKey)}</Link>
+            <Link href={publicAuthLinks.login.href}>{t(publicAuthLinks.login.labelKey)}</Link>
           </Button>
         </div>
 

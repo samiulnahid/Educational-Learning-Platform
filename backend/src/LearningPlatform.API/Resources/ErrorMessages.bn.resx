@@ -64,4 +64,97 @@
   <data name="server.unavailable.framework_title" xml:space="preserve">
     <value>সেবাটি এখন উপলব্ধ নয়</value>
   </data>
+  <data name="auth.origin_invalid.title" xml:space="preserve">
+    <value>অনুরোধের উৎস অনুমোদিত নয়</value>
+  </data>
+  <data name="auth.origin_invalid.detail" xml:space="preserve">
+    <value>এই অনুরোধটি কোনো অনুমোদিত সাইট থেকে আসেনি।</value>
+  </data>
+  <data name="auth.csrf_invalid.title" xml:space="preserve">
+    <value>নিরাপত্তা যাচাই ব্যর্থ হয়েছে</value>
+  </data>
+  <data name="auth.csrf_invalid.detail" xml:space="preserve">
+    <value>পৃষ্ঠাটি নতুন করে লোড করে আবার চেষ্টা করুন।</value>
+  </data>
+  <data name="auth.invalid_credentials.title" xml:space="preserve">
+    <value>সাইন ইন ব্যর্থ হয়েছে</value>
+  </data>
+  <data name="auth.invalid_credentials.detail" xml:space="preserve">
+    <value>ইমেইল ঠিকানা বা পাসওয়ার্ড সঠিক নয়।</value>
+  </data>
+  <data name="auth.token_invalid.title" xml:space="preserve">
+    <value>লিংকটি অবৈধ বা এর মেয়াদ শেষ হয়ে গেছে</value>
+  </data>
+  <data name="auth.token_invalid.detail" xml:space="preserve">
+    <value>নতুন একটি লিংকের অনুরোধ করে আবার চেষ্টা করুন।</value>
+  </data>
+  <data name="auth.email_unavailable.title" xml:space="preserve">
+    <value>ইমেইল পাঠানো যাচ্ছে না</value>
+  </data>
+  <data name="auth.email_unavailable.detail" xml:space="preserve">
+    <value>এই মুহূর্তে ইমেইল পাঠানো সম্ভব নয়, তাই অনুরোধটি সম্পন্ন করা যাচ্ছে না। অনুগ্রহ করে সহায়তার সাথে যোগাযোগ করুন।</value>
+  </data>
+  <data name="auth.password_policy" xml:space="preserve">
+    <value>পাসওয়ার্ডে কমপক্ষে {0}টি অক্ষর থাকতে হবে।</value>
+  </data>
+  <data name="identity.account.email_taken.title" xml:space="preserve">
+    <value>ইমেইল ঠিকানাটি ইতিমধ্যে ব্যবহৃত হচ্ছে</value>
+  </data>
+  <data name="identity.account.email_taken.detail" xml:space="preserve">
+    <value>অন্য একটি অ্যাকাউন্ট ইতিমধ্যে এই ইমেইল ঠিকানাটি ব্যবহার করছে।</value>
+  </data>
+  <data name="identity.invitation.type_forbidden.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.invitation.type_forbidden.detail" xml:space="preserve">
+    <value>এই ধরনের অ্যাকাউন্টে আমন্ত্রণ জানানোর অনুমতি আপনার নেই।</value>
+  </data>
+  <data name="identity.invitation.not_found.title" xml:space="preserve">
+    <value>আমন্ত্রণ পাওয়া যায়নি</value>
+  </data>
+  <data name="identity.invitation.not_found.detail" xml:space="preserve">
+    <value>এই অ্যাকাউন্টের জন্য কোনো অপেক্ষমাণ আমন্ত্রণ নেই।</value>
+  </data>
+  <data name="identity.user.not_found.title" xml:space="preserve">
+    <value>ব্যবহারকারী পাওয়া যায়নি</value>
+  </data>
+  <data name="identity.user.not_found.detail" xml:space="preserve">
+    <value>ব্যবহারকারীটি নেই অথবা আপনার জন্য উপলব্ধ নয়।</value>
+  </data>
+  <data name="identity.user.self_change_forbidden.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.user.self_change_forbidden.detail" xml:space="preserve">
+    <value>আপনি নিজের অ্যাকাউন্টে এটি করতে পারবেন না।</value>
+  </data>
+  <data name="identity.user.last_superadmin.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.user.last_superadmin.detail" xml:space="preserve">
+    <value>সর্বশেষ সক্রিয় SuperAdmin অ্যাকাউন্টটি পরিবর্তন করা যাবে না।</value>
+  </data>
+  <data name="identity.user.superadmin_protected.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.user.superadmin_protected.detail" xml:space="preserve">
+    <value>SuperAdmin অ্যাকাউন্ট এখানে পরিবর্তন করা যায় না।</value>
+  </data>
+  <data name="identity.user.unblock_forbidden.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.user.unblock_forbidden.detail" xml:space="preserve">
+    <value>শুধু SuperAdmin কোনো অ্যাকাউন্ট ব্লক বা আনব্লক করতে পারেন।</value>
+  </data>
+  <data name="auth.session_not_found.title" xml:space="preserve">
+    <value>সেশন পাওয়া যায়নি</value>
+  </data>
+  <data name="auth.session_not_found.detail" xml:space="preserve">
+    <value>এই সেশনটি নেই অথবা ইতিমধ্যে শেষ হয়ে গেছে।</value>
+  </data>
+  <data name="auth.password_incorrect.title" xml:space="preserve">
+    <value>পাসওয়ার্ড পরিবর্তন হয়নি</value>
+  </data>
+  <data name="auth.password_incorrect.detail" xml:space="preserve">
+    <value>বর্তমান পাসওয়ার্ডটি সঠিক নয়।</value>
+  </data>
 </root>

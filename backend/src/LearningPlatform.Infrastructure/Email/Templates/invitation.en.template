@@ -1,0 +1,27 @@
+Subject: You are invited to Educational Learning Platform
+--- text
+Hello {{name}},
+
+An account has been created for you on Educational Learning Platform.
+
+To accept the invitation and set your password, open this link:
+{{link}}
+
+The link works once and expires in {{expiry}}.
+
+If you did not expect this invitation, you can ignore this email.
+
+Educational Learning Platform
+--- html
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Your invitation</title></head>
+<body style="font-family: Arial, sans-serif; line-height: 1.5; color: #1f2937;">
+<p>Hello {{name}},</p>
+<p>An account has been created for you on Educational Learning Platform.</p>
+<p><a href="{{link}}">Accept the invitation and set your password</a></p>
+<p>The link works once and expires in {{expiry}}.</p>
+<p>If you did not expect this invitation, you can ignore this email.</p>
+<p>Educational Learning Platform</p>
+</body>
+</html>

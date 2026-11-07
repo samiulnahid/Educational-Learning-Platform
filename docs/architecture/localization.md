@@ -1,6 +1,6 @@
 # Localization Architecture: Bangla (`bn`) and English (`en`)
 
-**Status: architecture approved 2026-11-04 ([Master Instruction](../MASTER_INSTRUCTION.md) Part 21). The interface localization foundation is implemented in F4 (F4.1–F4.6). This document is the detailed reference; other documents only summarize it.** Not implemented yet: user language preferences (S1), the default-language admin setting (after SZ-03), content translations (L1 onward), emails and notifications. **All Bangla interface texts are drafts that need review by a native speaker before production** ([frontend/messages/README.md](../../frontend/messages/README.md)).
+**Status: architecture approved 2026-11-04 ([Master Instruction](../MASTER_INSTRUCTION.md) Part 21). The interface localization foundation is implemented in F4 (F4.1–F4.6). This document is the detailed reference; other documents only summarize it.** User language preferences: API in S1.3, panels in S1.7. Not implemented yet: the default-language admin setting (after SZ-03), content translations (L1 onward), emails and notifications. **All Bangla interface texts are drafts that need review by a native speaker before production** ([frontend/messages/README.md](../../frontend/messages/README.md)).
 
 The platform primarily serves students in Bangladesh. Every area supports Bangla and English, from the first authentication screen onward:
 - the public website, the Student, Admin and Marketing panels;
@@ -25,7 +25,7 @@ Translating interface labels never provides content translations. Content needs 
   - The backend keeps the settings in memory and re-reads them every `Localization:RefreshIntervalSeconds` (default 60). If the database cannot be read, the last good value (initially the configured one) is used, so errors and health checks never break. An invalid stored value falls back to the configured default.
   - `GET /api/v1/localization` (anonymous) returns `defaultLanguage` and the enabled `languages` ([API reference](../api/README.md)).
   - *Later (after SZ-03):* SuperAdmin changes it in Admin › Settings, a minimal Zone 4 page.
-- **User preference (S1, not implemented yet):** `identity.users.preferred_language_code` (nullable FK → `platform.languages`; `NULL` = follow the platform default), changed through the language switcher and `PUT /api/v1/me/language`.
+- **User preference:** `identity.users.preferred_language_code` (nullable FK → `platform.languages`; `NULL` = follow the platform default). **API implemented in S1.3:** `PUT /api/v1/me/language` accepts `bn`, `en` (enabled languages only) or `null`, and `GET /api/v1/me` returns `preferredLanguage` and `effectiveLanguage`. Using it in the panels and the switcher is S1.7.
 
 ### Language resolution order
 
@@ -58,6 +58,7 @@ Translating interface labels never provides content translations. Content needs 
 - **Fonts:** Inter (body) and Plus Jakarta Sans (headings) have no Bengali glyphs, so **Noto Sans Bengali** (`next/font`, `bengali` subset) is the fallback in both font stacks for every language. Bangla pages use a taller line height (`html:lang(bn) body { line-height: 1.65 }`).
 - **Numbers and dates:**
   - **Western digits (0–9) everywhere initially**, including mathematics and educational screens.
+  - **Times use the 24-hour clock** (the named `time` format, `23:24`; S1.7d). CLDR's Bangla day periods are the Latin "AM"/"PM", so a 12-hour time would put English text on Bangla pages.
   - Formatting goes through `formatNumber` / `formatDate` (`src/lib/format.ts`) and the named message formats, built on `Intl` with `numberingSystem: "latn"`, so Bengali numerals can be enabled later by a platform or user setting without touching components.
   - Month and weekday names follow the interface language.
 - **API clients:** both send `Accept-Language` with the current interface language (`serverApiClient` from the request locale, the browser client from `<html lang>`).

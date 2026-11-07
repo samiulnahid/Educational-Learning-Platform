@@ -15,6 +15,8 @@ export const formats = {
   dateTime: {
     short: { day: "numeric", month: "short", year: "numeric", numberingSystem: "latn" },
     long: { day: "numeric", month: "long", year: "numeric", numberingSystem: "latn" },
-    time: { hour: "numeric", minute: "2-digit", numberingSystem: "latn" },
+    // 24-hour clock (S1.7d): CLDR's Bangla day periods are the Latin "AM"/"PM", so a 12-hour time
+    // would put English text on Bangla pages. "23:24" is digits only and unambiguous in both.
+    time: { hour: "2-digit", minute: "2-digit", hourCycle: "h23", numberingSystem: "latn" },
   },
 } satisfies Formats;

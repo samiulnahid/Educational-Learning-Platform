@@ -1,0 +1,109 @@
+using LearningPlatform.Infrastructure.Persistence;
+using LearningPlatform.IntegrationTests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace LearningPlatform.IntegrationTests.Persistence;
+
+/// <summary>Own container: these tests roll the schema back and forth.</summary>
+public sealed class MigrationSafetyApiFactory : ContainersApiFactory;
+
+/// <summary>
+/// Migration safety for the S1 migrations (approved S1.1 safeguard), only against disposable
+/// containers: rolling back removes exactly the S1.1 objects and never touches the F4 localization
+/// tables, their data or their history row; the migration can be re-applied; and the idempotent
+/// deployment script can run twice.
+/// </summary>
+public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IClassFixture<MigrationSafetyApiFactory>
+{
+    private const string F4Migration = "20261104040248_Platform_AddLanguagesAndSettings";
+    private const string IdentityInitialMigration = "20261105013537_Identity_Initial";
+    private const string SessionStampMigration = "20261105062942_Identity_SessionSecurityStamp";
+
+    [Fact]
+    public async Task RollbackToF4_RemovesOnlyS1Objects_KeepsF4Data_AndCanBeReapplied()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var migrator = db.GetService<IMigrator>();
+
+        // F4 data that must survive the rollback untouched.
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
+        var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration], s1Migrations);
+
+        await migrator.MigrateAsync(F4Migration);
+
+        Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'identity'"));
+        Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'audit'"));
+        Assert.False(await ExistsAsync("SELECT 1 WHERE to_regclass('platform.data_protection_keys') IS NOT NULL"));
+        Assert.False(await ExistsAsync("SELECT 1 FROM pg_proc WHERE proname = 'reject_audit_log_change'"));
+        Assert.Equal(["bn", "en"], await ListAsync("SELECT code FROM platform.languages ORDER BY sort_order"));
+        Assert.Equal(["\"en\""], await ListAsync("SELECT value::text FROM platform.settings WHERE key = 'localization.default_language'"));
+        Assert.Equal([F4Migration], await ListAsync("SELECT migration_id FROM public.__ef_migrations_history ORDER BY migration_id"));
+
+        await migrator.MigrateAsync();
+
+        Assert.Equal([F4Migration, .. s1Migrations], await ListAsync("SELECT migration_id FROM public.__ef_migrations_history ORDER BY migration_id"));
+        Assert.True(await ExistsAsync("SELECT 1 FROM pg_constraint WHERE conname = 'ck_sessions_security_stamp_hash_length'"));
+        Assert.Equal(["4"], await ListAsync("SELECT count(*)::text FROM identity.roles"));
+        Assert.Equal(["\"en\""], await ListAsync("SELECT value::text FROM platform.settings WHERE key = 'localization.default_language'"));
+    }
+
+    [Fact]
+    public async Task IdempotentScript_RunTwiceOnAnEmptyDatabase_CreatesTheSchemaOnce()
+    {
+        string script;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            script = scope.ServiceProvider.GetRequiredService<AppDbContext>()
+                .GetService<IMigrator>()
+                .GenerateScript(options: MigrationsSqlGenerationOptions.Idempotent);
+        }
+
+        var database = $"idempotent_{Guid.NewGuid():N}";
+        await ExecuteAsync(factory.PostgresConnectionString, $"CREATE DATABASE {database}");
+        var target = new NpgsqlConnectionStringBuilder(factory.PostgresConnectionString) { Database = database }.ConnectionString;
+
+        await ExecuteAsync(target, script);
+        await ExecuteAsync(target, script);
+
+        Assert.Equal(["3"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.True(await ExistsAsync(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'sessions' AND column_name = 'security_stamp_hash' AND is_nullable = 'NO'",
+            target));
+        Assert.Equal(["4"], await ListAsync("SELECT count(*)::text FROM identity.roles", target));
+        Assert.Equal(["2"], await ListAsync("SELECT count(*)::text FROM platform.languages", target));
+        Assert.True(await ExistsAsync("SELECT 1 FROM pg_trigger WHERE tgname = 'trg_audit_logs_append_only'", target));
+    }
+
+    private async Task<bool> ExistsAsync(string sql, string? connectionString = null) =>
+        (await ListAsync(sql, connectionString)).Count > 0;
+
+    private async Task<List<string>> ListAsync(string sql, string? connectionString = null)
+    {
+        await using var connection = new NpgsqlConnection(connectionString ?? factory.PostgresConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        var values = new List<string>();
+        while (await reader.ReadAsync())
+        {
+            values.Add(reader.IsDBNull(0) ? "1" : reader.GetValue(0).ToString()!);
+        }
+
+        return values;
+    }
+
+    private static async Task ExecuteAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+}

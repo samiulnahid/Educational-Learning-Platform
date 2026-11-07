@@ -1,9 +1,21 @@
 using LearningPlatform.Application.Common.Abstractions;
+using LearningPlatform.Application.Common.Auditing;
+using LearningPlatform.Application.Identity.Accounts;
+using LearningPlatform.Application.Identity.Authentication;
+using LearningPlatform.Infrastructure.Auditing;
+using LearningPlatform.Infrastructure.Identity;
+using LearningPlatform.Infrastructure.Identity.Sessions;
+using LearningPlatform.Infrastructure.Identity.Users;
+using LearningPlatform.Application.Identity.Users;
+using LearningPlatform.Application.Identity.Me.Sessions;
 using LearningPlatform.Application.Common.Localization;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Infrastructure.Caching;
+using LearningPlatform.Infrastructure.Email;
+using LearningPlatform.Infrastructure.Identity.AccountTokens;
 using LearningPlatform.Infrastructure.Persistence;
 using LearningPlatform.Infrastructure.Persistence.Interceptors;
+using LearningPlatform.Infrastructure.Platform.DataProtection;
 using LearningPlatform.Infrastructure.Platform.Localization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -19,9 +31,12 @@ public static class DependencyInjection
     public const string ReadyHealthCheckTag = "ready";
 
     /// <summary>
-    /// Registers persistence, Redis and other infrastructure services.
+    /// Registers persistence, the audit write path, Identity's core services, Redis, Data Protection
+    /// and other infrastructure services. The host registers <see cref="ICurrentUser"/> and
+    /// <see cref="IRequestContext"/>.
     /// Requires <c>ConnectionStrings:Postgres</c> and <c>ConnectionStrings:Redis</c>
-    /// (env vars <c>ConnectionStrings__Postgres</c> / <c>ConnectionStrings__Redis</c> or user-secrets).
+    /// (env vars <c>ConnectionStrings__Postgres</c> / <c>ConnectionStrings__Redis</c> or user-secrets),
+    /// the Data Protection certificate settings (<c>DataProtection:Certificate:*</c>) and <c>Frontend:BaseUrl</c>.
     /// </summary>
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
@@ -41,9 +56,24 @@ public static class DependencyInjection
         });
 
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
+        services.AddScoped<ITransactionRunner, TransactionRunner>();
+        services.AddScoped<IAuditLog, EfAuditLog>();
+
+        services.AddIdentityCoreServices();
+        services.AddScoped<IUserAccountService, UserAccountService>();
+        services.AddScoped<IUserReadQueries, UserReadQueries>();
+        services.AddScoped<ISessionStore, SessionStore>();
+        services.AddScoped<ISessionReadQueries, SessionReadQueries>();
+        services.AddScoped<ISessionValidator, SessionValidator>();
+        services.AddScoped<IPasswordSignInService, PasswordSignInService>();
+        services.AddScoped<ISessionRefreshService, SessionRefreshService>();
+        SessionLifetimeOptions.Register(services, configuration);
+        AccountTokenOptions.Register(services, configuration);
+        services.AddEmail(configuration);
 
         services.AddRedis(redisConnectionString);
         services.AddLocalizationSettings(configuration);
+        services.AddPlatformDataProtection(configuration);
 
         return services;
     }

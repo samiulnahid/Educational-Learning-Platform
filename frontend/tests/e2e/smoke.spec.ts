@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-import { catalogs, format, isMobile, LOCALES, trackBrowserErrors, useLocale } from "./support/i18n";
+import { catalogs, format, isMobile, LOCALES, trackBrowserErrors } from "./support/i18n";
+import { openPage, ROLE_FOR_PANEL, signInAs } from "./support/stub";
 
 /**
  * Smoke tests for every existing page and its interactions, run in Bangla and English. Expected
  * texts come from the message catalogs; a few literal English anchors at the end guard the catalogs
- * themselves. Public/auth pages use /{locale}/... URLs, panels the `lp_locale` cookie.
+ * themselves. Public/auth pages use /{locale}/... URLs, panels the `lp_locale` cookie. Panels are
+ * behind the session check, so their tests sign in first (test-only stub API).
  */
 
 /** Panel/dev URLs: /student, /admin/x, /marketing?y (never with a language prefix). */
@@ -71,20 +73,49 @@ for (const locale of LOCALES) {
   });
 
   test.describe(`${locale}: auth pages`, () => {
+    test("/login renders a working form", async ({ page }) => {
+      const errors = trackBrowserErrors(page);
+      await page.goto(`/${locale}/login`);
+
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(auth.login.title);
+      const form = page.getByRole("form", { name: auth.login.formLabel });
+      await expect(form.getByRole("button", { name: auth.login.submit })).toBeEnabled();
+      expect(errors).toEqual([]);
+    });
+
+    test("/register explains that accounts are created by invitation", async ({ page }) => {
+      const errors = trackBrowserErrors(page);
+      await page.goto(`/${locale}/register`);
+
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(auth.register.title);
+      await expect(page.getByText(auth.register.invitationHelp)).toBeVisible();
+      await expect(page.getByRole("form")).toHaveCount(0);
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+      expect(errors).toEqual([]);
+    });
+
+    test("/forgot-password renders a working form", async ({ page }) => {
+      const errors = trackBrowserErrors(page);
+      await page.goto(`/${locale}/forgot-password`);
+
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(auth.forgotPassword.title);
+      const form = page.getByRole("form", { name: auth.forgotPassword.formLabel });
+      await expect(form.getByRole("button", { name: auth.forgotPassword.submit })).toBeEnabled();
+      expect(errors).toEqual([]);
+    });
+
+    // Without the link's #token, the token pages explain that the email link is needed.
     for (const [path, texts] of [
-      ["/login", auth.login],
-      ["/register", auth.register],
-      ["/forgot-password", auth.forgotPassword],
       ["/reset-password", auth.resetPassword],
+      ["/accept-invitation", auth.acceptInvitation],
     ] as const) {
-      test(`${path} renders a disabled form with a notice`, async ({ page }) => {
+      test(`${path} without a link asks for the email link`, async ({ page }) => {
         const errors = trackBrowserErrors(page);
         await page.goto(`/${locale}${path}`);
 
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(texts.title);
-        await expect(page.getByText(auth.shared.unavailableTitle)).toBeVisible();
-        const form = page.getByRole("form", { name: texts.formLabel });
-        await expect(form.getByRole("button", { name: texts.submit })).toBeDisabled();
+        await expect(page.getByText(texts.missingTitle)).toBeVisible();
+        await expect(page.getByRole("form")).toHaveCount(0);
         expect(errors).toEqual([]);
       });
     }
@@ -94,12 +125,8 @@ for (const locale of LOCALES) {
     for (const area of ["student", "admin", "marketing"] as const) {
       const panel = navigation.panels[area];
 
-      test(`${area} panel: navigation, aria-current and breadcrumbs`, async ({
-        page,
-        context,
-        baseURL,
-      }) => {
-        await useLocale(context, baseURL, locale);
+      test(`${area} panel: navigation, aria-current and breadcrumbs`, async ({ page, context }) => {
+        await signInAs(context, ROLE_FOR_PANEL[`/${area}`], { language: locale });
         const errors = trackBrowserErrors(page);
         await page.goto(`/${area}`);
 
@@ -165,7 +192,12 @@ test.describe("English anchors", () => {
     );
     await page.goto("/en/login");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Log in");
-    await expect(page.getByText("Accounts are not available yet")).toBeVisible();
+    await page.goto("/en/register");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Accounts are created by invitation",
+    );
+    await page.goto("/en/forgot-password");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Forgot your password?");
     await page.goto("/en/this-page-does-not-exist");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
   });
@@ -176,14 +208,26 @@ test("internal links on every page resolve and use the right URL shape", async (
   request,
 }, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "Link targets do not depend on the viewport.");
-  const pages = ["", "/login", "/register", "/forgot-password", "/reset-password"].flatMap(
-    (path) => [`/bn${path}`, `/en${path}`],
+  const pages = [
+    "",
+    "/login",
+    "/register",
+    "/forgot-password",
+    "/reset-password",
+    "/accept-invitation",
+  ].flatMap((path) => [`/bn${path}`, `/en${path}`]);
+  pages.push(
+    "/student",
+    "/admin",
+    "/marketing",
+    "/student/security",
+    "/admin/security",
+    "/marketing/security",
   );
-  pages.push("/student", "/admin", "/marketing");
   const targets = new Set<string>();
 
   for (const path of pages) {
-    await page.goto(path);
+    await openPage(page, path, path.startsWith("/en") ? "en" : "bn");
     // Ordinary links (the language switcher is checked separately: it points to /{lang}/... on purpose).
     const hrefs = await page
       .locator("a[href^='/']:not([hreflang])")

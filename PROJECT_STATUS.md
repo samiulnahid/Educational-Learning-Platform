@@ -1,6 +1,6 @@
 # Project Status
 
-_Last updated: 2026-11-04_
+_Last updated: 2026-11-07 (project paused after S1.8b A1; handover in [`docs/handover/`](docs/handover/SESSION_CONTINUATION_PROMPT.md))_
 
 ## Status Summary
 
@@ -10,23 +10,23 @@ This file records the **actual** state of the project, not the empty-folder temp
 |---|---|
 | Project | Educational Learning Platform (`LearningPlatform`) |
 | Master Instruction | Created and verified: `docs/MASTER_INSTRUCTION.md` |
-| Current phase | **Phase 0: Foundation.** F0–F3, Step 5 and S1-00 (architecture) are done and approved. **F4 Localization Foundation completed (F4.1–F4.6, 2026-11-04):** all six phases reviewed, approved and committed locally. S1 has **not** started. Next: the S1-00 readiness audit, after explicit approval. |
+| Current phase | **Phase 0: Foundation.** F0–F3, Step 5 and S1-00 (architecture) are done and approved. **F4 Localization Foundation completed (F4.1–F4.6, 2026-11-04):** all six phases reviewed, approved and committed. **S1 (Security Zone) implementation closed 2026-11-07** (S1.1–S1.8 approved; **S1 operational closure is pending**: S1.8b A1 completed 2026-11-07, A2–A6 pending): S1-00 readiness audit and decisions S1-A–S1-K approved (2026-11-05); **S1.1 (identity persistence and Data Protection) completed 2026-11-05:** implemented, verified, and its migration applied to the local database. **S1.2 (SuperAdmin bootstrap and audit write path) completed 2026-11-05** (reviewed and approved). **S1.3 (authentication API) completed 2026-11-05** (S1.3a–S1.3g; all verification passed). **S1.4 (account tokens, email, password reset, invitations) completed 2026-11-06** (S1.4a–S1.4e approved; S1.4f approved); **S1.5 (user management) completed 2026-11-06** (approved). **S1.6 (sessions and account security) completed 2026-11-06** (approved). **S1.7 (frontend authentication) completed 2026-11-07 (approved):** S1.7a (frontend authentication foundation), S1.7b (login, session resume, panel guards, user menu and sign-out), S1.7c (forgot password, password reset, invitation acceptance, with the shared request-time fix) and S1.7d (Profile › Security, with the 24-hour time format) all approved; the planned S1.7e/S1.7f were folded into them. **S1.8 (hardening) completed 2026-11-07 (approved):** database-ordered multi-session locking for sign-in and sign-out, minimal security headers, `application/problem+json` for every error, replaced session ids in `auth.sign_in`. **S1.8b** (verification against the real API): **A1 completed 2026-11-07** (verified backup and disposable restore test, migration SQL generated for review; nothing applied); **A2–A6 pending**. **Project paused 2026-11-07:** handover in `docs/handover/`. |
 | Monorepo foundation (F0) | **Completed.** `frontend/`, `backend/`, `database/`, `infrastructure/`, `docs/`, root files and architecture docs exist. |
 | Backend foundation (F1) | **Completed.** 8 projects, Clean Architecture references, DI, EF Core + Npgsql wiring, error handling, logging, versioning, Swagger, health checks. |
 | .NET 10 migration (F1.1) | **Completed.** net10.0, SDK 10.0.114 |
 | Frontend | **Foundation (F2) + API integration (Step 5).** Next.js 16.4 + React 19.3 + TypeScript 6.0 + Tailwind 4.3 + shadcn/ui. Public home page, auth page UI (disabled), Student/Admin/Marketing panel shells, design system, shared states. API client with generated OpenAPI types (`npm run api:types`), `services/system.ts`, development-only `/dev/health` page that calls the API from the server and from the browser. **Bangla/English (F4):** `next-intl`, `/bn` and `/en` public/auth URLs, unprefixed panels (`lp_locale` cookie, written by page loads only), language switcher, all interface text in `messages/{bn,en}` (6 namespaces, 171 keys); reference: `docs/architecture/localization.md`. **Bilingual (F4.3–F4.4):** `next-intl`, `/bn` and `/en` public/auth URLs, unprefixed panels (cookie `lp_locale`), language switcher, and all interface text in `messages/{bn,en}` (6 namespaces, 171 keys). Bangla texts are drafts pending native-speaker review. No business features, no real auth. See `frontend/README.md`. |
-| Database | **PostgreSQL 18.6 runs in Docker** (host port 5433), the only local database for this project. The API connects to it, and `/health/ready` checks it. **First migration (F4.2):** `20261104040248_Platform_AddLanguagesAndSettings` (`platform.languages`, `platform.settings`). It is applied with `npm run db:migrate`. |
+| Database | **PostgreSQL 18.6 runs in Docker** (host port 5433), the only local database for this project. The API connects to it, and `/health/ready` checks it. **First migration (F4.2):** `20261104040248_Platform_AddLanguagesAndSettings` (`platform.languages`, `platform.settings`), applied locally. **S1.1 migration** `20261105013537_Identity_Initial` (schemas `identity`, `audit`, table `platform.data_protection_keys`): verified in disposable containers, then **applied to the local database on 2026-11-05** after a verified backup. **Both migrations are applied locally.** **S1.3 migration** `20261105062942_Identity_SessionSecurityStamp` (`identity.sessions.security_stamp_hash`): verified in disposable containers only, **not applied locally**; it is required before signing in against the local database (backup and separate approval first). **S1.8b A1 (2026-11-07):** verified backup `D:\My Dream\backups\learning-platform\learning_platform-pre-S1.8b-20261107T022454Z.dump`; the migration is **still not applied** (A2 pending). The local database has **0 users** and no SuperAdmin (bootstrap not run). Migrations are applied with `npm run db:migrate`. |
 | Infrastructure | **Local Docker Compose (F3):** `infrastructure/docker/compose.yaml` with PostgreSQL 18.6, Redis 8.10.3 and optional pgAdmin 9.19 (`tools` profile), bound to 127.0.0.1, named volumes. Redis is wired into the backend (shared connection + readiness check). **Not yet:** Dockerfiles (API, Worker, frontend), Hangfire, CI. See `infrastructure/README.md`. |
 | API | Platform endpoints only, on **http://localhost:15080**: `/health/live`, `/health/ready`, `GET /api/v1/system/info`, `GET /api/v1/system/health` (typed, sanitized), `GET /api/v1/localization` (F4), Swagger (Development). Request localization (`Accept-Language` → platform default, `Content-Language`), localized ProblemDetails, NFC input. Global FluentValidation action filter; CORS restricted to explicit origins (dev 15300, e2e 15400). See `docs/api/README.md`. |
 | Business modules | **Not started.** Approved order (F4 done): S1 (SZ-01/02/06) → S2 (SZ-03/07/08) → L1 (LZ-01) → S4 (SZ-04) → S3 (SZ-05) → remaining L → P. See `docs/modules/module-roadmap.md`. |
-| Tests | F4.5, 2026-11-04: backend `npm run test:backend` **84 passed** (37 unit + 47 integration, Testcontainers included). Frontend `npm run test:e2e` **120 passed, 3 skipped by design** (desktop, mobile, proxy) in each of 5 consecutive runs; `npm run test:e2e:api` **5 passed**. The formerly intermittent switcher test is fixed (root cause in `proxy.ts`, see "F4.5" below). |
-| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. `origin/main` is at `c2fbb63` (Step 5). **Checkpoint 2026-11-04:** as of the checkpoint commit `46e2076`, local `main` is **6 commits ahead**, all approved and committed locally, **not pushed** (push pending, not yet authorized): `16b5abf` S1-00 docs, `a72c130` F4.1 route moves, `7604ebe` F4.1–F4.4, `dd37f37` F4.5 (proxy fix + bilingual tests), `4803974` F4.6 (documentation), `46e2076` project checkpoint. Working tree clean. |
+| Tests | **S1.8, 2026-11-07 (latest):** backend `dotnet test` **1,063 passed, 0 skipped** (442 unit + 621 integration); `npm run check` passed; frontend `test:unit` 115 passed, `test:e2e` 307 passed, 3 skipped. `test:e2e:api` last run in S1.7a (5 passed). Earlier: S1.3g, 2026-11-05: backend `dotnet test` **527 passed** (220 unit + 307 integration, Testcontainers included); `npm run check` passed; frontend `test:e2e` 120 passed, 3 skipped; `test:e2e:api` 5 passed. S1.2, 2026-11-05: backend `dotnet test` **259 passed** (163 unit + 96 integration, Testcontainers included); frontend `test:e2e` 120 passed, 3 skipped. S1.1, 2026-11-05: backend `npm run test:backend` **121 passed** (52 unit + 69 integration). F4.5, 2026-11-04 (frontend; unchanged and re-verified in S1.1): Frontend `npm run test:e2e` **120 passed, 3 skipped by design** (desktop, mobile, proxy) in each of 5 consecutive runs; `npm run test:e2e:api` **5 passed**. The formerly intermittent switcher test is fixed (root cause in `proxy.ts`, see "F4.5" below). |
+| Source control | Branch `main`. Remote `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`. **All seven F4-era commits are pushed: `origin/main` is at `2c89caa`** (verified 2026-11-05 with `git ls-remote origin refs/heads/main`; pushed 2026-11-04 20:19 +0600): `16b5abf` S1-00 docs, `a72c130` F4.1 route moves, `7604ebe` F4.1–F4.4, `dd37f37` F4.5 (proxy fix + bilingual tests), `4803974` F4.6 (documentation), `46e2076` project checkpoint, `2c89caa` checkpoint correction. Local `main` is level with `origin/main`. **All S1 work (S1.1–S1.8) is uncommitted** in the working tree (2026-11-07: 84 tracked changes, 264 untracked files; HEAD `2c89caa`). Commit only when the owner asks. |
 | F2 (Frontend Foundation, "Step 3") | **Done and reviewed (2026-11-03).** Commit `aa188bd feat(frontend): implement F2 frontend foundation`, pushed. Details in "F2: Frontend Foundation" below. |
 | Step 5 (Frontend ↔ backend integration) | **Implemented, verified and approved (2026-11-04).** Committed as `c2fbb63 feat(integration): connect Next.js frontend with ASP.NET Core API` and pushed. Details in "Step 5: Frontend and Backend Integration" below. |
 | F3 (Local Infrastructure, "Step 4") | **Implemented, verified and reviewed (2026-11-03).** Committed (`813a068`) and pushed. Approved scope: Compose (PostgreSQL, Redis, optional pgAdmin), backend Redis support, Testcontainers tests, docs. Out of scope by decision: Dockerfiles, frontend standalone output, CI, Hangfire, migrations. Details in "F3: Local Infrastructure" below. |
 | Project root | `D:\My Dream\Educational-Learning-Platform` (renamed 2026-11-03, see below) |
 | Known issues | Panels are reachable without login until authentication exists. Localization limitations (draft Bangla texts pending native-speaker review, the 404/`/dev/health`/panel title gaps, e2e coverage gaps): `docs/architecture/localization.md` §9. Windows reserves TCP port blocks below 15000 on this machine, so all app ports are above 15000 (note #12); the Docker ports 5433/6379/5050 are below it and could be reserved after a reboot (override in `.env`). |
-| Next step | **S1-00 readiness audit** (not yet performed; read-only), only after explicit approval; then S1 implementation after approval. Approved order: **F4 (done) → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules.** Pushing the 5 local commits needs separate approval. |
+| Next step | **S1.8b A2** (apply `20261105062942_Identity_SessionSecurityStamp` to the local database), only after fresh explicit approval; then A3 (bootstrap, run by the user), A4 (API start, anonymous checks), A5 (signed-in browser checks, by the user), A6 (read-only verification, docs, S1 operational closure). Resume with `docs/handover/SESSION_CONTINUATION_PROMPT.md`; sequence and concerns in `docs/handover/NEXT_STEPS.md`. Approved order: **F4 (done) → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules.** |
 
 ### Folder rename (2026-11-03): completed
 
@@ -42,7 +42,7 @@ This file records the **actual** state of the project, not the empty-folder temp
 
 | Completed | In progress | Pending |
 |---|---|---|
-| F0, F1, F1.1 (approved), Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init), folder rename, GitHub remote, F2 (reviewed), F3 (reviewed), Step 5, S1-00 (architecture), F4 (F4.1–F4.6) | – | Deferred from F3: Dockerfiles (API, Worker, frontend), CI, Hangfire. Modules: S1–S3, L1–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
+| F0, F1, F1.1 (approved), Master Instruction, foundation audit and reconciliation (docs D1–D6, Decision I3, git init), folder rename, GitHub remote, F2 (reviewed), F3 (reviewed), Step 5, S1-00 (architecture), F4 (F4.1–F4.6), S1.1–S1.8 (approved), S1.8b A1 | S1.8b (A1 done; A2–A6 pending; paused 2026-11-07) | S1 operational closure. Deferred from F3: Dockerfiles (API, Worker, frontend), CI, Hangfire. Modules: S2, L1, S4, S3, L2–L9, P1–P5; Zones 4–6 later; Zones 7–9 future only |
 
 ## Completed Steps
 
@@ -176,6 +176,476 @@ This file records the **actual** state of the project, not the empty-folder temp
   - The relative-link and anchor check of all 17 Markdown files passed (74 links, none broken; the checker was confirmed to detect a broken anchor).
   - The final scan for "from F4", "added in F4", "no migrations", plan-era font and folder statements found nothing outside dated history entries of this file.
 - **Not changed:** application code, tests, configuration, database, migrations, infrastructure and `MASTER_INSTRUCTION.md`. Known issues are carried over unchanged (`localization.md` §9). Nothing committed or pushed.
+
+### S1: Security Zone (in progress, from 2026-11-05)
+
+Design: `docs/modules/security-zone.md` (decisions D1–D18 and S1-A–S1-K, §2a). Milestones S1.1–S1.8, each reviewed and approved before the next.
+
+| Milestone | Scope | Status |
+|---|---|---|
+| S1-00 | Readiness audit, final decisions, safeguards (migration safety, refresh-token concurrency, certificate setup) | Approved 2026-11-05 |
+| **S1.1** | Identity persistence and Data Protection | **Completed 2026-11-05** (implemented, verified, migration applied locally) |
+| **S1.2** | SuperAdmin bootstrap and audit write path | **Completed 2026-11-05** (reviewed and approved; no migration; bootstrap not run on the local database) |
+| **S1.3** | Authentication API | **Completed 2026-11-05** (S1.3a–S1.3g; migration verified in containers, not applied locally) |
+| **S1.4** | Account tokens, email, password reset, invitations | **Completed 2026-11-06** (S1.4a–S1.4f approved). No migration; nothing run against the local database |
+| **S1.5** | User management: list, details, status changes | **Completed 2026-11-06** (S1.5a–S1.5c approved). Backend only; no migration; nothing run against the local database |
+| **S1.6** | Sessions and account security | **Completed 2026-11-06** (approved). Backend only; no migration; nothing run against the local database |
+| **S1.7** | Frontend authentication | **Completed 2026-11-07** (S1.7a–S1.7d approved; S1.7e/S1.7f folded into them). Admin › Users excluded |
+| **S1.8** | Hardening | **Completed 2026-11-07** (approved). Backend and frontend; no migration, no new package |
+| S1.8b | Real-API verification | **A1 completed 2026-11-07** (PASS with concerns: verified backup, disposable restore test, migration SQL for review). **A2–A6 pending** (migration, bootstrap, API start, signed-in checks, closure) |
+
+**Recorded follow-up for S1.5 (from the S1.4d final review, 2026-11-06), done in S1.5b:** when an account's status changes (blocked, disabled, suspended, deleted), supersede its outstanding password-reset tokens in the same transaction. Since S1.4d, a reset token presented for an ineligible account is used up for good (`auth.password_reset_failed`), but a link that is never presented stays valid until it expires (60 minutes) and would work again if the account were reactivated within that time.
+
+#### S1.8: hardening (completed 2026-11-07, approved)
+
+Design as implemented: `docs/modules/security-zone.md` §5.11. No migration, no new package, no API contract change. Nothing touched the local development database: every test used a disposable Testcontainers database or the test-only stub API.
+
+- **Approved decisions (2026-11-07):**
+  1. Database-side lock order through `ISessionStore.RevokeManyAsync`, never sorting Guids in .NET.
+  2. Real-API verification kept separate as **S1.8b**.
+  3. Minimal security headers on frontend and API.
+  4. `application/problem+json` for malformed-JSON errors without internal details.
+  5. The ids of sessions revoked by a sign-in in the `auth.sign_in` metadata.
+- **Lock order:**
+  - `ISessionStore.RevokeManyAsync` (Application interface; implemented in `SessionStore`) sorts the ids in PostgreSQL (`ORDER BY id`, uuid order), then locks and revokes each still-active session through `SessionFamily` (session row, then its refresh tokens). It returns the revoked sessions with their owners.
+  - `LoginHandler` and `LogoutHandler` use it for the two sessions a browser can present (access and refresh cookie). Before, they revoked them one by one in arbitrary order, which could deadlock with revoke-others, password change, password reset, status change or administrator revocation (a `500`, nothing partial committed).
+  - Logout still writes one `auth.sign_out` per session actually ended, each with its `sessionId` and owner.
+  - No retry policy was added.
+- **Sign-in audit:** `auth.sign_in` metadata gains `replacedSessionIds` (ids only, never tokens) beside `replacedSessions`.
+- **Security headers** on every API response (`SecurityHeadersMiddleware`, first in the pipeline, added when the response starts so error responses keep them, never duplicated) and every frontend response (`next.config.ts` `headers()`, which also covers proxy redirects, 404s and static files):
+  - `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`;
+  - `Referrer-Policy: strict-origin-when-cross-origin`. `no-referrer` was ruled out: it would make same-origin POSTs send `Origin: null`, which the Origin check rejects under the one-host topology.
+  - The full CSP stays in SZ-08.
+- **Error content type:**
+  - **Measured scope:** not only the malformed-JSON `400` but every controller `Result` error was labelled `application/json`, by `[Produces("application/json")]` on `ApiControllerBase`. Fixing all controller error responses (not only malformed JSON) was **approved 2026-11-07 as a justified scope extension** of decision 4.
+  - **Fix:** a global `ProblemDetailsContentTypeFilter` (registered as an instance so its order applies after `[Produces]`) labels every ProblemDetails result `application/problem+json`; success bodies stay `application/json`. `AllowInputFormatterExceptionMessages = false` keeps System.Text.Json exception text out of responses.
+  - **Unchanged:** `[Produces]` stays, so the OpenAPI document and `schema.ts` are unchanged; the document still lists `application/json` for error bodies until it can be regenerated (S1.8b). The frontend client is unaffected: it parses any JSON content type.
+- **Files:**
+  - **New:**
+    - backend `src/LearningPlatform.API/Common/Security/SecurityHeadersMiddleware.cs`, `src/LearningPlatform.API/Common/ErrorHandling/ProblemDetailsContentTypeFilter.cs`;
+    - tests `tests/LearningPlatform.IntegrationTests/Security/MultiSessionLockOrderTests.cs`, `tests/LearningPlatform.IntegrationTests/Platform/SecurityHeadersTests.cs`.
+  - **Modified:**
+    - backend: `ISessionStore.cs`, `SessionStore.cs`, `LoginHandler.cs`, `LogoutHandler.cs`, `ServiceCollectionExtensions.cs`, `WebApplicationExtensions.cs`;
+    - tests: the seven unit-test `ISessionStore` fakes (`LoginHandlerTests` and `RefreshAndLogoutHandlerTests` now assert one batch and the audit ids), `Platform/ValidationTests.cs` (content-type tests and two probe actions);
+    - frontend: `next.config.ts`, `tests/e2e/proxy.spec.ts` (header test);
+    - docs: `docs/modules/security-zone.md` (status, D10, sign-in and sign-out, §5.10 concurrency, the audit-table note, §8 SZ-08, §13 tests, §14 risks, new §5.11), `docs/architecture/backend-architecture.md` (lock order), `docs/modules/module-roadmap.md` (status).
+- **Tests added:**
+  - **Functional:** sign-in with access and refresh cookies of different sessions; signing in as another account on a shared browser; sign-in without presented sessions; logout with two sessions of one user with one `auth.sign_out` each.
+  - **Deterministic interleavings:** for sign-in and for logout. A raw transaction holds the lower session, the request is observed waiting in `pg_stat_activity`, then the higher session is requested.
+  - **Stress:** 8 variants × 8 rounds, sign-in or logout with two presented sessions racing revoke-others, a password change, a status change and an administrator revocation. No `5xx`, and both presented sessions and their refresh tokens always end.
+  - **API security headers:** a success, a routing 404, a 401 challenge, an Origin 403, a controller `Result` error, an exception-handler 500 (which reveals nothing of the exception), a health endpoint.
+  - **Frontend security headers:** a page, a static asset, the proxy's language and session redirects, a 404, a signed-in panel page.
+  - **Content types:** four unreadable bodies are `application/problem+json` `validation.failed` with no parser details; `Result` errors are `problem+json` while success stays `application/json`.
+- **Mutation checks: 6 of 6 caught, every file restored and verified byte for byte, no timeouts:**
+  - **unordered locking restored** (the handler's order): both deterministic tests and stress variants fail (6 failures);
+  - replaced session ids removed from the audit (3);
+  - the content-type filter removed (5);
+  - parser exception messages re-enabled (3);
+  - the API header middleware removed (7);
+  - the frontend `headers()` removed (the frontend header test fails).
+- **Verification:**
+  - backend `dotnet build` 0 warnings, 0 errors; `dotnet test` **1,063 passed, 0 skipped** (442 unit + 621 integration; 1,035 before);
+  - root `npm run check` passed (backend build, Prettier, `i18n:check` 277 keys, ESLint, typecheck);
+  - frontend `test:unit` 115 passed; `test:e2e` **307 passed, 3 skipped** (the viewport-conditional ones), and the Next.js server output had no lines;
+  - Markdown links 97 checked, 0 problems; `git diff --check` exit 0.
+  - **Startup:** the API and Worker were not started as processes, because a Development start connects to the local database, which this step must not touch. Instead `ApiCompositionTests` and `WorkerCompositionTests` (DI graphs with scope and build validation, two environments) passed, and every HTTP integration test boots the full API host and pipeline, including the new middleware and filter, on a disposable container.
+  - The local database was not queried or changed in this step: no snapshot query either, since it would have connected.
+- **Accepted residual risks** (security-zone §14):
+  - a session created by a sign-in completing during revoke-others survives;
+  - per-instance rate limits;
+  - no retry policy for database errors (a `500`, by design);
+  - the OpenAPI error content type (until S1.8b);
+  - the stub-only frontend verification (until S1.8b);
+  - the synchronous Development email sender (an outbox is required before go-live).
+- **Deferred:**
+  - **with SZ-08 (S2):** 2FA and the full CSP, required before go-live;
+  - **separate decisions:** session, token and audit retention and cleanup; distributed rate limiting; production cookie, HTTPS and trusted-proxy values;
+  - **other milestones:** the Admin › Users frontend; account deletion; role changes; profile editing; manual unlocking; Dockerfiles, CI and Hangfire;
+  - **content:** the native-speaker review of the Bangla texts.
+- **S1.8b:** see "S1.8b: real-API verification" below.
+
+#### S1.8b: real-API verification (A1 completed 2026-11-07; A2–A6 pending; project paused)
+
+Full handover: `docs/handover/` (`S1_FINAL_HANDOVER.md`, `CURRENT_PROJECT_STATE.md`, `NEXT_STEPS.md`, `SESSION_CONTINUATION_PROMPT.md`).
+
+- **A1 (completed 2026-11-07, PASS with concerns; read-only on the working database):**
+  - Target confirmed: container `learning-platform-postgres-1`, PostgreSQL 18.6, `learning_platform`, `127.0.0.1:5433`, volume `learning-platform_postgres-data` (not the Windows instance on 5432).
+  - Baseline: 2 migrations (`Platform_AddLanguagesAndSettings`, `Identity_Initial`); roles 4, languages 2, settings 1, Data Protection keys 1; every other table 0 (users, sessions, audit rows 0).
+  - Backup `D:\My Dream\backups\learning-platform\learning_platform-pre-S1.8b-20261107T022454Z.dump` (custom format, 33,373 bytes, SHA256 `799C0A7D8D5D1A1727710531BE84506F461C8D4197BCC9FA85E6C35627D0859D`); `pg_restore --list` OK; restored into a disposable PostgreSQL 18.6 container (no network, tmpfs) and compared: identical except 3 equivalent check-constraint texts; disposable container removed.
+  - Migration SQL for review only: `D:\My Dream\backups\learning-platform\S1.8b-migration-Identity_Initial-to-Identity_SessionSecurityStamp.sql` (786 bytes, SHA256 `B9F9AE776B396C7AF9BFFACF37B8D955D7EA51B783B4A87335168EAF74D88FC0`). Not applied.
+  - Working database byte-identical before and after (re-checked again at the handover).
+- **Pending, each after fresh explicit approval:** A2 apply `Identity_SessionSecurityStamp`; A3 SuperAdmin bootstrap (run by the user); A4 API start, readiness, anonymous checks and `test:e2e:api`; A5 signed-in browser checks (by the user); A6 read-only verification and documentation, then S1 operational closure.
+- **Correction (2026-11-07):** regenerating `schema.ts` with `npm run api:types` alone will **not** change the OpenAPI error content type, because `[Produces("application/json")]` stays on `ApiControllerBase`. Aligning it needs a separate approved change.
+- **Concerns:** `docs/handover/NEXT_STEPS.md` §2 (C1–C16), notably the uncommitted S1 work, the Worker's missing connection strings and the absence of account deletion.
+
+#### S1.7: frontend authentication (completed 2026-11-07, approved)
+
+**Approved decisions (2026-11-06, from the S1.7 assessment):**
+
+1. **Packages:** install `@tanstack/react-query`, `react-hook-form` and `@hookform/resolvers`.
+2. **Idle sessions:** `proxy.ts` redirects panel requests without `lp_at` to the localized login page. The login page first tries a silent refresh and, if it succeeds, returns to the validated original panel path; otherwise it shows the form. This is needed because `lp_at` expires after 15 minutes while the session lasts 14 days, and `lp_rt` never reaches the Next.js server.
+3. **Production topology:** one public host with `/api` reverse-proxied to ASP.NET Core, and host-only cookies with no parent `Domain`. Documentation only: `frontend-architecture.md` §5.1.
+4. **Admin › Users is excluded from S1.7.**
+5. **Security pages:** panel-specific routes built from shared components and logic.
+6. **Signed-in frontend tests:** a dedicated local `node:http` stub API (test-only, never a production API, no new dependency), built in the relevant testing step.
+7. **`AuthUnavailableNotice`** is deleted once the forms replace it.
+
+- **S1.7a (completed 2026-11-06, approved):** frontend authentication foundation. No pages or flows; no backend change.
+  - **Dependencies:** `@tanstack/react-query` 5.104.5, `react-hook-form` 7.90.0, `@hookform/resolvers` 5.9.2 (with `@tanstack/query-core` and `@standard-schema/utils`).
+    - These are the newest releases at least two weeks old; the latest ones were a day old.
+    - Otherwise the lockfile only re-hoisted existing `ajv`/`json-schema-traverse` versions.
+    - The 13 `npm audit` findings are all in pre-existing development tooling (`shadcn`, `eslint-config-next`); none is in the new packages.
+  - **`schema.ts` regenerated** with `npm run api:types` (all auth, `/me`, users and invitations paths). The Development API was started only for that and served exactly one request, `GET /swagger/v1/swagger.json`. The local database's row counts, migrations and write counters were identical before and after.
+  - **New:**
+    - `src/lib/auth/`: `constants.ts`, `csrf.ts` (in-memory token store), `refresh.ts` (Web Locks coordinator with in-tab fallback, bounded `409` retries), `browser-auth.ts` (request policy: CSRF header, one retry on `auth.csrf_invalid`, one refresh on `401` outside `/api/v1/auth/`), `forwarded-cookie.ts`.
+    - `src/lib/query-client.ts`.
+    - `src/services/auth.ts`, `src/services/me.ts`.
+    - `playwright.unit.config.ts` and `tests/unit/` (with `support/fake-api.ts`).
+  - **Modified:**
+    - `src/lib/api/client.ts`: request policy; at most two sends per request; the browser `apiClient` with `browserAuth`.
+    - `src/lib/api/server.ts`: new read-only `authenticatedServerApiClient`, forwarding only a well-formed `lp_at`, always `no-store`.
+    - `src/app/[locale]/providers.tsx`: `QueryClientProvider`.
+    - `package.json` (dependencies and the `test:unit` script), `package-lock.json`, `src/lib/api/schema.ts` (generated).
+    - Docs: `frontend/README.md`, `docs/architecture/frontend-architecture.md` (§2, §4, §5, new §5.1).
+  - **Tests:**
+    - New `npm run test:unit`: **53 passed**. These are Node logic tests on the Playwright runner, against an in-memory fake `fetch`; no new dependency.
+    - The fake API fails a test with `RunawayRequestError` after 50 requests, so an unbounded retry fails at once.
+    - **Mutation checks: 12/12 caught:** unbounded retry, refresh for auth endpoints, missing CSRF header, no `csrf_invalid` retry, token kept after a caller change, stale token stored after `clear()`, no in-tab refresh sharing, `409` not retried, lock fallback sending a second refresh, refresh without the lock, unvalidated forwarded cookie, retried 4xx queries.
+    - The first mutation run hung on the unbounded-retry mutation: a microtask loop that Playwright's test timeout cannot interrupt. That led to the fail-fast guard. Every mutated file was restored and verified byte for byte.
+  - **Verification:**
+    - root `npm run check` passed (backend build 0 warnings, Prettier, `i18n:check`, ESLint, typecheck);
+    - `test:e2e` 120 passed, 3 skipped (viewport-conditional by design), so the F4 localization behavior is unchanged;
+    - `test:e2e:api` 5 passed against a locally started API (anonymous reads only; database identical before and after);
+    - Markdown links and anchors checked; `git diff --check` clean.
+  - **Limitations:**
+    - Both resolved in S1.7b: `authenticatedServerApiClient` is used by the panel guards, and a `401` after the refresh leads to the login page.
+- **S1.7b (completed 2026-11-06, approved):** sign-in, silent session resume, panel guards, user menu and sign-out. Frontend only; no backend change, no new dependency. Behavior: `docs/architecture/frontend-architecture.md` §5.2.
+  - **Login** (`features/auth/components/login-form.tsx`, page `(auth)/login`):
+    - React Hook Form + Zod with localized messages (`auth.validation`); the email format check runs in the browser only.
+    - One generic message for every `auth.invalid_credentials`; own messages for `429`, CSRF/Origin and transport failures; the password is cleared after a failure.
+    - On success: the query cache is replaced and `["me"]` seeded, then a full page load of the landing path in `effectiveLanguage`. The remember-me checkbox is removed.
+  - **Silent resume:** with a valid panel `returnTo` and without `resume=0`, one coordinated refresh per page load, then `GET /me` and back to the validated path; otherwise the form.
+    - **Loop prevention:** the one-time `lp_resumed=1` marker. Without the cookie, the proxy shows the form with `resume=0`; with it, the proxy removes the marker. A failed refresh never redirects.
+  - **Return paths** (`lib/auth/return-to.ts`): same-origin panel paths only, normalized, at most 2,048 characters, no backslash, control character or scheme. A path in another role's panel falls back to the role's home.
+  - **Proxy:** a role panel without `lp_at` gets `307` to `/{locale}/login?returnTo=…` (a hint only; `/dev` is not affected; F4 language and cookie rules kept). Panel rewrites carry the path for the server guard in `x-lp-return-to`, which the proxy always overwrites.
+  - **Panel guards** (`lib/auth/session.server.ts`): `requirePanel(area)` in the three panel layouts.
+    - `getCurrentUser()` reads `GET /me` (only `lp_at` forwarded, `no-store`, React `cache` per request).
+    - `401` → login with `resume=0`; another role → that role's panel home; other failures → the error boundary.
+    - The layouts render per request inside `[locale]/loading.tsx` (the build shows them as partial prerenders; responses are `private, no-store`). Cache Components stays enabled.
+  - **User menu** (`features/auth/components/user-menu.tsx`, every panel top bar): name, email (both `translate="no"`) and role label.
+    - **Sign-out:** `POST /auth/logout`, cache cleared, `/{locale}/login`. A failure says the user is still signed in and offers a retry.
+    - **Back/forward cache:** a panel restored from it reloads.
+  - **Session ended while open:** a query or mutation ending in `401` (after the refresh) in a panel goes to the login page with `resume=0` (`lib/auth/session-ended.ts`, wired into the query client); a failed sign-in never does.
+  - **Language:** `effectiveLanguage` applies after sign-in. In panels, the switcher saves the choice with `PUT /me/language` before navigating (best effort).
+  - **`/register`** is an invitation-only information page, linked from the login page only. The header, footer, mobile menu and home page CTAs no longer link to sign-up; their buttons lead to sign-in. `AuthUnavailableNotice` is kept, because the forgot/reset pages (S1.7c) still use it; its messages too.
+  - **Messages** (bn/en): `auth.validation`, `auth.errors`, `auth.userMenu`, `auth.roles` and new `auth.login`/`auth.register` texts. Removed: `rememberMe`, `newHere`, `createAccount`, `fields.fullName`, the old register form texts, `navigation.auth.register`. The home CTA text now mentions invitation-only accounts. **The Bangla texts are drafts awaiting native-speaker review.**
+  - **Tests infrastructure (decision 6):** a test-only `node:http` stub API (`tests/e2e/support/stub-api.mjs` with helpers in `support/stub.ts`).
+    - Refuses to start without `LP_STUB_API=test-only`; loopback only; never imported by application code.
+    - Mirrors cookies, Origin and caller-bound CSRF; logs every request, including the Next.js server's own `GET /me`.
+    - `test:e2e` starts it and builds the app against it. The real-API suite moved to `playwright.api.config.ts` (`test:e2e:api`). Port `STUB_API_PORT` (default 15480).
+  - **Files:**
+    - New: `src/lib/auth/{return-to,session.server,session-ended}.ts`, `src/features/auth/{components/login-form,components/user-menu}.tsx`, `src/features/auth/{queries,schemas/login,lib/auth-error-message}.ts`, `playwright.api.config.ts`, `tests/e2e/auth.spec.ts`, `tests/e2e/support/{stub-api.mjs,stub.ts}`, `tests/unit/{return-to,auth-flow}.spec.ts`.
+    - Modified: `src/proxy.ts`, `src/lib/auth/roles.ts`, `src/lib/query-client.ts`, `src/app/[locale]/providers.tsx`, the login, register and home pages, the three panel layouts, `panel-shell.tsx`, `panel-topbar.tsx`, `language-switcher.tsx`, `public-header.tsx`, `public-mobile-nav.tsx`, `config/navigation.ts`, `messages/{bn,en}/{auth,navigation,public}.json`, `playwright.config.ts`, `package.json` (scripts only), `scripts/ports.mjs`, the existing e2e specs (smoke, i18n, i18n-content, proxy: panels now sign in through the stub), `frontend/README.md`, `docs/architecture/frontend-architecture.md` (§2, §5, new §5.2), `docs/modules/security-zone.md` (status, §12).
+    - Deleted: none.
+  - **Tests:**
+    - `npm run test:unit` **92 passed** (39 new: return paths, landing, login schema, error messages, session-ended wiring).
+    - `npm run test:e2e` **202 passed, 3 skipped** (new `auth.spec.ts`: 35 tests per viewport; new proxy session-redirect tests; the existing panel tests sign in through the stub).
+    - The 3 skips are by design: the public mobile-drawer test only runs on the mobile project (×2 languages), and the internal-links test only on desktop.
+  - **First full e2e run: 187 passed, 15 failed, 3 skipped.** The 15 are unique test failures (no retries: retries run only in CI, and the log has none), all in the new `auth.spec.ts`, all test faults (no application change was needed):
+    - **8:** `getByRole("alert")` also matched Next.js's route announcer (`#__next-route-announcer__`). Affected: "one generic message…" and "a network failure…", each in bn/en on desktop and mobile. Fix: the tests use the alert component's own locator.
+    - **4:** the "no sign-up links" check matched the language switcher's own link to the other language's `/register`. Affected: the registration test in bn/en on desktop and mobile. Fix: switcher links (`hreflang`) are excluded.
+    - **2:** the bn sign-out test (desktop and mobile) treated the browser's "Failed to load resource: 401" from the expected single silent-refresh attempt after signing out (no refresh cookie left) as an error. The en variant passed in that run only because the request finished after its assertion. Fix: resource failures are allowed in that test.
+    - **1:** the mobile "no cached user data" test read the trigger's visible text, which on small screens is only the hidden label. Fix: it reads the name element.
+    - 8 + 4 + 2 + 1 = 15. (An earlier report gave the first group as 12 and listed a fifth item; both were mistakes. The fifth item, a fragile clock-based e2e test of "session ended while the page is open", had already been replaced by deterministic unit tests before that run, so it never failed.)
+  - **Additional hardening found while testing:** the back/forward-cache reload in the user menu.
+  - **Mutation checks: 6 of 7 caught, every file restored and verified byte for byte, no timeouts:**
+    - **caught (unit):** landing ignores the role; a failed sign-in treated as an ended session;
+    - **caught (e2e, desktop and proxy projects):** proxy without the session redirect (11 failures); proxy ignoring the resume marker, i.e. a loop (2); panel guard without the role check (4); server forwarding every cookie (1).
+    - **Missed:** removing only the `//` prefix check from `validateReturnTo`, an equivalent mutant: the same-origin check rejects every protocol-relative input on its own. Removing both guards together is caught ("rejects protocol-relative"). Both layers are kept as defense in depth.
+  - **Verification:**
+    - root `npm run check` passed (backend build 0 warnings, Prettier, `i18n:check`, ESLint, typecheck); `test:unit` 92 passed; `test:e2e` 202 passed, 3 skipped;
+    - `test:e2e:api` not run: the real API was not running, and per the S1.7b instructions it was not started;
+    - Markdown links and anchors checked (95, 0 problems);
+    - `git diff --check`: exit code 0, no whitespace errors. It prints one notice, not an error: "in the working copy of `backend/src/LearningPlatform.Infrastructure/Persistence/Migrations/AppDbContextModelSnapshot.cs`, CRLF will be replaced by LF the next time Git touches it". That earlier S1 backend file has CRLF line endings in the working copy, all 803 lines, while `.gitattributes` sets `* text=auto eol=lf`, so Git will normalize it to LF when it is staged. Not touched in S1.7b;
+    - local database row counts, migrations and write counters identical to the S1.7a baseline.
+  - **Limitations:**
+    - The real-API signed-in flow is untested (blocker below).
+    - The language preference save is best effort.
+    - After signing out, opening a panel makes one (failing) silent refresh request.
+    - The back/forward-cache reload itself was not observed: browsers may not keep `no-store` panel pages in that cache at all, and the test only proves that "Back" after sign-out lands on the login page.
+    - The stub API mirrors the contract but is not the API: S1.8 or the real-API run must confirm.
+- **S1.7c (completed 2026-11-06, approved):** forgot password, password reset and invitation acceptance on the existing S1.4 endpoints. Frontend only; no backend change, no new dependency. Behavior: `docs/architecture/frontend-architecture.md` §5.3.
+  - **Routes:** `/{locale}/forgot-password` (functional), `/{locale}/reset-password` (functional), new `/{locale}/accept-invitation` (`noindex`, like the reset page). `/register` stays invitation-only.
+  - **Endpoints and contracts, as verified in the API code:**
+    - `POST /auth/forgot-password {email}`: `202` for every address.
+    - `POST /auth/reset-password {token, newPassword}`: `204`; every session is revoked and the cookies are cleared.
+    - `POST /auth/accept-invitation {token, password}`: `204`, no session.
+    - Failures: `400 auth.token_invalid` (never distinguished); `400 validation.failed` with the token kept usable; `403` CSRF/Origin; `429`; `503 auth.email_unavailable` (forgot-password).
+  - **Forgot password:** one identical confirmation for every accepted request; never says whether an account exists. Own messages for `503`, `429`, CSRF and network failures.
+  - **Reset and invitation:** one shared form (new password and confirmation; 10–512 characters, never trimmed; API field errors shown on the field).
+    - `auth.token_invalid` shows "this link can't be used" (the reset page offers a new link).
+    - Success clears the query cache and offers **Log in**; nothing signs the user in.
+  - **Token handling** (`features/auth/lib/fragment-token.ts`):
+    - Read once from `#token=` after mounting; only base64url of at most 128 characters is accepted.
+    - Any fragment is removed from the address bar at once (`history.replaceState`).
+    - The token is kept in a React ref only: never rendered, stored, logged or put in a query string; sent only in the POST body.
+    - Another link opened in the same tab (a fragment-only navigation, `hashchange`) is read too and starts the form over. Found by the tests: first the page ignored such a link.
+    - A reload after the cleanup shows "open the link from your email again", by design.
+  - **Accessibility:** results receive focus (`role="status"`/`role="alert"`); a running request blocks further submits.
+  - **Deleted:** `AuthUnavailableNotice` (decision 7: no references left) and its two messages.
+  - **Messages** (bn/en): `auth.shared` (link check, password hint, log in), new `auth.validation` and `auth.errors` keys, the forgot/reset texts, and a new `auth.acceptInvitation` section. **The Bangla texts are drafts awaiting native-speaker review.**
+  - **Stub API (test-only) extended:**
+    - forgot, reset and accept endpoints with the API's semantics (`202` for any address; `auth.token_invalid` for unknown, expired, used, superseded or wrong-purpose tokens; policy field errors keeping the token; reset revokes sessions and clears cookies; acceptance creates no session);
+    - invited users who cannot sign in before accepting;
+    - control endpoints to issue tokens (what the API would email) and to count the reset emails.
+  - **Files:**
+    - New: `src/app/[locale]/(auth)/accept-invitation/page.tsx`; `src/features/auth/components/{forgot-password-form,token-password-form}.tsx`; `src/features/auth/lib/fragment-token.ts`; `src/features/auth/schemas/password.ts`; `tests/e2e/auth-recovery.spec.ts`; `tests/unit/account-tokens.spec.ts`.
+    - Modified: the forgot-password and reset-password pages; `features/auth/lib/auth-error-message.ts`; `messages/{bn,en}/auth.json`; `tests/e2e/support/{stub-api.mjs,stub.ts}`; the smoke, i18n and i18n-content specs (the old notice is gone; the accept-invitation page is included); `frontend/README.md`; `docs/architecture/frontend-architecture.md` (§5, new §5.3); `docs/modules/security-zone.md` (status, §5.8 frontend note, §12).
+    - Deleted: `src/features/auth/components/auth-unavailable-notice.tsx`.
+  - **Tests:**
+    - `npm run test:unit` **108 passed** (16 new: fragment parsing, forgot and new-password schemas, the `503` message).
+    - `npm run test:e2e` **260 passed, 3 skipped** (new `auth-recovery.spec.ts`: 27 tests per viewport). The 3 skips are by design: the public mobile-drawer test only runs on the mobile project (×2 languages), the internal-links test only on desktop.
+    - The stub tests check the frontend against the documented contract; they are not backend integration tests.
+  - **E2E runs:**
+    - **First run:** 252 passed, 8 failed (4 tests on 2 viewports).
+      - 2 were a real defect, now fixed: the second link opened in the same tab was ignored (`hashchange`).
+      - The others were test faults: a Bangla "too short" check also matched the field hint; a helper used the English labels on a Bangla page.
+    - **A later full run under heavy machine load** (9.8 minutes instead of about 4): 256 passed, 4 failed. All 4 were S1.7b tests timing out while the panel still showed its loading state.
+    - **Re-run of the whole suite with the machine otherwise idle:** 260 passed, 3 skipped, 4.2 minutes, no failures.
+  - **Mutation checks: 5 of 5 caught, every file restored and verified byte for byte, no timeouts:**
+    - token pattern accepting any characters (unit, 5 failures);
+    - fragment not removed from the address bar (e2e, 12);
+    - `auth.token_invalid` not shown as an unusable link (e2e, 1);
+    - a second link in the same tab ignored (e2e, 2);
+    - confirmation not compared (unit, 1).
+  - **Verification:**
+    - root `npm run check` passed (backend build 0 warnings, 0 errors; Prettier; `i18n:check` 224 keys identical in bn and en; ESLint; typecheck);
+    - `test:e2e:api` not run: the real API was not running, and it was not started;
+    - Markdown links and anchors: 96 checked, 0 problems;
+    - `git diff --check`: exit code 0 (the known line-ending notice for `AppDbContextModelSnapshot.cs` only);
+    - local database row counts, migrations and write counters identical to the S1.7a baseline.
+  - **Resolved finding, pre-existing since S1.7b (fix applied 2026-11-06 and approved; it changes shared S1.7b code):**
+    - **Symptom:** the e2e server logged `Error: Route "/[locale]/student|admin|marketing": Next.js encountered the unstable value crypto.randomUUID() while prerendering` (150 times in a clean run). It had not been noticed in S1.7b because only the test summaries were checked.
+    - **Cause:** Next's runtime prerender for prefetches (Cache Components with `partialPrefetching`) runs the panel layouts with request data available. `cookies()` resolved, so the API client went on to create the request's correlation id (`crypto.randomUUID()`) during the prerender.
+    - **Fix (`src/lib/api/server.ts`, the only change):** `authenticatedServerApiClient.get` now starts with `await connection()` (`next/server`, supported in the installed Next.js 16.4.4). During any prerender it never resolves, so no per-user read, cookie access or per-request value happens there; at request time it resolves immediately. Its only caller is `getCurrentUser()` (`requirePanel` in the three panel layouts). Authentication, `no-store`, cookie forwarding and caching are unchanged; nothing is suppressed.
+    - **Verification after the fix:**
+      - production build exit 0, no warnings or errors in its output, panels still partial prerenders;
+      - root `npm run check` passed (backend 0 warnings, 0 errors; Prettier; `i18n:check` 224 keys; ESLint; typecheck); `npm run test:unit` 108 passed;
+      - `npm run test:e2e` on an otherwise idle machine: **260 passed, 3 skipped**, 3.5 minutes. The Next.js server output (stderr, shown by Playwright as `[WebServer]`, the same capture that had shown the 150 errors) contained **no lines at all**: 0 prerender errors;
+      - the tests for a per-request server `GET /me` forwarding only `lp_at`, no shared data between two users, `private`/`no-store` panel responses, sign-in landing per role, silent resume and its loop prevention, role-mismatch redirects, sign-out (and its failure), forgot password, reset password and invitation acceptance all passed on both viewports.
+  - **Limitations:**
+    - Real-API flows are untested (the S1.3c migration blocker below; there is also no real email delivery in the local setup).
+    - A reload or a language switch on the reset/invitation page loses the token by design (the user reopens the link).
+    - The token is in memory for the page's lifetime until it is used or rejected.
+- **S1.7d (completed 2026-11-07, approved):** Profile › Security on the S1.6 APIs. Frontend only; no backend change, no new dependency. Behavior: `docs/architecture/frontend-architecture.md` §5.4.
+  - **Approved decisions (2026-11-07):**
+    1. Routes `/{panel}/security` for Student, Admin and Marketing.
+    2. A Security link in each panel's navigation and in the user menu.
+    3. The current session gets a "This device" badge and no end button (users log out instead).
+    4. A read-only account summary (name, email, role, language).
+    5. The raw user agent as escaped text, clipped, with the full value one click away; no parser, no dependency.
+  - **Pages:** `/student/security`, `/admin/security`, `/marketing/security`.
+    - The existing panel guard applies; the page reuses the layout's `GET /me` (React `cache`).
+    - Breadcrumbs and `aria-current` follow from the new navigation item.
+  - **Account summary** (server-rendered, the caller's own data in a `private, no-store` page): name and email (`translate="no"`), role label, interface language ("(platform default)" when no preference is stored).
+  - **Sessions** (`GET /me/sessions`, fetched in the browser only, query key `["me", "sessions"]`):
+    - **Privacy:** IP addresses and user agents are never in server-rendered HTML, URLs, logs or shared caches; they are rendered as React text (escaped) and marked `translate="no"`.
+    - **Labels:** "Last sign-in or refresh" for `lastSeenAt` (never "last active"); "Expires unless used" for `expiresAt`.
+    - **Ending one or all others:** confirmed with an AlertDialog, then the list reloads. `404 auth.session_not_found` gives the "had already ended" notice. The ended count uses ICU plurals in bn and en.
+    - **Session ended meanwhile:** a `401` leads to the login page (S1.7b handling).
+  - **Change password** (`PUT /me/password`): current password, then the new one with its confirmation (10–512, never trimmed, no "must differ" rule).
+    - **Success:** invalidates `["me"]`, which also refreshes `["me", "sessions"]`. The replacement cookies and a new CSRF token are used from then on.
+    - **Errors:** `auth.password_incorrect` on the current-password field (generic, the field cleared); API policy errors on the new-password field; `429`, CSRF and network failures with the shared messages.
+  - **Localization finding (24-hour clock approved 2026-11-07 for both languages):** the shared named `time` format (unused until S1.7d) printed "11:24 PM" on Bangla pages, because CLDR's Bangla day periods are the Latin "AM"/"PM", and the leftover check flagged it.
+    - **Changed:** `src/i18n/formats.ts` `time` now uses the 24-hour clock (`hourCycle: "h23"`, "23:24"), digits only in both languages. Recorded in `docs/architecture/localization.md`.
+    - **Alternative:** keep the 12-hour clock and allow "AM"/"PM" on Bangla pages.
+  - **Messages** (bn/en): new `account` namespace (registered in `i18n/request.ts` and the e2e catalogs), `navigation.panels.security`, `auth.validation.currentPasswordRequired`, `auth.errors.passwordIncorrect`. **The Bangla texts are drafts awaiting native-speaker review.**
+  - **Stub API (test-only) extended to the S1.6 contract:**
+    - sessions record the sign-in's IP address and user agent, `createdAt`, `lastSeenAt`/`expiresAt` (moved by refresh);
+    - `GET /me/sessions` (active only, most recent first, `isCurrent`);
+    - `DELETE /me/sessions/{id}`: own active sessions only, every other case the same `404 auth.session_not_found`; ending the current one clears the cookies;
+    - `POST /me/sessions/revoke-others` (count; the current session stays);
+    - `PUT /me/password`: current password verified (`auth.password_incorrect`), the policy applied, every session ended, a replacement session issued with new cookies;
+    - authorization before the CSRF check, refresh tokens consumed on revocation.
+  - **Files:**
+    - New: `src/app/[locale]/{student,admin,marketing}/security/page.tsx`; `src/features/account/{queries,schemas}.ts`; `src/features/account/components/{security-page,account-summary,sessions-list,change-password-form}.tsx`; `messages/{bn,en}/account.json`; `tests/e2e/account-security.spec.ts`; `tests/unit/{change-password,time-format}.spec.ts`.
+    - Modified: `src/config/navigation.ts`, `src/features/auth/components/user-menu.tsx` (Security link), `src/components/layouts/panel-topbar.tsx`, `src/i18n/request.ts`, `src/i18n/formats.ts` (24-hour `time`); `messages/{bn,en}/{auth,navigation}.json`; `tests/e2e/support/{stub-api.mjs,stub.ts,i18n.ts}`; `tests/e2e/{i18n-content,smoke}.spec.ts` (the Security pages added to the leftover, 390 px, title and internal-link checks; the leftover test marked slow because it walks every page); `frontend/README.md`; `docs/architecture/frontend-architecture.md` (§5, new §5.4); `docs/architecture/localization.md`; `docs/modules/security-zone.md` (status, §5.10 note, §12).
+    - Deleted: none.
+  - **Tests:**
+    - `npm run test:unit` **115 passed** (7 new: the change-password schema, the query-key relation, the 24-hour time format).
+    - `npm run test:e2e` **306 passed, 3 skipped**: `account-security.spec.ts` with 23 tests per viewport, plus the Security pages in the shared checks. The 3 skips are by design: the public mobile-drawer test only on mobile (×2), the internal-links test only on desktop.
+    - The final run took 9.2 minutes on a loaded machine. The Next.js server output (`[WebServer]`) had **no lines at all**.
+    - The stub tests check the frontend against the documented contract; they are not backend integration tests.
+  - **E2E runs before the final one:**
+    - **First full run:** 304 passed, 2 failed: the leftover check found "PM" on the Bangla Security pages, the localization finding above.
+    - **Then** two test timeouts appeared under load, at 30 s:
+      - the leftover test now walks more pages (34.5 s when run alone) → `test.slow()`;
+      - tests that use a second browser context took 20–25 s on mobile → `test.slow()` in the shared helper;
+      - one test's full-page navigation to the login page (after a 401 and a failed refresh) needed more than 5 s → a 15 s wait for that assertion.
+    - No application change was needed for the timeouts.
+  - **Mutation checks: 6 of 6 caught, every file restored and verified byte for byte, no timeouts:**
+    - an end button on the current session (2 failures);
+    - an already-ended session reported as an error (1);
+    - no refresh after a password change (1);
+    - ending without a confirmation (7);
+    - the user agent rendered as HTML (1);
+    - the current password not required (unit, 1).
+  - **Verification:**
+    - root `npm run check` passed (backend build 0 warnings, 0 errors; Prettier; `i18n:check` 7 namespaces, 277 keys identical in bn and en; ESLint; typecheck);
+    - `test:e2e:api` not run (the real API is not running and was not started);
+    - Markdown links and anchors checked; `git diff --check` exit 0;
+    - local database identical to the recorded baseline.
+  - **Limitations:**
+    - Real-API flows are untested (the S1.3c migration blocker below).
+    - Session times show in the browser's time zone.
+    - The IP address and user agent are those of the sign-in, as the API records them.
+    - Bangla texts are drafts.
+- **S1.7e/S1.7f (folded in, no separate steps):** the signed-in end-to-end tests on the test-only stub (planned for S1.7e) were built step by step in S1.7b–S1.7d, and each step carried its own documentation and final verification (planned for S1.7f). **S1.7 was declared complete on approval of S1.7d (2026-11-07). Admin › Users is excluded from S1.7** and remains scheduled separately.
+- **Blocker for real signed-in API testing:** the local database lacks the S1.3c migration (`Identity_SessionSecurityStamp`). Signed-in testing against the real API stays blocked until a verified backup, applying the migration and the SuperAdmin bootstrap are separately approved. Until then, signed-in flows are tested against the stub API only.
+
+#### S1.6: sessions and account security (completed 2026-11-06, approved)
+
+Design and behavior as implemented: `docs/modules/security-zone.md` §5.10. Backend only (the Profile › Security pages are S1.7). No migration and no new package; nothing was run against the local database.
+
+- **S1.6a (approved):** `GET /api/v1/me/sessions` (active sessions only, most recently seen first; `id`, `createdAt`, `lastSeenAt`, `expiresAt`, `ipAddress`, `userAgent`, `isCurrent`), `DELETE /api/v1/me/sessions/{id}` (own sessions only, ownership checked under the session lock; `404 auth.session_not_found` otherwise; the current one signs out and clears the cookies), `POST /api/v1/me/sessions/revoke-others` (`200 {revokedSessions}`). Reason `revoked_by_user`; audit `auth.session_revoked`, `auth.other_sessions_revoked`.
+- **S1.6b (approved):** `POST /api/v1/users/{id}/sessions/revoke` (`sessions.manage`, SuperAdmin only; the S1.5 target rules through the shared `ManagedAccountGuard`; `200 {revokedSessions}`). Reason `revoked_by_admin`; audit `identity.user_sessions_revoked`. Status, stamp and account tokens untouched. The self-change error text was generalized ("You cannot do this to your own account.") for both endpoints.
+- **S1.6c (approved):** `PUT /api/v1/me/password` (`204` with replacement cookies). Identity verifies the current password (`400 auth.password_incorrect`, generic; failures count toward the lockout; `auth.lockout` with source `failed_password_changes`), the policy applies, 5 attempts per user per 15 minutes (`RateLimiting:PasswordChange`). One transaction: new hash and stamp, password-reset links superseded (invitation and verification links kept), every session revoked (`password_changed`), a replacement session and refresh token, audit `auth.password_changed`. A session or account ended meanwhile is `401 auth.session_invalid` with the cookies cleared.
+- **S1.6d (done 2026-11-06, awaiting final review):** documentation (`security-zone.md` §5.10 and status, §9 list, §10, §12, cleanup note; `docs/api/README.md`; `backend/README.md`; `backend-architecture.md`; `system-overview.md`; `module-roadmap.md` status). Review fix: the password change locked the current session before the user's other sessions, which deadlocked with a concurrent revoke-others from another session (reproduced: a 500 on every run); it now locks the user's active sessions in database id order like every bulk revocation, with a regression test.
+- **Verification (S1.6d):** backend `dotnet test` **1,035 passed, 0 skipped** (442 unit + 593 integration, including the log-exposure and concurrency tests); `dotnet build` 0 warnings; `npm run check` passed; frontend `test:e2e` 120 passed, 3 skipped (viewport-conditional by design); `test:e2e:api` 5 passed against a locally started API (anonymous reads only; the first of four runs failed and its output was not captured, the next three passed); API and Worker start in Development without warnings; Markdown links and anchors: 93 checked, 0 broken; `git diff --check` clean.
+- **Deferred / limitations:** cleanup of expired and revoked sessions and consumed refresh tokens (no job, no retention rule; with the pending retention decision); per-instance rate limits; an administrator view of another user's sessions (not documented); the frontend (S1.7). Resolved in S1.8: sign-in and logout revoked two presented sessions in arbitrary order (rare: only when the access and refresh cookies name different sessions), which could deadlock with a concurrent multi-session operation; both now lock in the database's id order (`RevokeManyAsync`).
+
+#### S1.5: user management (completed 2026-11-06)
+
+Design and behavior as implemented: `docs/modules/security-zone.md` §5.9. Backend only (the Admin › Users pages are S1.7). No migration and no new package; nothing was run against the local database.
+
+- **S1.5a (approved):** `GET /api/v1/users` (paged; filters `role`, `status`, `invitationPending`; `search` on email and name, case-insensitive, wildcards literal, at most 100 characters; sort whitelist `createdAt`, `fullName`, `email`, `lastLoginAt`, default `-createdAt`; deleted accounts excluded) and `GET /api/v1/users/{id}` (`404 identity.user.not_found`). `users.read`, SuperAdmin only; other callers see nothing. `IUserReadQueries` (no-tracking EF Core projections; no secret column is read). Approved logging hardening: `Microsoft.AspNetCore.Hosting.Diagnostics` pinned to `Warning` in the API's `appsettings.json`, so search terms in query strings never reach the logs.
+- **S1.5b (approved):** `POST /api/v1/users/{id}/status` (`users.manage-status`; reason 1–500 characters for non-active statuses, cleared for `Active`; optional future `suspendedUntil` only for `Suspended`). Self-change and SuperAdmin targets `422` (`identity.user.self_change_forbidden`, `identity.user.last_superadmin`, new `identity.user.superadmin_protected`); blocking or unblocking by a non-SuperAdmin `403 identity.user.unblock_forbidden`. One transaction, user row first: status, every outstanding account token superseded and every session and refresh-token family revoked (`account_status_changed`) for any non-active result, audit `identity.user_status_changed`. The security stamp is not renewed; reactivation restores nothing; an expired suspension allows access while the status stays `Suspended`.
+- **S1.5c (done 2026-11-06, awaiting final review):** documentation (`security-zone.md` §5.9 and §3.2/§5.8/§9/§10/§12, `docs/api/README.md`, `backend/README.md`, `backend-architecture.md`, `system-overview.md`) and `.env.example` corrected (`Jwt__Issuer=LearningPlatform.API`, `Jwt__Audience=LearningPlatform`, `Auth__RefreshTokenDays`, `Auth__Refresh__ReuseGraceSeconds`, Auth cookie and Data Protection variables, an explicit signing-key requirement).
+- **Verification (S1.5c):** backend `dotnet test` **964 passed, 0 skipped** (405 unit + 559 integration, including the log-exposure and concurrency tests); `dotnet build` 0 warnings; `npm run check` passed; API and Worker start in Development with no warnings (anonymous checks only); the query-string logging probe finds no search term; Markdown links and anchors: 91 checked, 0 broken; `git diff --check` clean; no secret value in any changed file.
+- **Deferred:** account deletion (a separately approved milestone; it must supersede tokens and revoke sessions like a status change), role changes (S2), profile editing, manual unlocking, scope rules for non-SuperAdmin readers (S2–S4), ICU collation and trigram search indexes, the Admin › Users frontend (S1.7; the generated API types are regenerated there).
+
+#### S1.4c–S1.4f: account tokens, email, password reset, invitations (completed 2026-11-06)
+
+Design and behavior as implemented: `docs/modules/security-zone.md` §5.8. No migration (the S1.1 `identity.account_tokens` table is used as is); nothing was applied to or run against the local database.
+
+- **S1.4c (approved):** hashed, purpose-bound, single-use account tokens with supersede and atomic consumption; `ITransactionRunner.ExecuteWithOutcomeAsync` (explicit commit/rollback); `IEmailSender` (`Disabled` default, `Development` log-only sender, startup checks), bilingual templates, `Frontend:BaseUrl` links with the token in the fragment; account rate-limit configuration. Review fixes: shared commit/rollback-faithful unit-test transaction fake; email rate-limit keys normalized at the limiter.
+- **S1.4d (approved):** `POST /auth/forgot-password` (always `202`), `POST /auth/reset-password` (sessions revoked, lockout cleared, cookies cleared; rejected password rolls back; ineligible account consumes the token with `auth.password_reset_failed`). Found and fixed: a lock-order deadlock between consuming and issuing tokens for one user; singleton limiters depending on a scoped service (the API did not start in Development; guarded by `ApiCompositionTests`).
+- **S1.4e (approved, including the resend `202` correction):** `POST /users/invitations` (SuperAdmin → AcademicAdmin only; role derived from the type; account created through Identity without a password; 7-day token; email after the commit; `201` without the token; `409` for a used address, concurrent invitations serialized per address), `POST /users/{id}/invitations/resend` (pending invitations the caller may manage; supersedes earlier links; `404` otherwise; 3 per invitation per hour), `POST /auth/accept-invitation` (sets the password, confirms the email, keeps the role; `204`, no session; rejected password rolls back; an account that can no longer accept consumes the token with `identity.invitation_accept_failed`). Audit: `identity.invitation_created`, `_resent`, `_accepted`, `_accept_failed`.
+- **S1.4f (done 2026-11-06, awaiting final review):** security review of S1.4c–S1.4e against S1-00 and S1.4b (token handling, purpose separation, supersede, expiry, replay, concurrency, rollback, eligibility, delivery failures, limiter keys, authorization, CSRF/Origin, generic answers, logs/audit/exceptions/responses): no new defect found, no code changed. Documentation completed: `docs/modules/security-zone.md` §5.4/§5.5/§8 and §5.8 (final response codes, Development vs production configuration, shared API/Worker configuration, sensitive data, known limitations), `docs/api/README.md` (error codes, request and response bodies), `backend/README.md` (go-live requirement), `docs/architecture/backend-architecture.md` (interfaces, `ITransactionRunner`, templates, email outbox), `docs/architecture/system-overview.md` (invitations, settings, startup checks), `.env.example` (the S1.4 settings).
+- **Final endpoint codes:** `POST /auth/forgot-password` `202`; `POST /auth/reset-password` `204`; `POST /auth/accept-invitation` `204`; `POST /users/invitations` `201`; `POST /users/{id}/invitations/resend` `202`. Errors: §5.8.
+- **Verification (S1.4f):** backend `dotnet test` **819 passed, 0 skipped** (311 unit + 508 integration, including the log-exposure and concurrency tests); `dotnet build` 0 warnings; `npm run check` passed (backend build, Prettier, i18n 171 keys in `bn`/`en`, ESLint, typecheck); API and Worker start in Development with no warnings (anonymous checks only); Markdown links and anchors: 89 checked, 0 broken; `git diff --check` clean.
+- **Deferred (details in security-zone §5.8):** a production email provider with an outbox delivered by the Worker (required before go-live; `emailSent` then means "queued"); the S1.5 follow-up recorded above (done in S1.5b); cleanup of consumed/expired tokens and never-accepted invited accounts (with the retention decision); Marketing and Student invitations (S3/S4); frontend reset and invitation pages (S1.7); native review of the Bangla texts; per-instance rate limits.
+- **Pre-existing `.env.example` inaccuracies noticed in S1.4f:** corrected in S1.5c (see S1.5).
+
+#### S1.4a: Data Protection certificate rotation (completed 2026-11-05, approved)
+
+- **Configuration:** the current certificate is unchanged (`DataProtection:Certificate:Path` + `:Password`, or `:Thumbprint`); new `DataProtection:PreviousCertificates:N:Path` + `:Password`, or `:Thumbprint` (zero or more) only decrypt older keys. Existing configurations without previous certificates behave exactly as before.
+- **Implementation:** `DataProtectionCertificateLoader` loads and validates the previous certificates (load, RSA private key, not not-yet-valid, not the current one, no duplicates; an expired previous certificate is accepted because keys it encrypted stay in use after it expires; any invalid entry stops startup without revealing paths or passwords). `DataProtectionSetup` passes the current certificate to `ProtectKeysWithCertificate` and the current plus all previous certificates to `UnprotectKeysWithAnyCertificate` (built-in ASP.NET Core APIs; no custom encryption). The startup log lists previous certificates by thumbprint and expiry only. API and Worker share the registration (Infrastructure) and the fixed application name.
+- **Tests (temporary certificates, disposable database):** `DataProtectionRotationTests` (keys from the old certificate readable after rotation only while it is configured as previous; new keys encrypted with the current certificate; two previous generations; API host and Worker composition share application name, certificates and key ring), 11 new `DataProtectionCertificateTests` cases (no previous certificates is the unchanged default; valid and expired previous certificates register; 8 invalid configurations stop startup). Removing the previous certificates from the decryption list makes the three rotation tests that need them fail.
+- **Verification:** backend `dotnet test` **542 passed** (220 unit + 322 integration); `dotnet build` 0 warnings. The real API and Worker started with the unchanged local configuration (no previous certificates): certificate loaded, `GET /auth/csrf` read the existing local key, no warnings. The local key ring still holds its single key; the local certificate and user secrets were not changed.
+- **Documentation:** `backend/README.md` ("Rotating the Data Protection certificate": settings, two-phase procedure, retirement with a key-dates query, consistency, Production/Staging secrets), `docs/modules/security-zone.md` §5.6.
+- **Decision to confirm:** expired *previous* certificates are accepted (the brief asked that expired configured certificates fail at startup; applied to previous certificates, that would make retaining the old certificate through the key lifetime impossible). The current certificate must still be within its validity period.
+
+#### S1.3: authentication API (completed 2026-11-05)
+
+Design and as-built rules: `docs/modules/security-zone.md` §2b (decisions D-1–D-13) and §5.7. Operator steps: `backend/README.md` ("JWT signing key", "Authentication, cookies and rate limits", "Production and Staging requirements"). Each sub-step was reviewed and approved before the next.
+
+| Sub-step | Scope |
+|---|---|
+| S1.3a | JWT (HS256, `kid`, rotation via `Jwt:PreviousSigningKeys`, startup validation; the bootstrap command needs no JWT settings), token only from the `lp_at` cookie, secure-by-default fallback policy (unknown routes keep 404, D-12), role policies, anonymous allowlist test. Package `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.14 (API only) |
+| S1.3b | Origin/Referer check and Antiforgery (`X-CSRF-TOKEN`, `lp_csrf` cookie) on every state-changing request; `GET /api/v1/auth/csrf`; `Auth:Cookies:Secure` (false only in Development) |
+| S1.3c | Migration `20261105062942_Identity_SessionSecurityStamp` (D-1); session store; session validation in PostgreSQL on every request (D-13, nothing cached); `503 server.unavailable` when the database cannot be reached |
+| S1.3d | `POST /api/v1/auth/login` (user-row lock, Identity password check and lockout with `TimeProvider`, identical failures with one hash verification each, refresh token, cookies, `MeResponse`); built-in per-instance rate limits; audit `auth.sign_in`, `auth.sign_in_failed`, `auth.lockout`; code-defined permission catalog (moved forward from S1.3f, approved) |
+| S1.3e | `POST /api/v1/auth/refresh` (session row locked first, atomic consumption, sliding 14 days, 10 s reuse grace for the immediate predecessor, family revocation on replay, `auth.refresh_token_reused`); `POST /api/v1/auth/logout` (own session only, idempotent, `auth.sign_out`); refresh and sign-out rate limits |
+| S1.3f | `[RequirePermission]` policies (SuperAdmin all permissions, other roles none until S2); `GET /api/v1/me` (reuses the session check's query); `PUT /api/v1/me/language` (enabled languages or `null`, own user only, 20/min) |
+| S1.3g | Security review, trusted-proxy configuration, log-exposure test, documentation, full verification |
+
+**Defects found and fixed during S1.3** (each with a regression test):
+- S1.3d: two Identity updates in one unit of work failed (`NoAutoSaveUserStore.UpdateAsync` re-attached tracked users); fixed in the store.
+- S1.3e: the Worker could not start in Development since S1.3d (an Application handler needed a setting only the API registered); settings moved to Infrastructure; `WorkerCompositionTests` builds the Worker's services with startup validation.
+- S1.3e: a malformed `lp_rt` cookie caused a 500 (sign-in, refresh, sign-out); strict token parsing.
+- S1.3e: lock order changed to session-first to avoid a refresh/replay deadlock (approved).
+- S1.3f: the new `/me` handler would again have broken the Worker; `SystemCurrentUserProfile` registered (caught by `WorkerCompositionTests`).
+- S1.3g: forwarded headers were trusted only from loopback with no configuration hook, so behind a non-loopback reverse proxy every client would share one rate-limit bucket and be recorded with the proxy's IP. Added `ForwardedHeaders:KnownProxies` / `KnownNetworks` (default unchanged: loopback only; last hop only; invalid entries stop the host).
+
+**S1.3g security review (no other changes needed):** JWT validation and rotation, cookie attributes and startup enforcement, Origin and CSRF ordering, session and security-stamp checks, login lockout and rate limiting, refresh rotation and replay, permission and role enforcement, `/me` and language update, audit and redaction, API and Worker registration were reviewed against the approved decisions. Confirmed: EF sensitive-data logging and developer exception pages are off; JWT error details are not sent; request logging records method, path and status only; validation messages do not echo values.
+
+**Verification (S1.3g, 2026-11-05):**
+- `dotnet build`: 0 warnings, 0 errors. `dotnet ef migrations has-pending-model-changes`: no changes.
+- Backend `dotnet test`: **527 passed** (220 unit + 307 integration, Testcontainers; 0 failed, 0 skipped).
+- `npm run check`: passed. Frontend `test:e2e`: **120 passed, 3 skipped** (by design). `test:e2e:api` (API running against the local database, read-only requests): **5 passed**.
+- Real API against the local database (anonymous GET requests only): health, system, localization and CSRF 200; `/me` 401; no warnings or errors in the log.
+- Real Worker (Development, connection strings as process-only environment variables): started, certificate loaded, no warnings, graceful shutdown, no secrets in its output.
+- New S1.3g tests: `TrustedProxyTests` (client IP only via trusted proxies, last hop only, per-client rate limits, forwarded HTTPS scheme, invalid configuration), `LogExposureTests` (verbose logs of a full sign-in/refresh/replay/sign-out lifecycle contain no password, token, cookie value, stamp, hash, signing key or certificate password).
+
+**Local database:** the S1.3 migration is **not applied locally** (only `Platform_AddLanguagesAndSettings` and `Identity_Initial`). No users, sessions or audit rows exist locally; no bootstrap was run. Signed-in testing against the local database requires applying `Identity_SessionSecurityStamp` first (after a verified backup and separate approval).
+
+**Known limitations and deferred work:**
+- Frontend authentication (login form, refresh with Web Locks, CSRF handling, sign-out, `/me` in panel layouts, `proxy.ts` redirect, language sync, `schema.ts` regeneration, removing "Remember me" and the public sign-up links): **S1.7**.
+- Password reset, invitations and email: **done in S1.4**; user management and status changes: **done in S1.5**; session list and revocation, administrator revocation and password change: **done in S1.6** (see above; deletion, role changes, profile editing and unlocking deferred). session list, "sign out other sessions", password change (S1.6); permission tables and editing (S2/SZ-03); SuperAdmin 2FA and security headers (SZ-08, required before go-live).
+- Session clean-up: expired/revoked sessions and consumed refresh tokens are not deleted; still deferred to a session-management/retention decision (with the pending audit-retention decision). S1.6 added no cleanup job and no retention rule.
+- Data Protection certificate rotation with an overlap (old certificate kept for decryption): **resolved in S1.4a** (see above).
+- Rate limiting is per API instance; a distributed limiter is a later decision. Account lockout is global.
+- Concurrent sign-ins create separate sessions; replay of an older refresh token within the grace period revokes the session (approved behavior).
+- Production cookie `Domain` (`www.`/`api.`) awaits the deployment domain. Production HTTPS, trusted proxies and explicit CORS origins are deployment configuration (documented, not configured).
+- Resolved in S1.8: a malformed-JSON 400 from model binding (and every controller `Result` error) was served as `application/json`; all are `application/problem+json` now, without parser details.
+
+**Blockers:** none for S1.7 planning. Signed-in local testing of the frontend needs the S1.3 migration applied to the local database (verified backup and separate approval).
+
+#### S1.2: SuperAdmin bootstrap and audit write path (completed 2026-11-05)
+
+Approved decisions A–I and safeguards (2026-11-05); design in `docs/modules/security-zone.md` §9.1–§9.2, operator steps in `backend/README.md` → "First SuperAdmin bootstrap".
+
+- **Application:**
+  - `Common/Auditing`: `IAuditLog`, `AuditEvent`, `AuditRedactor`.
+  - `Common/Abstractions/IRequestContext`; `Common/Privacy/EmailMask`.
+  - `Identity/`: `IdentityErrorCodes`, `Accounts/IUserAccountService` + `NewUserAccount`, `Bootstrap/BootstrapSuperAdmin` (command with the password hidden from `ToString()`, validator, handler).
+  - `InternalsVisibleTo` for the unit tests.
+- **Domain:** `Identity/AccountLimits` (email/full-name/reason lengths shared with `ApplicationUser`).
+- **Infrastructure:**
+  - `Identity/IdentitySetup`: `AddIdentityCore` with the D15 password/lockout options; no sign-in, token providers or role store.
+  - `Identity/NoAutoSaveUserStore` and `Identity/UserAccountService`: row lock on the SuperAdmin role, any SuperAdmin counts.
+  - `Auditing/EfAuditLog`.
+- **API:**
+  - `Common/Commands/BootstrapSuperAdminCli`: `bootstrap-superadmin` command mode; exit codes 0/1/2/3; masked email; reminder to remove the password.
+  - `Common/Security/HttpRequestContext`.
+  - `Program.cs` enters command mode only for an exact first argument.
+- **Worker:** `Common/SystemRequestContext`.
+- **Schema drift, approved option (a):** registering Identity's options gave 5 columns a maximum length (`users.phone_number` 256; `user_logins.login_provider`/`provider_key` and `user_tokens.login_provider`/`name` 128) that `Identity_Initial` does not have.
+  - They are pinned to `text` (`IdentityColumnMapping.KeepUnboundedText`).
+  - No migration was added; `Identity_Initial` is unchanged.
+  - `dotnet ef migrations has-pending-model-changes`: "No changes have been made to the model since the last migration."
+  - `IdentityModelDriftTests` covers the model with and without DI, and every mapped column against the migrated schema. Removing one pin made all three tests fail; the change was then restored.
+- **Verification (2026-11-05):**
+  - `npm run check` passed (0 warnings).
+  - `dotnet test`: **259 passed** (163 unit, +111; 96 integration, +27).
+    - Unit tests: redaction including false positives, action names, email masking, command `ToString`, validator, and the handler with fakes.
+    - Integration tests: drift, Identity core services, audit writes (commit, rollback, redaction, request context), the bootstrap as a real child process (exit 0, then 3), validation (exit 2, and a normal host start creates no user), and 6 concurrent runs (exactly one SuperAdmin).
+  - Frontend `test:e2e`: 120 passed, 3 skipped.
+  - The API started against the local database: `/health/live` 200, `/health/ready` Healthy, no warnings. The local database was unchanged afterwards (1 Data Protection key, 0 users, 0 audit rows, 2 migrations).
+- **Found during verification (pre-existing):** the Testing environment has no Serilog sink (only Development and Production configure one). The child-process test adds the console sink through an environment variable.
+- **Not done by design:** the bootstrap was **not** run against the local database (decision I; the user runs it). No migration; nothing committed or pushed.
+- **Worker startup verified (2026-11-05, after review):**
+  - Started in Development with the PostgreSQL and Redis connection strings supplied as process-only environment variables; its user secrets still hold only the certificate settings (see S1.1).
+  - The Data Protection certificate loaded (log: thumbprint and expiry only), with no warnings or errors.
+  - `SystemRequestContext` is confirmed indirectly: the Development host validates all registrations at build, including the audit log's `IRequestContext` dependency.
+  - Stopped gracefully ("Application is shutting down"); no secrets in the output; user secrets and the local database unchanged.
+
+#### S1.1: identity persistence and Data Protection (completed 2026-11-05)
+
+- **Packages:** `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` 10.0.14 (Infrastructure only; same patch level as EF Core 10.0.14). No other dependency changed.
+- **Domain:** `Identity/` (`Role`, `SystemRoles` with 4 fixed ids, `AccountStatus`, `AccountToken`, `AccountTokenPurpose`, `Session`, `RefreshToken`, `TokenHash`, basic `StudentProfile`), `Audit/` (`AuditLog`, `AuditOutcome`), `Common/IAuditable` (the audit interceptor now fills every `IAuditable`).
+- **Application:** `ITransactionRunner` (D17); `IAppDbContext` comment corrected (D17).
+- **Infrastructure:** `Identity/ApplicationUser`; `AppDbContext : IdentityUserContext<ApplicationUser, Guid>` with Identity schema version 2 fixed and `IDataProtectionKeyContext`; configurations for all identity, audit and Data Protection tables; `TransactionRunner`; `Platform/DataProtection` (certificate loading and validation at startup, keys persisted and encrypted, shared application name `LearningPlatform`, thumbprint/expiry logging).
+- **Migration `20261105013537_Identity_Initial`:** reviewed (Up/Down code, model snapshot with zero changed lines for the existing model, generated SQL). Up creates only S1.1 objects plus the hand-written append-only trigger; Down drops only those objects and the `identity`/`audit` schemas with `RESTRICT`; neither touches `platform.languages`, `platform.settings` or the F4 history row.
+- **Verification:** `npm run check` passed (0 warnings). Backend 121 passed (+15 unit: entities, roles, Identity architecture rule; +22 integration: schema and constraints, transaction runner, append-only trigger, rollback to F4 and re-apply with F4 data preserved, idempotent script run twice, Data Protection round trip with encrypted keys, Worker-like host sharing keys, foreign certificate rejected, 7 certificate validation cases). Frontend `test:e2e` 120 passed/3 skipped, `test:e2e:api` 5 passed. The API and the Worker started with the development certificate (log: thumbprint and expiry only).
+- **Local database (2026-11-05):** a backup was created and verified first: `%USERPROFILE%\.learning-platform\backups\learning_platform_before_identity_initial_20261105-075226.dump` (pg_dump, custom format; readable with `pg_restore --list`). Then `dotnet ef database update 20261105013537_Identity_Initial` applied the migration to Docker PostgreSQL (`learning_platform` on `localhost:5433`). Verified afterwards:
+  - **History:** `20261104040248_Platform_AddLanguagesAndSettings` and `20261105013537_Identity_Initial` (both 10.0.14), nothing else.
+  - **Objects:** schemas `identity` and `audit`; the 9 `identity` tables, `audit.audit_logs` and `platform.data_protection_keys`; the 4 fixed roles with their fixed ids; 18 indexes, including the partial unique email/user-name indexes and the partial active-session index; 5 check constraints; the append-only trigger `trg_audit_logs_append_only` (enabled, BEFORE UPDATE OR DELETE).
+  - **F4 data unchanged:** identical to a snapshot taken before the migration: `bn` and `en` with all columns, `localization.default_language = "bn"` with its original timestamp, and the F4 history row.
+  - **Health:** the API started against the migrated database with the development Data Protection certificate (log: thumbprint and expiry only, no warnings, no credentials). `/health/live` 200; `/health/ready` and `/api/v1/system/health` Healthy (PostgreSQL and Redis); `/api/v1/localization` correct.
+- **Found during verification (not caused by S1.1):** the Worker's user secrets have no connection strings, so `npm run worker` fails before Data Protection is reached. The root README now says the Worker needs its own connection strings.
+- **Not changed:** frontend, API contracts and endpoints, authentication behavior (no Identity services, sign-in or JWT yet), Docker configuration. Nothing committed or pushed.
 
 ### S1-00: Security Zone and localization architecture (approved 2026-11-04)
 
@@ -734,7 +1204,7 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 
 ## Next Planned Step
 
-**F4 is completed and committed** (see "F4: Localization Foundation" above). The next task is the **S1-00 readiness audit** (read-only, not yet performed), which starts **only after explicit approval**; S1 implementation follows only after a further approval. Approved order: F4 → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules. After F4: **S1** (SZ-01 + SZ-02 + SZ-06) per `docs/modules/security-zone.md`. Dockerfiles, CI and Hangfire are scheduled separately, when the user approves them.
+**F4 is completed and committed** (see "F4: Localization Foundation" above). **S1.1 is completed** (see "S1.1" below): implemented, verified, and its migration applied to the local database. **S1.2 is completed** (reviewed and approved, see "S1.2"). **S1.3 is completed** (see "S1.3"; its migration is not applied locally yet). **S1.4 is completed** (see "S1.4c–S1.4f"). **S1.5 is completed** (see "S1.5"). **S1.6 is completed** (see "S1.6"). **S1.7 is completed** (see "S1.7"; S1.7a–S1.7d approved). **S1.8 is completed** (see "S1.8"; approved), so **S1's implementation is closed** (2026-11-07); its operational closure is pending. **S1.8b A1 is completed** (2026-11-07, see "S1.8b"). Next: **S1.8b A2**, only after fresh explicit approval (resume with `docs/handover/SESSION_CONTINUATION_PROMPT.md`). Approved order: F4 → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules. After F4: **S1** (SZ-01 + SZ-02 + SZ-06) per `docs/modules/security-zone.md`. Dockerfiles, CI and Hangfire are scheduled separately, when the user approves them.
 
 ## Open Decisions / Notes
 
@@ -743,7 +1213,7 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 | 1 | .NET version | **Resolved in F1.1.** The solution targets net10.0 with SDK 10.0.114. |
 | 2 | Docker | **Resolved.** Docker 29.9.2 / Compose v5.6.1 installed (verified 2026-11-03). `dotnet test` needs Docker running (Testcontainers). |
 | 3 | Machine NuGet feed | A machine-wide feed (`sitecore.myget.org`) is unreachable. `backend/nuget.config` bypasses it for this repo. |
-| 4 | Authentication | Design approved (S1-00, 2026-11-04): `docs/modules/security-zone.md`. Not implemented: `AddAuthentication()`/`AddAuthorization()` still have no schemes until S1. |
+| 4 | Authentication | **Implemented in S1.3 (2026-11-05):** JWT in `HttpOnly` cookies, PostgreSQL-validated sessions, refresh rotation with replay detection, CSRF and Origin checks, rate limits, permission and role policies, `/me`. Frontend integration in S1.7. See `docs/modules/security-zone.md` §5.7. |
 | 5 | Payment gateway | Not chosen yet. Decide before P4. |
 | 6 | Email/SMS providers | Not chosen yet. S1 uses the `IEmailSender` abstraction with a Development-only sender (server-side log). Production reset/verification/invitation emails stay unavailable until a provider is chosen. SMS is out of scope. |
 | 7 | Source control | **Resolved.** `origin` = `https://github.com/samiulnahid/Educational-Learning-Platform.git`; `main` pushed. |
@@ -752,7 +1222,7 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 | 11 | Persistence access | **Decided (I3, Option B).** See `backend-architecture.md` §6.1. |
 | 10 | Stale README status | **Resolved in F1.1.** |
 | 12 | Windows reserved ports | **Worked around in the project (2026-11-03); Windows unchanged by the user's decision.** Cause: `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\MaxUserPort` = 15000 (legacy setting, origin unknown; `ReservedPorts` 1433-1434 suggests a SQL Server install). It makes the dynamic port range 1024–15000 instead of the Windows default 49152–65535. WinNAT/Hyper-V reserves blocks of about 100 ports from that range, re-chosen at boot; currently these include 2930–3129, so 3000 and 3100 fail with `EACCES`. The frontend defaults moved to **15300/15400**, outside the range. MaxUserPort, WinNAT and the dynamic range are **not** to be changed until the reason for MaxUserPort is known. Backend ports (5080, 5433, 6379, 5050) are inside the range and bindable today, but could be reserved after a reboot. If that happens, override them through configuration. |
-| 14 | Pending security decisions | Audit-log retention period (configurable, no deletion until decided); distributed (multi-instance) rate limiting; whether sign-in requires a verified email (decided with the email provider); production cookie domain (`www.`/`api.`). |
+| 14 | Pending security decisions | Audit-log retention period (configurable, no deletion until decided); distributed (multi-instance) rate limiting; production cookie domain (`www.`/`api.`); session and refresh-token clean-up/retention (with S1.6); production HTTPS and trusted-proxy values (deployment). Sign-in requires a confirmed email (enforced since S1.3d, as required; accepting an invitation confirms it). |
 | 15 | Localization | Bangla/English mandatory (Master Instruction Part 21). Default language is a platform setting, never hard-coded; seeded at first start from `Localization__DefaultLanguage`. Bengali numerals possible later as a setting. |
 | 13 | Local PostgreSQL service | `postgresql-x64-18` (Windows service) runs on 5432 and is untouched. Docker PostgreSQL uses 5433; connection strings must use 5433. |
 

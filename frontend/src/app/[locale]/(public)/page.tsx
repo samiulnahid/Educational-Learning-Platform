@@ -109,7 +109,7 @@ function HeroSection() {
           <p className="mx-auto mt-6 max-w-2xl text-lg text-muted-foreground">{t("description")}</p>
           <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
-              <Link href={publicAuthLinks.register.href}>
+              <Link href={publicAuthLinks.login.href}>
                 {t("getStarted")}
                 <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
               </Link>
@@ -241,16 +241,6 @@ function CallToActionSection() {
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild size="lg" variant="secondary">
-              <Link href={publicAuthLinks.register.href}>
-                {tNav(publicAuthLinks.register.labelKey)}
-              </Link>
-            </Button>
-            <Button
-              asChild
-              size="lg"
-              variant="outline"
-              className="border-primary-foreground/40 bg-transparent text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
-            >
               <Link href={publicAuthLinks.login.href}>{tNav(publicAuthLinks.login.labelKey)}</Link>
             </Button>
           </div>

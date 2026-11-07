@@ -4,7 +4,9 @@ import {
   CLIENT_ERROR_CODES,
   createApiErrorFromFailure,
   createApiErrorFromResponse,
+  isApiError,
 } from "@/lib/api/errors";
+import { createBrowserAuth } from "@/lib/auth/browser-auth";
 
 /**
  * Fetch-based API client shared by the browser and server entry points.
@@ -13,9 +15,10 @@ import {
  * - Server Components use `serverApiClient` from `@/lib/api/server` (internal base URL).
  * - Components never call `fetch` against the API directly.
  *
- * Authentication is not wired yet: from the authentication module onward the API sets HttpOnly
- * cookies, which `credentials: "include"` sends automatically. Tokens are never stored in
- * localStorage or read by JavaScript.
+ * Authentication (S1.7a): the API sets HttpOnly cookies, which `credentials: "include"` sends
+ * automatically; tokens are never stored in localStorage or read by JavaScript. The browser client
+ * adds the anti-forgery header and refreshes the session on `401` through its request policy
+ * (`@/lib/auth/browser-auth`); a request is sent at most twice.
  */
 
 export const CORRELATION_ID_HEADER = "X-Correlation-Id";
@@ -36,12 +39,35 @@ export type ApiRequestOptions = {
   next?: NextFetchRequestConfig;
 };
 
+/** What a request policy sees of a request: the method and the path without query string. */
+export type PolicyRequest = {
+  readonly method: HttpMethod;
+  /** Always starts with "/", e.g. `/api/v1/me`. */
+  readonly path: string;
+};
+
+/**
+ * Per-request hooks (the browser client uses them for CSRF and session refresh). The client sends a
+ * request at most twice: `shouldRetry` is consulted once, and the second attempt's failure is thrown.
+ */
+export type RequestPolicy = {
+  /** Headers for one attempt; called before each attempt, so a retry can carry a new token. */
+  headers?(request: PolicyRequest): Promise<HeadersInit | undefined>;
+  /** Called after a successful (2xx) response. */
+  succeeded?(request: PolicyRequest): void;
+  /** Whether a failed first attempt should be sent once more. */
+  shouldRetry?(error: ApiError, request: PolicyRequest): Promise<boolean>;
+};
+
 export type ApiClientOptions = {
   /** Resolved lazily so environment validation only runs when the API is actually called. */
   baseUrl: () => string;
   credentials?: RequestCredentials;
   /** Extra headers added to every request (for example forwarded auth headers on the server). */
   defaultHeaders?: () => HeadersInit | Promise<HeadersInit>;
+  policy?: RequestPolicy;
+  /** The fetch implementation; tests inject one. Defaults to the global `fetch`. */
+  fetch?: typeof fetch;
 };
 
 export type ApiClient = {
@@ -68,11 +94,14 @@ export type ApiClient = {
 export function createApiClient(clientOptions: ApiClientOptions): ApiClient {
   async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
     const { method = "GET", body, query, signal, cache, next } = options;
+    const { policy } = clientOptions;
+    const policyRequest: PolicyRequest = { method, path: policyPath(path) };
 
     const headers = new Headers(await clientOptions.defaultHeaders?.());
     new Headers(options.headers).forEach((value, key) => headers.set(key, value));
     headers.set("Accept", "application/json, application/problem+json");
 
+    // One correlation id for the logical request, including its retry.
     const correlationId = headers.get(CORRELATION_ID_HEADER) ?? createCorrelationId();
     headers.set(CORRELATION_ID_HEADER, correlationId);
 
@@ -84,26 +113,46 @@ export function createApiClient(clientOptions: ApiClientOptions): ApiClient {
       requestBody = JSON.stringify(body);
     }
 
-    let response: Response;
-    try {
-      response = await fetch(buildUrl(clientOptions.baseUrl(), path, query), {
-        method,
-        headers,
-        body: requestBody,
-        signal,
-        cache,
-        next,
-        credentials: clientOptions.credentials,
-      });
-    } catch (error) {
-      throw createApiErrorFromFailure(error, correlationId);
+    const url = buildUrl(clientOptions.baseUrl(), path, query);
+    const fetchImpl = clientOptions.fetch ?? fetch;
+
+    async function send(): Promise<T> {
+      const attemptHeaders = new Headers(headers);
+      new Headers(await policy?.headers?.(policyRequest)).forEach((value, key) =>
+        attemptHeaders.set(key, value),
+      );
+
+      let response: Response;
+      try {
+        response = await fetchImpl(url, {
+          method,
+          headers: attemptHeaders,
+          body: requestBody,
+          signal,
+          cache,
+          next,
+          credentials: clientOptions.credentials,
+        });
+      } catch (error) {
+        throw createApiErrorFromFailure(error, correlationId);
+      }
+
+      const responseBody = await readBody(response, correlationId);
+      if (!response.ok) {
+        throw createApiErrorFromResponse(response, responseBody, correlationId);
+      }
+      policy?.succeeded?.(policyRequest);
+      return responseBody as T;
     }
 
-    const responseBody = await readBody(response, correlationId);
-    if (!response.ok) {
-      throw createApiErrorFromResponse(response, responseBody, correlationId);
+    try {
+      return await send();
+    } catch (error) {
+      if (!policy?.shouldRetry || !isApiError(error) || signal?.aborted) throw error;
+      if (!(await policy.shouldRetry(error, policyRequest))) throw error;
     }
-    return responseBody as T;
+    // The single retry: whatever happens now is final.
+    return send();
   }
 
   return {
@@ -116,18 +165,30 @@ export function createApiClient(clientOptions: ApiClientOptions): ApiClient {
   };
 }
 
-/**
- * Client for browser code: public API URL, with cookies sent cross-origin. `Accept-Language` is
- * the language of the page (`<html lang>`), so API messages match the interface.
- */
-export const apiClient = createApiClient({
+const browserClientOptions: ApiClientOptions = {
   baseUrl: () => getPublicEnv().NEXT_PUBLIC_API_BASE_URL,
   credentials: "include",
   defaultHeaders: (): HeadersInit => {
     const language = typeof document === "undefined" ? "" : document.documentElement.lang;
     return language ? { "Accept-Language": language } : {};
   },
+};
+
+/**
+ * CSRF token and session refresh of this browser tab. Their own calls use a client without the
+ * auth policy, so they can never recurse. `browserAuth.session.refresh()` is the silent refresh.
+ */
+export const browserAuth = createBrowserAuth({
+  client: createApiClient(browserClientOptions),
+  locks: () => (typeof navigator === "undefined" ? undefined : navigator.locks),
 });
+
+/**
+ * Client for browser code: public API URL, with cookies sent cross-origin. `Accept-Language` is
+ * the language of the page (`<html lang>`), so API messages match the interface. State-changing
+ * requests carry the anti-forgery token; a `401` outside `/api/v1/auth/` refreshes the session once.
+ */
+export const apiClient = createApiClient({ ...browserClientOptions, policy: browserAuth.policy });
 
 export function buildUrl(
   baseUrl: string,
@@ -144,6 +205,11 @@ export function buildUrl(
     }
   }
   return url.toString();
+}
+
+/** The request path as policies see it: leading "/", no query string or fragment. */
+function policyPath(path: string): string {
+  return `/${path.replace(/^\/+/, "").split(/[?#]/, 1)[0] ?? ""}`;
 }
 
 async function readBody(response: Response, correlationId: string): Promise<unknown> {

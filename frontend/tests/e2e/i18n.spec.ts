@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { formatDate, formatNumber } from "../../src/lib/format";
 import { LOCALES, trackBrowserErrors, useLocale } from "./support/i18n";
+import { getUser, openPage, requestsOf, signInAs } from "./support/stub";
 
 /**
  * Bilingual infrastructure (F4.3): language rendering, SEO tags, the language switcher (with and
@@ -20,12 +21,19 @@ test.describe("both languages", () => {
       await useLocale(context, baseURL, locale);
       // 404 pages report their own status as a failed resource load; that is expected.
       const errors = trackBrowserErrors(page, { allowFailedResources: true });
-      const paths = ["", "/login", "/register", "/forgot-password", "/reset-password"]
+      const paths = [
+        "",
+        "/login",
+        "/register",
+        "/forgot-password",
+        "/reset-password",
+        "/accept-invitation",
+      ]
         .map((path) => `/${locale}${path}`)
         .concat(["/student", "/admin", "/marketing", `/${locale}/no-such-page`]);
 
       for (const path of paths) {
-        await page.goto(path);
+        await openPage(page, path, locale);
         await page.waitForLoadState("networkidle");
         await expect(page.locator("html"), path).toHaveAttribute("lang", locale);
         const text = await page.locator("body").innerText();
@@ -92,7 +100,7 @@ test.describe("SEO", () => {
   });
 
   test("panels are noindex and carry no hreflang alternates", async ({ page }) => {
-    await page.goto("/student");
+    await openPage(page, "/student", "bn");
     expect(await page.locator('meta[name="robots"]').getAttribute("content")).toContain("noindex");
     await expect(page.locator('link[rel="alternate"][hreflang]')).toHaveCount(0);
   });
@@ -135,8 +143,12 @@ test.describe("language switcher", () => {
     await context.close();
   });
 
-  test("panel: switches language but keeps the unprefixed URL", async ({ page }) => {
-    await page.goto("/student");
+  test("panel: switches language, keeps the unprefixed URL and saves the preference", async ({
+    page,
+    context,
+  }) => {
+    const { user } = await signInAs(context, "Student", { language: "bn" });
+    await page.goto("/student?tab=2#top");
     await expect(page.locator("html")).toHaveAttribute("lang", "bn");
 
     await page
@@ -144,11 +156,17 @@ test.describe("language switcher", () => {
       .getByRole("link", { name: "English" })
       .click();
 
-    await expect(page).toHaveURL(/\/student$/);
+    await expect(page).toHaveURL(/\/student\?tab=2#top$/);
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    // Saved for the user (PUT /api/v1/me/language, with the CSRF token) before the page changed.
+    expect((await getUser(user.id)).preferredLanguage).toBe("en");
+    const saves = (await requestsOf(user.id)).filter((r) => r.path === "/api/v1/me/language");
+    expect(saves).toEqual([
+      expect.objectContaining({ method: "PUT", source: "browser", csrf: true }),
+    ]);
 
-    // The choice applies to every panel and to public pages.
-    await page.goto("/admin");
+    // The choice applies to the panel on the next visit and to public pages.
+    await page.goto("/student");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await page.goto("/");
     await expect(page).toHaveURL(/\/en$/);

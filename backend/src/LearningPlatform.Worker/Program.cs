@@ -1,5 +1,6 @@
 using LearningPlatform.Application;
 using LearningPlatform.Application.Common.Abstractions;
+using LearningPlatform.Application.Identity.Authentication;
 using LearningPlatform.Infrastructure;
 using LearningPlatform.Worker.Common;
 using Serilog;
@@ -23,6 +24,8 @@ try
         .AddInfrastructure(builder.Configuration);
 
     builder.Services.AddScoped<ICurrentUser, SystemCurrentUser>();
+    builder.Services.AddSingleton<IRequestContext, SystemRequestContext>();
+    builder.Services.AddSingleton<ICurrentUserProfile, SystemCurrentUserProfile>();
 
     // Background jobs (Hangfire server and recurring jobs) are registered here from step F3 onward.
 

@@ -80,9 +80,9 @@ Only two levels are supported in the first version. A Layer 2 marketer's parent 
 **Account status:**
 - The statuses are `Active`, `Suspended`, `Blocked` and `Disabled`.
 - Automatic sign-in lockout is separate from the status.
-- Every transition away from `Active` revokes the user's sessions immediately.
+- Every transition away from `Active` revokes the user's sessions immediately (as built in S1.5: `POST /api/v1/users/{id}/status`, which also invalidates every outstanding reset and invitation link; an expired suspension allows sign-in again while the status stays `Suspended`).
 
-**Who creates accounts (secure email invitations only):**
+**Who creates accounts (secure email invitations only; S1.4e implements SuperAdmin → AcademicAdmin, the rest follows with S3/S4):**
 - SuperAdmin invites AcademicAdmin and Marketing Layer 1.
 - Marketing Layer 1 invites Layer 2.
 - Marketing Layer 1 and Layer 2 invite Students.
@@ -113,7 +113,7 @@ Menu visibility is a UX convenience only. **Authorization is enforced by the bac
 
 | Scope | Convention | Examples |
 |---|---|---|
-| Backend (.NET) | `Section__SubSection__Key` in PascalCase with a double underscore. This maps directly onto `appsettings.json` sections and the Options pattern. | `ConnectionStrings__Postgres`, `Jwt__SigningKey`, `Cloudflare__StreamApiToken`, `Cors__AllowedOrigins__0`; planned: `Auth__Cookies__Domain`, `Auth__Cookies__Secure`, `Localization__DefaultLanguage` (first-start seed for the platform setting), `Bootstrap__SuperAdmin__Email` (bootstrap command only, user-secrets/env) |
+| Backend (.NET) | `Section__SubSection__Key` in PascalCase with a double underscore. This maps directly onto `appsettings.json` sections and the Options pattern. | `ConnectionStrings__Postgres`, `Jwt__SigningKey`, `Cloudflare__StreamApiToken`, `Cors__AllowedOrigins__0`; planned: `Auth__Cookies__Domain`, `Auth__Cookies__Secure`, `Localization__DefaultLanguage` (first-start seed for the platform setting), `Bootstrap__SuperAdmin__Email` (bootstrap command only, user-secrets/env); S1.4: `Frontend__BaseUrl` (email links; required, HTTPS outside Development), `Email__Delivery` (`Disabled` or, in Development only, `Development`), `AccountTokens__*` |
 | Frontend, server-only | `UPPER_SNAKE_CASE`, no prefix. Readable only on the Next.js server. | `API_INTERNAL_URL` |
 | Frontend, browser-exposed | `NEXT_PUBLIC_` + `UPPER_SNAKE_CASE`. Embedded in the JS bundle at build time, so it must never contain a secret. | `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SITE_URL` |
 | Docker / infrastructure | `UPPER_SNAKE_CASE`, prefixed by service | `POSTGRES_DB`, `POSTGRES_USER`, `REDIS_PORT` |
@@ -125,6 +125,7 @@ Rules:
 2. Real `.env` files and production secrets are never committed. In production, secrets come from the hosting platform's secret store.
 3. Backend settings must fail fast when required configuration is missing.
    - **Current (F1, F3):** `AddInfrastructure()` checks `ConnectionStrings:Postgres` and `ConnectionStrings:Redis` manually and throws at startup if either is empty, in both the API and the Worker. `Cors:AllowedOrigins` and `Swagger:Enabled` are read directly from configuration and have safe defaults (no origins; Swagger off).
+   - **As built in S1.3–S1.4:** `Jwt` and `RateLimiting` (API) and `DataProtection`, `Frontend`, `Email` and `AccountTokens` (API and Worker) are checked when the host starts; an invalid value stops it without echoing secrets.
    - **Rule for new settings sections (from S1 onward, e.g. `Jwt`, `Redis`, `Cloudflare`, `Hangfire`):** bind each one to a strongly-typed `Options` class with `AddOptions<T>().Bind(...).ValidateDataAnnotations()` (or a validator) and `.ValidateOnStart()`.
 4. Frontend environment access goes through one typed module (`src/config/env.ts`) that validates the values with Zod. Components do not read `process.env` directly.
 5. Environment names: `Development`, `Staging`, `Production`.
@@ -153,8 +154,8 @@ Rules:
 1. **CSRF token first.** The browser first obtains an anti-forgery token: `GET /api/v1/auth/csrf`. Every state-changing request sends it as `X-CSRF-TOKEN`, and the API also validates `Origin`/`Referer` against the allowed origins. CORS alone is never treated as CSRF protection.
 2. **Login.** The user submits credentials to `POST /api/v1/auth/login`. Identity checks the password and the lockout state; failures return one generic error.
 3. **Cookies.** The API sets a short-lived **access token** (JWT, 15 min, cookie `lp_at`: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`) and a rotating **refresh token** (opaque, 14 days, cookie `lp_rt`: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/api/v1/auth`). The JWT carries the session id (`sid`) and role; permissions are resolved on the server.
-4. **Refresh.** When an API call returns `401`, the frontend calls `/api/v1/auth/refresh` once (one refresh at a time across tabs), then retries. Rotation is atomic, and a reused refresh token revokes the session. If the refresh fails, the user is redirected to the login page.
-5. **Sessions.** Sessions are recorded server-side and checked on every request, so revocation (logout, sign out other sessions, admin revoke, status, password or role change) takes effect immediately.
+4. **Refresh.** When an API call returns `401`, the frontend calls `/api/v1/auth/refresh` once (one refresh at a time across tabs), then retries. Rotation is atomic, and a reused refresh token revokes the session. `409 auth.refresh_in_progress` means another tab just refreshed: retry the original request. If the refresh fails (`401 auth.session_invalid`), the user is redirected to the login page. The CSRF token is fetched again after sign-in and sign-out, and once more on `403 auth.csrf_invalid`. (API implemented in S1.3; frontend in S1.7.)
+5. **Sessions.** Sessions are recorded server-side and checked on every request, so revocation (logout, sign out other sessions, admin revoke, status, password or role change) takes effect immediately. As built in S1.6: the session list and revocation endpoints and the password change, which ends every session and issues a new one for the current browser (security-zone §5.10).
 6. **2FA.** SuperAdmin sign-in requires a TOTP code (SZ-08).
 7. **Route guards.** Next.js `proxy.ts` (Next 16's name for `middleware.ts`) performs only a **coarse** redirect for route areas. Panel layouts confirm the session and role through `GET /api/v1/me`. Real authorization happens in the API.
 

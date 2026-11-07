@@ -35,7 +35,7 @@ Full Security Zone specification: [security-zone.md](security-zone.md).
 
 ### Phase 0: Foundation
 
-**Status (2026-11-04): all Phase 0 steps are done:** F0–F3, Step 5 and F4 (F4.1–F4.6). Next: S1. Details in [PROJECT_STATUS.md](../../PROJECT_STATUS.md).
+**Status (2026-11-07): all Phase 0 steps are done:** F0–F3, Step 5 and F4 (F4.1–F4.6). **S1 implementation is closed (2026-11-07):** S1.1–S1.6 (backend), S1.7 (frontend) and S1.8 (hardening) are done and approved. **S1.8b** (verification against the real API): A1 (verified backup) completed 2026-11-07; A2–A6 (local migration, bootstrap, real-API and signed-in checks) and S1's operational closure are pending. S2, L1, S4 and S3 have not started. Details in [PROJECT_STATUS.md](../../PROJECT_STATUS.md).
 
 | Code | Module | Delivers | Depends on |
 |---|---|---|---|
