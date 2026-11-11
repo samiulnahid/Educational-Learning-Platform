@@ -50,9 +50,11 @@ docker compose -f infrastructure/docker/compose.yaml --env-file .env exec -T pos
 
 Expected **at the pause (before A2):** `learning_platform|18.6`, the two migrations `20261104040248_Platform_AddLanguagesAndSettings` and `20261105013537_Identity_Initial`, and `0` users. The command uses the container's own environment, so no password is typed or printed. Also check that `npm run infra:ps` shows host port **5433**.
 
+Expected **since S1.8b A2–A5 (2026-11-11):** `learning_platform|18.6`, **three** migrations (the two above and `20261105062942_Identity_SessionSecurityStamp`) and `1` user (the SuperAdmin).
+
 ## 5. Start the API and the frontend
 
-**Before A2 is approved and applied, do not start the API or the Worker** (S1.8b order; see [NEXT_STEPS.md](NEXT_STEPS.md)). For reference, the commands are:
+Start the API or the frontend only for an approved step (see [NEXT_STEPS.md](NEXT_STEPS.md)). The Worker is not started in S1.8b. During S1.8b the owner starts and stops them in their own terminals. The commands are:
 
 | What | Command (repository root) | Equivalent | URL |
 |---|---|---|---|
@@ -100,31 +102,31 @@ npm run infra:stop
 1. Open VS Code on `D:\My Dream\Educational-Learning-Platform`.
 2. Start Docker Desktop and wait for "Engine running" (§1).
 3. `npm run infra:up` (§2), then `npm run infra:ps` (§3): both services `healthy`.
-4. Run the read-only check in §4: still 2 migrations and 0 users (unless A2/A3 were done in the meantime).
+4. Run the read-only check in §4 and compare it with the expected state there (since 2026-11-11: 3 migrations and 1 user).
 5. Check the backups (§10.3) and `git status` (read-only).
-6. **Do not** start the API or apply anything yet. Open a new Claude session with [SESSION_CONTINUATION_PROMPT.md](SESSION_CONTINUATION_PROMPT.md).
+6. **Do not** start the API or apply anything without an approved step. Current state and next steps: [PROJECT_STATUS.md](../../PROJECT_STATUS.md) and [NEXT_STEPS.md](NEXT_STEPS.md). (`SESSION_CONTINUATION_PROMPT.md` is a superseded 2026-11-07 snapshot.)
 
 ## 10. Backup and restore
 
 ### 10.1 Backup (non-destructive, custom format)
 
-The procedure used and verified in S1.8b A1. It runs `pg_dump` inside the container with its own credentials, copies the file out with `docker cp`, and never uses PowerShell `>` redirection for the binary file. Git Bash:
+The procedure used and verified in S1.8b on 2026-11-11 (post-A2 backup). `pg_dump` runs inside the container with its own credentials and streams the custom-format archive to stdout. Git Bash writes it byte for byte into the backup folder: no temporary file in the container, nothing to remove afterwards. Never use PowerShell `>` redirection for the binary file. Git Bash:
 
 ```bash
-export MSYS_NO_PATHCONV=1                      # stop Git Bash from rewriting /tmp paths
+set -C                                          # noclobber: never overwrite an existing backup
 NAME="learning_platform-$(date -u +%Y%m%dT%H%M%SZ).dump"
 DEST="/d/My Dream/backups/learning-platform"
-if [ -e "$DEST/$NAME" ]; then echo "exists, choose another name"; else   # never overwrite
-  docker exec learning-platform-postgres-1 sh -c "pg_dump -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -Fc -f /tmp/$NAME"
-  docker cp "learning-platform-postgres-1:/tmp/$NAME" "$DEST/$NAME"
-  docker exec learning-platform-postgres-1 sh -c "rm -f /tmp/$NAME"
-  sha256sum "$DEST/$NAME"; ls -l "$DEST/$NAME"
-fi
+docker exec learning-platform-postgres-1 sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$DEST/$NAME"
+echo "pg_dump exit: $?"                         # must be 0; otherwise the file is incomplete: do not use it
+ls -l "$DEST/$NAME"; sha256sum "$DEST/$NAME"    # non-zero size; record the hash
+set +C
 ```
+
+**Corrected on 2026-11-11.** The earlier version of this procedure (`pg_dump -f /tmp/…`, then `docker cp` to `$DEST`, with `export MSYS_NO_PATHCONV=1`) **fails**. With path conversion turned off, Docker receives the Git Bash path `/d/My Dream/…` unconverted, and `docker cp` exits 1 ("directory … does not exist"). This file was written after the A1 backup. A1 ran with Git Bash path conversion active, which is why its `docker cp` to the host path worked.
 
 ### 10.2 Verify a backup (read-only)
 
-- Table of contents: `docker cp "$DEST/$NAME" learning-platform-postgres-1:/tmp/check.dump && docker exec learning-platform-postgres-1 pg_restore --list /tmp/check.dump | head && docker exec learning-platform-postgres-1 rm -f /tmp/check.dump`.
+- Table of contents (verified 2026-11-11; the archive is streamed into the container, nothing is copied or left there): `docker exec -i learning-platform-postgres-1 pg_restore --list < "$DEST/$NAME" | head`. A readable archive starts with the `PGDMP` signature (`head -c 5 "$DEST/$NAME"`).
 - Full check (done in A1): restore into a **disposable** `postgres:18.6-alpine` container with `--network none`, a tmpfs data directory and a random password, using `pg_restore --no-owner --no-privileges --single-transaction --exit-on-error`, then compare migrations, row counts and the schema dump. Then remove only that disposable container.
 
 ### 10.3 Existing backups
@@ -133,6 +135,7 @@ fi
 |---|---|---|
 | `D:\My Dream\backups\learning-platform\learning_platform-pre-S1.8b-20261107T022454Z.dump` | 33,373 bytes | `799C0A7D8D5D1A1727710531BE84506F461C8D4197BCC9FA85E6C35627D0859D` |
 | `D:\My Dream\backups\learning-platform\S1.8b-migration-Identity_Initial-to-Identity_SessionSecurityStamp.sql` (migration SQL, not a backup) | 786 bytes | `B9F9AE776B396C7AF9BFFACF37B8D955D7EA51B783B4A87335168EAF74D88FC0` |
+| `D:\My Dream\backups\learning-platform\learning_platform-post-A2-pre-A3-20261111T140353Z.dump` (after A2, before the bootstrap; 3 migrations, 0 users) | 33,564 bytes | `0AA6783560ED4006C7BF70B9AF388539BB884958A7BC78BD7C082470D2850A15` |
 
 Check them with PowerShell: `Get-FileHash -Algorithm SHA256 "D:\My Dream\backups\learning-platform\*"`.
 

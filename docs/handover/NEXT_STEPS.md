@@ -1,74 +1,74 @@
-# Next Steps (from the S1 pause, 2026-11-07)
+# Next Steps (updated 2026-11-11, S1 operationally closed)
 
-_Every step below needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents. "Recommendation" = a proposal that still needs approval._
+_First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
-## 1. Remaining S1.8b sequence
+## 1. S1.8b sequence
 
 | Step | What | Who | Status |
 |---|---|---|---|
-| **A1** | Verified backup, disposable restore test, migration SQL generated for review | Claude | **PASS (with concerns), 2026-11-07.** Backup and restore verified |
-| **A2** | Apply `20261105062942_Identity_SessionSecurityStamp` to the local Docker database | Claude, after approval | Pending |
-| **A3** | SuperAdmin bootstrap | **The user**, in their own terminal, typing the password themselves | Pending |
-| **A4** | API startup, readiness and anonymous API tests | Claude, after approval | Pending |
-| **A5** | Browser-based signed-in verification | **The user** (Claude may guide) | Pending |
-| **A6** | Final read-only database verification and documentation closure | Claude, after approval | Pending |
+| **A1** | Verified backup, disposable restore test, migration SQL generated for review | Claude | **PASS (with concerns), 2026-11-07** |
+| **A2** | Apply `20261105062942_Identity_SessionSecurityStamp` to the local Docker database | Claude, after approval | **PASS, 2026-11-11.** 3 migrations; no pending migration or model change. Post-A2 backup made and verified |
+| **A3** | SuperAdmin bootstrap | **The owner**, in their own terminal | **PASS, 2026-11-11.** Exit 0; exactly 1 SuperAdmin; 1 `identity.superadmin_bootstrapped` audit row |
+| **A4** | API startup, readiness and anonymous API tests | Claude; API started and stopped by the owner | **PASS, 2026-11-11, after the T7 fix.** First run failed at T7 (`X-Frame-Options: SAMEORIGIN` on `/api/v1/auth/csrf`); fixed with `SuppressXFrameOptionsHeader` and a regression test; re-run passed T1–T11 and O1–O3 |
+| **A5** | Browser-based signed-in verification | **The owner** (Claude verified log and database) | **PASS with deviations, 2026-11-11.** A1–A3 and B1–B9 passed. Deviations: an unplanned sign-in cycle before B1, two legitimate refreshes in B7. Limitation: the final shutdown line wasn't captured in the log file |
+| **A6** | Final verification and documentation closure | Claude, after approval | **PASS, 2026-11-11.** V1 (database and audit), V2 (`api:types`, no diff), documentation review, V3 (`npm run check`), V4 (frontend unit and e2e), V6 (links, `git diff --check`), V7 (final snapshot): all PASS |
 
-S1 is **operationally closed** only after A6 is approved.
+**S1 was operationally closed on 2026-11-11**, with the owner's approval, after A6 passed. This closes S1 (SZ-01, SZ-02, SZ-06) only; S2 and the later milestones have not started.
 
-### A2: migration (pending; fresh explicit approval required)
+### A6 results and S1 closure record (2026-11-11)
 
-**Confirmed inputs:** backup `D:\My Dream\backups\learning-platform\learning_platform-pre-S1.8b-20261107T022454Z.dump` (33,373 bytes, SHA256 `799C0A7D8D5D1A1727710531BE84506F461C8D4197BCC9FA85E6C35627D0859D`). Reviewed SQL `D:\My Dream\backups\learning-platform\S1.8b-migration-Identity_Initial-to-Identity_SessionSecurityStamp.sql` (786 bytes, SHA256 `B9F9AE776B396C7AF9BFFACF37B8D955D7EA51B783B4A87335168EAF74D88FC0`). Migration code: `backend/src/LearningPlatform.Infrastructure/Persistence/Migrations/20261105062942_Identity_SessionSecurityStamp.cs`.
+- **V1** database and audit verification: PASS. **V2** `api:types` contract-drift check: PASS (no diff; a clean API shutdown line was captured).
+- **Documentation review:** done, with the owner's corrections (three outdated status rows; R1–R6).
+- **V3** `npm run check`: exit 0. **V4** frontend with the stub API: `test:unit` 115 passed; `test:e2e` 307 passed, 3 known viewport-conditional skips.
+- **V6** documentation: 138 relative links, 0 problems; `git diff --check` exit 0.
+- **V7** final read-only snapshot: identical to A6 V1 and the A5 end state (table below); write counters 941/114/0.
+- **Backend tests:** 442 unit + 622 integration = 1,064 passed.
+- **S1 operationally closed (2026-11-11)**, approved by the owner. Recorded A5 deviations and limitation: (1) an additional unplanned sign-in cycle; (2) two refreshes during B7, the trigger of the second not confirmed; (3) the A5 log did not capture the final shutdown line, although the processes had exited and the ports were free (A6 V2 later captured a clean shutdown line).
+- **Git at closure:** branch `main`, HEAD `ec84724c67ddd448d14aea0e17dcfb13a79a679b`, 1 commit ahead of the local `origin/main` (not pushed); 10 expected modified files (the T7 fix and the S1.8b/A6 documentation), none staged, none untracked. The T7 code and test changes are **uncommitted and unpushed**.
+- **Still open:** the owner's decision on committing and pushing. Claude never stages, commits or pushes without being asked. **S2** starts only after the owner's explicit approval.
 
-**Recommendation (to be approved):**
-1. Preconditions (read-only): Docker healthy; the target is container `learning-platform-postgres-1` / `learning_platform` / port 5433; both file hashes unchanged; a fresh snapshot equals the A1 baseline (2 migrations, 0 users, 0 sessions); the API and Worker are **not** running. If the database changed since A1, stop and take a new verified backup first.
-2. Apply exactly this one migration with an explicit target, from `backend/`: `dotnet ef database update 20261105062942_Identity_SessionSecurityStamp --project src/LearningPlatform.Infrastructure --startup-project src/LearningPlatform.API` (the documented `npm run db:migrate` applies all pending migrations; today that is the same single migration). The EF tool reads the API's User Secrets (both connection strings are present).
-3. Verify (read-only): 3 history rows; `identity.sessions.security_stamp_hash` is `bytea NOT NULL`; check `ck_sessions_security_stamp_hash_length` exists; every row count unchanged; `dotnet ef migrations has-pending-model-changes` reports none.
-4. **If it fails:** the migration runs in one transaction, so a failure leaves nothing applied. Report and stop. **Undo after success** (Down migration or restoring the backup) is destructive and needs its own approval.
+### Verified state after A5 (2026-11-11, re-verified in A6 V1 and V7)
 
-### A3: SuperAdmin bootstrap (pending; the user runs it)
+| Item | Value |
+|---|---|
+| Database | Docker PostgreSQL 18.6, `learning_platform` on `127.0.0.1:5433` (not the Windows instance on 5432) |
+| Migrations | 3, none pending |
+| Users | 1 SuperAdmin: `Active`, email confirmed, lockout enabled, 0 failed attempts, not locked out, preference `bn` |
+| Sessions / refresh tokens / account tokens | 2 (both revoked, `logout`) / 4 (all consumed) / 0 |
+| Audit | 6 rows: `identity.superadmin_bootstrapped` 1, `auth.sign_in` 2, `auth.sign_in_failed` 1, `auth.sign_out` 2. No lockout or token reuse; no secrets |
+| Backend tests | 1,064 passed (442 unit + 622 integration), after the T7 fix |
+| Git | `main` at `ec84724` (S1, committed locally by the owner), 1 commit ahead of `origin/main`, **not pushed**. Uncommitted: the T7 fix (`CsrfSetup.cs`, `CsrfProtectionTests.cs`) and the A6 documentation |
 
-- **Confirmed procedure:** [backend/README.md → First SuperAdmin bootstrap](../../backend/README.md#first-superadmin-bootstrap). The user sets `Bootstrap__SuperAdmin__Email`, `__FullName`, optional `__PreferredLanguage` and the password (typed with `Read-Host -AsSecureString`, never written to disk) as session environment variables in **their own PowerShell**. They run `dotnet run --project src/LearningPlatform.API --launch-profile http -- bootstrap-superadmin` from `backend/`, check `$LASTEXITCODE` (0 created, 1 error, 2 invalid configuration or password, 3 a SuperAdmin already exists), then remove the variables.
-- **Claude never asks for, sees, stores or prints the password**, and does not run this command.
-- **Afterwards (read-only, Claude):** exactly 1 user with role SuperAdmin, status `Active`, email confirmed; 1 audit row `identity.superadmin_bootstrapped`; no password or hash shown.
+**Backups (outside the repository; never commit them):**
 
-### A4: API startup and anonymous checks (pending)
-
-- `npm run api` (http://localhost:15080). Check `/health/live` 200; `/health/ready` and `/api/v1/system/health` Healthy (postgres, redis); `/api/v1/localization` 200; `GET /api/v1/auth/csrf` 200; `GET /api/v1/me` 401 with `application/problem+json`; the four security headers present; no warnings or errors in the log.
-- `npm run test:e2e:api` (5 tests expected; last run in S1.7a, before the S1.8 header and content-type changes).
-- **Worker (decision needed):** its User Secrets have no connection strings. Options: (a) don't start it in S1.8b (it has no S1 job); (b) give them as process-only environment variables for one verification run (as in S1.2 and S1.3g); (c) the user adds them to the Worker's User Secrets. **Recommendation:** (a) or (b), with the user's choice.
-- `npm run api:types` (optional): expect **no** error content-type change, because `[Produces("application/json")]` stays (see concern C4).
-
-### A5: browser-based signed-in verification (pending; the user signs in)
-
-- **Recommendation (checklist):** `npm run web` → `http://localhost:15300/bn/login` and `/en/login`. Sign in as the SuperAdmin; land on `/admin`; user menu (name, email, role); Profile › Security (`/admin/security`: account summary, session list with "This device"); language switch saved; sign out; open `/admin` again → login page; silent resume after the access cookie expires (15 min); wrong password shows the generic error.
-- **Changes data permanently (only if explicitly approved):** password change, ending sessions, and especially **invitations: an invited account can never be deleted** (no deletion feature exists; it can only be `Disabled`). In Development the invitation/reset **link appears in the API log**, so treat that terminal output as secret.
-
-### A6: final verification and closure (pending)
-
-- Read-only database check: users, sessions, refresh tokens and audit rows match what A3–A5 did; audit metadata holds no secrets.
-- Update `PROJECT_STATUS.md`, `docs/modules/security-zone.md`, `docs/modules/module-roadmap.md` and these handover files; record S1 as operationally closed only after the owner approves.
-- **Recommendation:** after closure, ask the owner whether to commit the S1 work (see C1). Claude never commits without being asked.
-
-## 2. Known concerns (from the A1 preflight, the A1 report and this handover)
-
-| # | Concern | Impact / handling |
+| File | Size | SHA256 |
 |---|---|---|
-| **C1** | **All S1 work is uncommitted** (84 tracked changes, 264 untracked files; HEAD `2c89caa` is the F4 checkpoint) | Highest preservation risk: a lost or reset working tree loses S1. Do not run `git reset`, `git clean`, `git checkout -- .` or `git stash`. Commit or back up only when the owner asks |
-| C2 | Worker User Secrets lack the connection strings | The Worker cannot start from User Secrets; decision in A4 |
-| C3 | No account deletion exists | Anything created in A5 (invitations) stays; only `Disabled` is possible |
-| C4 | OpenAPI still lists `application/json` for errors; **regenerating `schema.ts` alone will not change it** | S1.8 docs (PROJECT_STATUS S1.8, security-zone §14) say it is "aligned when the API can run for `npm run api:types` (S1.8b)". That overstates it. Aligning needs a separate approved change (e.g. ProblemDetails response annotations) |
-| C5 | Development email writes reset/invitation links (tokens) to the API log | Keep API console output private; `Email:Delivery` stays `Disabled` outside Development |
-| C6 | The SuperAdmin password is the user's alone | Claude never asks for it; the user runs A3 |
-| C7 | (A1) The connection counter rose by 5 during `dotnet ef migrations script`. That fits the 5-second health check (about 4 expected) but doesn't strictly prove that EF never connected | No writes happened (the snapshot is identical) |
-| C8 | (A1) 3 check-constraint texts differ after a restore (cast re-parsing) | Proven equivalent; expect the same in future restores |
-| C9 | (A1) The parent folder `D:\My Dream\backups` was created with the backup folder | Informational |
+| `D:\My Dream\backups\learning-platform\learning_platform-pre-S1.8b-20261107T022454Z.dump` (A1, before A2) | 33,373 bytes | `799C0A7D8D5D1A1727710531BE84506F461C8D4197BCC9FA85E6C35627D0859D` |
+| `D:\My Dream\backups\learning-platform\S1.8b-migration-Identity_Initial-to-Identity_SessionSecurityStamp.sql` (migration SQL, not a backup) | 786 bytes | `B9F9AE776B396C7AF9BFFACF37B8D955D7EA51B783B4A87335168EAF74D88FC0` |
+| `D:\My Dream\backups\learning-platform\learning_platform-post-A2-pre-A3-20261111T140353Z.dump` (after A2, before the bootstrap) | 33,564 bytes | `0AA6783560ED4006C7BF70B9AF388539BB884958A7BC78BD7C082470D2850A15` |
+
+## 2. Known concerns
+
+| # | Concern | Status / handling |
+|---|---|---|
+| C1 | S1 work was uncommitted at the pause | **Resolved locally:** committed by the owner as `ec84724` (2026-11-07). **Still open:** it is **not pushed**, so it exists on this machine only. The T7 fix and the A6 documentation are uncommitted. Do not run `git reset`, `git clean`, `git checkout -- .` or `git stash` |
+| C2 | Worker User Secrets lack the connection strings | Open. The Worker was not started in S1.8b (no S1 job) |
+| C3 | No account deletion exists | Open. A5 created no account; only `Disabled` is possible for accounts |
+| C4 | OpenAPI still lists `application/json` for errors | Open. A6 V2 confirmed it: regenerating `schema.ts` changed nothing. Aligning it needs a separate approved change (e.g. ProblemDetails response annotations) |
+| C5 | Development email writes reset/invitation links (tokens) to the API log | Open. Not triggered in S1.8b (forgot-password and invitations were excluded) |
+| C6 | The SuperAdmin password is the owner's alone | Kept: the owner ran A3 and every sign-in; Claude never saw the password (according to the recorded S1.8b work) |
+| C7 | (A1) The connection counter rose by 5 during `dotnet ef migrations script` | Informational; no writes happened |
+| C8 | (A1) 3 check-constraint texts differ after a restore | Proven equivalent; expect the same in future restores |
+| C9 | (A1) `D:\My Dream\backups` was created with the backup folder | Informational |
 | C10 | (A1) Unrelated stopped containers exist (`naughty_elion`, `hello-world`) | Leave them |
-| C11 | (A1) A temporary dump in the container's `/tmp` was not deleted on the first attempt (Git Bash path rewrite), then deleted and verified | Use `MSYS_NO_PATHCONV=1` (see DOCKER_AND_LOCAL_ENVIRONMENT §10.1) |
-| C12 | `test:e2e:api` has not run since S1.7a; S1.8 changed headers and error content types | Re-run in A4 |
-| C13 | Bangla texts are drafts | Native-speaker review is still pending |
-| C14 | Docker ports 5433/6379/5050 lie in Windows' reserved range and could be blocked after a reboot (note #12) | Override in `.env` (with approval) if a bind fails |
-| C15 | Line-ending notice for `AppDbContextModelSnapshot.cs` (CRLF, normalized on staging) | Not an error; expect it in `git diff --check` |
-| C16 | Pending security decisions (retention, distributed rate limiting, production cookie domain, HTTPS/proxies, email provider + outbox) | Not decided; do not assume |
+| C11 | (A1) Container `/tmp` cleanup and Git Bash path conversion | **Superseded:** the backup procedure in DOCKER_AND_LOCAL_ENVIRONMENT §10.1 now streams the dump (no container temporary file). The earlier `MSYS_NO_PATHCONV` + `docker cp` version failed and was corrected on 2026-11-11 |
+| C12 | `test:e2e:api` had not run since S1.7a | **Resolved:** 5 passed against the real API in the A4 re-run (2026-11-11) |
+| C13 | Bangla texts are drafts | Open: native-speaker review pending |
+| C14 | Docker ports 5433/6379/5050 lie in Windows' reserved range (note #12) | Open; no bind failure so far |
+| C15 | Line-ending notice for `AppDbContextModelSnapshot.cs` | Informational; expect it in `git diff --check` |
+| C16 | Pending security decisions (retention and cleanup of sessions, tokens and audit; distributed rate limiting; production cookie domain; HTTPS and trusted proxies; email provider and outbox) | Open; not decided. S1.8b left revoked sessions and consumed tokens in the database, by design |
+| C17 | (A4) Antiforgery's default `X-Frame-Options: SAMEORIGIN` on `/api/v1/auth/csrf` | **Resolved** by the T7 fix (`SuppressXFrameOptionsHeader = true`) and its regression test; verified in the A4 re-run |
+| C18 | (A5) Teeing the API log with `Tee-Object` can lose the final line on Ctrl+C | Limitation of the capture method; the A5 shutdown message was not captured (process exit verified). It was captured in both A4 runs and in A6 V2 |
 
 ## 3. Future roadmap (do not start any of these without approval)
 

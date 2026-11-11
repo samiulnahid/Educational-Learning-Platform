@@ -1,5 +1,7 @@
 # Session Continuation Prompt
 
+> **SUPERSEDED — historical snapshot of 2026-11-07. Do not paste this prompt as it is.** It was written for resuming at S1.8b A2: its expected state (HEAD `2c89caa`, uncommitted S1 work, 2 migrations, 0 users) and its first task are outdated. A2–A5 have been completed since. For the current state and next steps, see [PROJECT_STATUS.md](../../PROJECT_STATUS.md) ("S1.8b") and [NEXT_STEPS.md](NEXT_STEPS.md).
+
 _Prepared 2026-11-07 at the S1 pause. Before you paste it: start Docker Desktop and run `npm run infra:up` from the repository root ([DOCKER_AND_LOCAL_ENVIRONMENT.md](DOCKER_AND_LOCAL_ENVIRONMENT.md) §9). Then copy everything between the two lines into a new Claude Code session opened on `D:\My Dream\Educational-Learning-Platform`._
 
 ---

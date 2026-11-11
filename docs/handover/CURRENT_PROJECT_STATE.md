@@ -1,5 +1,7 @@
 # Current Project State (snapshot 2026-11-07)
 
+> **SUPERSEDED — historical snapshot of 2026-11-07.** This file is kept unchanged as the record of the state at the S1 pause, after S1.8b A1. It is **not** the current state: since then S1 was committed locally (`ec84724`), S1.8b A2–A5 were completed (migration applied, SuperAdmin bootstrapped, real-API and signed-in checks) and A6 started. For the current state, see [PROJECT_STATUS.md](../../PROJECT_STATUS.md) ("S1.8b") and [NEXT_STEPS.md](NEXT_STEPS.md).
+
 _Recorded at the S1 pause, after S1.8b A1, with read-only commands. Re-verify anything here before acting on it: the state can change after this date._
 
 ## 0. The facts that matter most
