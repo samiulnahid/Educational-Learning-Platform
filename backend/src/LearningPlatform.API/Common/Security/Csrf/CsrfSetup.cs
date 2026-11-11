@@ -33,6 +33,10 @@ public static class CsrfSetup
             antiforgery.Cookie.Path = "/";
             antiforgery.Cookie.IsEssential = true;
             antiforgery.Cookie.SecurePolicy = cookies.Value.Secure ? CookieSecurePolicy.Always : CookieSecurePolicy.None;
+
+            // Antiforgery would otherwise add its own "X-Frame-Options: SAMEORIGIN" when it issues tokens, and
+            // SecurityHeadersMiddleware never overrides a header that is already set: the approved DENY comes from there.
+            antiforgery.SuppressXFrameOptionsHeader = true;
         });
 
         return services;

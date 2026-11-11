@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Asp.Versioning;
 using LearningPlatform.API.Common;
+using LearningPlatform.API.Common.Security;
 using LearningPlatform.API.Common.Security.Authentication;
 using LearningPlatform.API.Common.Security.Csrf;
 using LearningPlatform.Application.Common.Abstractions;
@@ -84,6 +85,21 @@ public sealed class CsrfProtectionTests(CsrfApiFactory factory) : IClassFixture<
         Assert.Contains("path=/", attributes);
         Assert.DoesNotContain(attributes, attribute => attribute.StartsWith("domain=", StringComparison.Ordinal));
         Assert.NotEqual(setCookie.Split(';')[0]["lp_csrf=".Length..], token); // the request token is not the cookie token
+    }
+
+    [Fact]
+    public async Task CsrfEndpoint_CarriesEveryApprovedSecurityHeaderExactlyOnce()
+    {
+        // S1.8b A4 (T7): Antiforgery's own default "X-Frame-Options: SAMEORIGIN" must not replace the approved DENY.
+        using var client = RawClient();
+        using var response = await client.GetAsync(TestFrontend.CsrfPath);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        foreach (var (name, value) in SecurityHeadersMiddleware.Headers)
+        {
+            Assert.True(response.Headers.TryGetValues(name, out var values), $"{name} missing");
+            Assert.Equal([value], values);
+        }
     }
 
     // ---- Origin / Referer (layer 3) ----
