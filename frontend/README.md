@@ -51,6 +51,7 @@ npm run dev                      # http://localhost:15300
 | `npm run test:unit`               | Logic tests in Node (no browser, server or API), a few seconds            |
 | `npm run test:e2e`                | Starts the test-only stub API, builds the app against it, runs Playwright |
 | `npm run test:e2e:api`            | Frontend ↔ real API tests (`playwright.api.config.ts`); API must run      |
+| `npm run test:e2e:csp-rollback`   | CSP rollback build (`FRONTEND_CSP_MODE=report-only`); not with `test:e2e` |
 | `npm run api:types`               | Regenerates `src/lib/api/schema.ts` from the running API's OpenAPI        |
 
 First time only, before `test:e2e`: `npx playwright install chromium`.
@@ -74,7 +75,23 @@ no application code imports it. It mirrors the contract the frontend relies on:
 - the HttpOnly `lp_at`, `lp_rt` and `lp_csrf` cookies;
 - Origin checks and caller-bound CSRF tokens;
 - refresh rotation and the generic `auth.invalid_credentials`;
-- `/api/v1/me`, `/api/v1/me/language` and `/api/v1/localization` (platform default `bn`).
+- `/api/v1/me`, `/api/v1/me/language` and `/api/v1/localization` (platform default `bn`);
+- Roles & Permissions (S2.2): `GET /api/v1/roles`, `GET /api/v1/permissions` and
+  `PUT /api/v1/roles/{id}/permissions`, mirroring the S2.1c contract, with `/me` permissions per role.
+- Audit log (S2.4): `GET /api/v1/audit-logs` and `GET /api/v1/audit-logs/{id}`, mirroring the S2.3
+  contract (SuperAdmin only, newest first, the filters and their validation, a filter-bound cursor,
+  `404 audit.log.not_found`). Its cursor is a test fake (base64url JSON, not integrity-protected).
+- SuperAdmin two-factor authentication (S2.5c): the S2.5b contract. A correct SuperAdmin password
+  answers `202 {step, expiresAt}` with only the HttpOnly `lp_2fa` challenge cookie (`Path=/api/v1`,
+  `SameSite=Strict`, 5 minutes absolute, no session); `POST /api/v1/auth/2fa/verify`,
+  `/api/v1/me/2fa/setup`, `/api/v1/me/2fa/enable` and `/api/v1/me/2fa/recovery-codes`; single-use
+  challenges rotated on every step (same expiry), superseded by a newer sign-in; RFC 6238 TOTP
+  (SHA-1, 6 digits, 30 s, ±1 step, no replay); 10 one-time recovery codes; lockout after 5 wrong
+  codes (then the generic `auth.invalid_credentials`); enabling ends every session. Its secrets and
+  codes are fake test data. `POST /__stub/users` takes `twoFactor: true` (an enrolled SuperAdmin; the
+  user view returns the fake secret and codes) and `challengeSeconds` (a shorter challenge lifetime);
+  requests in the two-factor step are attributed to the challenge's user for the log and faults.
+  `tests/e2e/support/totp.ts` computes codes (`nextCode` never reuses a time step).
 
 It deliberately closes the connection for `/api/v1/system/*`, so the `/dev/health` error states stay
 covered. Tests create their own users and sessions through its `/__stub/*` control endpoints (which
@@ -82,9 +99,36 @@ reject browser requests) with the helpers in `tests/e2e/support/stub.ts`. The st
 it receives, including the Next.js server's own `GET /api/v1/me`, so tests can check what the server
 forwards.
 
+Role mappings and injected faults live in per-test **worlds** (S2.2): every user belongs to one world
+(by default its own), so parallel desktop and mobile tests never share state. Controls under
+`/__stub/worlds/{world}/`: `GET`/`PUT roles/{role}` reads and sets mappings, `POST faults` injects a
+fault for the next matching request of that world's users (`respond` with a status and body, `drop`
+the connection, an `invalid` non-JSON answer, a `delay`, or `commit-drop`: processed, then the answer
+is lost). Helpers: `newWorld`, `setRolePermissions`, `rolePermissionsIn`, `injectFault`
+(`tests/e2e/support/stub.ts`) and `tests/e2e/support/roles.ts`. Audit events of a world are set
+with `PUT audit-logs` (`setAuditLogs`; helpers in `tests/e2e/support/audit.ts`), and the request log
+records each request's query string.
+
+`npm run test:e2e:csp-rollback` (`playwright.csp-rollback.config.ts`, `tests/e2e-csp-rollback/`, S2.7 step 3) builds
+the app with the CSP rollback switch `FRONTEND_CSP_MODE=report-only` (its own ports 15410/15490 and stub API) and
+checks that it sends exactly the step 2 headers and reports without blocking. It builds into the same `.next` as
+`test:e2e`, so never run the two at the same time. Production builds enforce the CSP by default
+([frontend-architecture.md §5.8](../docs/architecture/frontend-architecture.md#58-content-security-policy-s27)).
+
 `npm run test:e2e:api` (`playwright.api.config.ts`, `tests/e2e/integration/`) runs against the real
-API at `NEXT_PUBLIC_API_BASE_URL` (anonymous reads only). The API must allow
-`http://localhost:<E2E_PORT>` in its CORS settings (development default: 15300 and 15400).
+API at `NEXT_PUBLIC_API_BASE_URL`, one worker at a time (the API's rate limits and TOTP replay protection stay on).
+The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (development default: 15300 and 15400).
+
+- Without `LP_IT_ACCOUNTS`: only the anonymous checks run (the API connection page, the API and frontend security
+  headers exactly once, the enforced CSP with the real API origin, public pages without CSP violations); the
+  authenticated specs are skipped.
+- With `LP_IT_ACCOUNTS=<path to a JSON file>` (S2.8): also sign-in, panels and denied access per role, sessions,
+  the SuperAdmin second step, Roles & Permissions editing (restored afterwards), the Audit log and the Security page
+  (`real-api-*.spec.ts`; format in `tests/e2e/integration/support/real-api.ts`). **Only ever against DISPOSABLE test
+  infrastructure** (a throwaway database with fake accounts, a throwaway JWT key and Data Protection certificate),
+  never a real or shared database or real people. Student and Marketing accounts cannot be invited yet (S3/S4), so
+  disposable test data sets their role after an AcademicAdmin invitation. The local setup is cross-origin; it does
+  not prove the production single-host layout.
 
 Both e2e builds set `ENABLE_DEV_PAGES=true` and `LOCALE_FALLBACK=bn`. What each spec covers:
 [localization.md §8](../docs/architecture/localization.md#8-testing-and-verification).

@@ -1,6 +1,6 @@
 # Security Zone (Zone 2): SZ-01 to SZ-08
 
-**Status: architecture approved 2026-11-04. S1's implementation is closed (2026-11-07): all eight reviewed milestones (S1.1–S1.8, §2a) are completed and approved. S1.1–S1.6 (backend) are completed: identity persistence and Data Protection, the SuperAdmin bootstrap and audit write path, the authentication API (§5.7), account tokens, email, password reset and invitations (§5.8), user management (§5.9), and sessions and account security (§5.10). S1.7 (frontend) is completed: S1.7a (client foundation), S1.7b (sign-in, session resume, panel guards, user menu and sign-out), S1.7c (forgot password, password reset, invitation acceptance) and S1.7d (Profile › Security: account summary, sessions, password change). S1.8 (hardening, §5.11) is completed and approved. The real-API verification (S1.8b) was completed on 2026-11-11 (A1–A6: verified backups, local migration, SuperAdmin bootstrap, real-API checks, signed-in browser checks, final verification), and S1 was operationally closed on 2026-11-11 with the owner's approval.** Accounts are created by the bootstrap command (the first SuperAdmin, §9.2) and by invitation (§5.8). Frontend behavior: [frontend-architecture.md §5](../architecture/frontend-architecture.md#5-auth-handling-on-the-frontend-from-s1-design-in-security-zonemd-5). See [module-roadmap.md](module-roadmap.md).
+**Status: architecture approved 2026-11-04. S1's implementation is closed (2026-11-07): all eight reviewed milestones (S1.1–S1.8, §2a) are completed and approved. S1.1–S1.6 (backend) are completed: identity persistence and Data Protection, the SuperAdmin bootstrap and audit write path, the authentication API (§5.7), account tokens, email, password reset and invitations (§5.8), user management (§5.9), and sessions and account security (§5.10). S1.7 (frontend) is completed: S1.7a (client foundation), S1.7b (sign-in, session resume, panel guards, user menu and sign-out), S1.7c (forgot password, password reset, invitation acceptance) and S1.7d (Profile › Security: account summary, sessions, password change). S1.8 (hardening, §5.11) is completed and approved. The real-API verification (S1.8b) was completed on 2026-11-11 (A1–A6: verified backups, local migration, SuperAdmin bootstrap, real-API checks, signed-in browser checks, final verification), and S1 was operationally closed on 2026-11-11 with the owner's approval. S2 (SZ-03, SZ-07, SZ-08) was closed on 2026-11-13: S2.1a (the permission catalog schema, §6) was completed and accepted on 2026-11-11, S2.1b (stored permissions resolved on every request, §7) was accepted on 2026-11-12, S2.1c (the role-permission endpoints, §7) was accepted on 2026-11-12, S2.2 (the Admin › Roles & Permissions page, §7; S2.2a–S2.2e, including migration M1 applied locally and the real-API verification) was completed and accepted on 2026-11-12, and S2.3 (the audit-log read API, §9) and S2.4 (the Admin › Audit log page, §9, including the real-API verification D6) were completed and accepted on 2026-11-12. The S2.5–S2.8 split and the S2.5 design decisions were approved on 2026-11-12 (§2d). S2.5b (the SuperAdmin TOTP 2FA backend, §2d) was completed and accepted on 2026-11-12, including the security-review corrections; its migration M2 is tested on disposable databases only and not applied locally. S2.5c (the 2FA frontend that §2d plans as S2.6, pulled forward by the owner's instruction on 2026-11-12, with the regenerated `schema.ts`) was completed and accepted on 2026-11-13; it was verified against the test-only stub API only (not against the real API or a real SuperAdmin), M2 is still not applied locally, and nothing is enrolled or rolled out. S2.6 (as numbered in §2d) was delivered early through S2.5c, with no remaining implementation; S2.7 (full Content-Security-Policy on API and frontend, security hardening) was completed on 2026-11-13 (steps 1–3 accepted, step 4 documentation review), §5.12; S2.8 (readiness assessment with decisions G1/G3/G4, local real-API verification on disposable infrastructure) was completed on 2026-11-13, closing S2. M2 is not applied to the owner's local database, no real SuperAdmin is enrolled, deployment and rollout are not approved, and the HTTPS edge, Cloudflare, trusted-proxy, HSTS and single-host checks belong to the separate Deployment Readiness milestone (system-overview §7.6); no production readiness claim is made. Decisions in §2c.** Accounts are created by the bootstrap command (the first SuperAdmin, §9.2) and by invitation (§5.8). Frontend behavior: [frontend-architecture.md §5](../architecture/frontend-architecture.md#5-auth-handling-on-the-frontend-from-s1-design-in-security-zonemd-5). See [module-roadmap.md](module-roadmap.md).
 
 Sources:
 - [Master Instruction](../MASTER_INSTRUCTION.md): Zone 2, Part 8 (roles and Marketing hierarchy), Part 15 (security) and Part 21 (Bangla and English).
@@ -95,6 +95,61 @@ Additional approved answers (Q-series, 2026-11-04):
 | D-12 | Unknown routes | The secure-by-default fallback policy lets requests that match no endpoint through, so they keep their 404 |
 | D-13 | Session validation | **PostgreSQL is authoritative for every authenticated request** (one indexed query); nothing is cached in Redis, so a committed revocation is effective on the next request |
 
+### 2c. S2 decisions (approved 2026-11-11)
+
+| # | Decision | Rule |
+|---|---|---|
+| 1 | Order | SZ-03 → SZ-07 → SZ-08 |
+| 2 | SuperAdmin permissions | Implicit: SuperAdmin always holds every permission; no stored or editable mappings for SuperAdmin |
+| 3 | SuperAdmin-only permissions | `roles.manage`, `settings.manage`, `sessions.manage`, `users.invite`: never grantable to AcademicAdmin or Marketing |
+| 4 | Initial mappings | AcademicAdmin and Marketing start empty |
+| 5 | Lookup | Stored permissions are read from PostgreSQL on every request, without an application cache; changes apply on the next request (§5.1 is corrected when this is implemented in S2.1b) |
+| C-a, N6 | S3 invitations | `users.invite` stays SuperAdmin-only; S3 introduces separate marketing-specific invitation permissions |
+| N1, R6 | Database enforcement | `role_permissions` accepts only AcademicAdmin and Marketing rows and only delegable permissions, enforced by constraints and foreign keys (also against direct SQL) |
+| N2 | Classification | Every catalog entry declares its delegability explicitly; the default for new entries is SuperAdmin-only; tests keep the code catalog and the database identical |
+| N3 | `PUT /roles/{id}/permissions` | Replaces the complete set; only AcademicAdmin and Marketing are targets; SuperAdmin, unknown and non-delegable codes are rejected; concurrent updates serialized by row locking; added and removed codes audited |
+| N4 | Read access | `GET /roles` and `GET /permissions` require `roles.manage` (SuperAdmin only) |
+| N5 | Audit | `identity.role_permissions_changed`, entity `role`, added and removed codes, never secrets |
+| R1 | `audit.read` | Temporarily **not delegable** (also in the database); making it delegable needs SZ-07 decision 6 (audit access, visible fields, privacy) and a separately approved change |
+| R2 | Labels | The database `description` is concise technical English; interface labels and explanations come from the `bn`/`en` message catalogs, keyed by the stable code. Groups: `users`, `sessions`, `roles`, `audit`, `marketing`, `settings` |
+| R7 | Ids | Fixed, stable permission ids defined in code and used by the migration seed and the tests |
+
+### 2d. S2.5–S2.8 split and S2.5 decisions (SZ-08; approved 2026-11-12, design only)
+
+**Status: these are approved design decisions (2026-11-12). Their backend implementation, S2.5b, was completed and accepted on 2026-11-12 (details, review corrections and evidence in `PROJECT_STATUS.md`). S2.5c, the 2FA frontend planned below as S2.6 (pulled forward by the owner's instruction on 2026-11-12; the table is kept as approved), was completed and accepted on 2026-11-13 (frontend-architecture.md §5.7): verified against the test-only stub API only, not against the real API or a real SuperAdmin. S2.6 is therefore delivered early through S2.5c, with no remaining implementation (owner clarification, 2026-11-13); its row below is kept as the historical plan. M2 is not applied to the owner's local database, and no real SuperAdmin is enrolled, before a separately approved rollout.**
+
+**Phase split (approved):**
+
+| Phase | Content |
+|---|---|
+| S2.5 | SuperAdmin TOTP 2FA, **backend** |
+| S2.6 | 2FA frontend: QR enrollment and recovery-code presentation, the 2FA challenge page |
+| S2.7 | Full Content-Security-Policy on API and frontend, and security hardening, including the recorded `Cache-Control: no-store` gap on responses produced before the controller action runs |
+| S2.8 | Real-API verification and S2 closure |
+
+**S2.5 decisions (approved):**
+
+| # | Decision | Rule |
+|---|---|---|
+| S2.5-1 | Scope | Mandatory TOTP 2FA applies to **SuperAdmin only** (D8). Other roles stay outside S2.5 |
+| S2.5-2 | Enrollment | The existing SuperAdmin must complete enrollment at the **next sign-in after rollout**. No grace period |
+| S2.5-3 | Partial sign-in | A correct password alone never creates a usable authenticated session. It yields a purpose-bound, **5-minute, single-use opaque intermediate token**, stored hashed and delivered in an `HttpOnly`, `Secure` cookie (`Secure` as for every auth cookie, §5.1). It grants access only to the matching 2FA setup or verification operations |
+| S2.5-4 | TOTP parameters | SHA-1, 6 digits, 30-second period, a fixed ±1 time-step clock-skew window |
+| S2.5-5 | Replay | The last accepted time step is recorded and enforced atomically: a code is never accepted twice |
+| S2.5-6 | Failures | Failed 2FA attempts count toward the existing lockout policy (D15). The verification endpoint has an explicit rate limit (D14) |
+| S2.5-7 | Recovery codes | 10 one-time codes, displayed only once; only their hashes are stored (`identity.recovery_codes`, §6) |
+| S2.5-8 | Regeneration | Requires the password **and** a valid TOTP code; invalidates all previous recovery codes |
+| S2.5-9 | Enabling 2FA | Revokes all existing sessions; the owner signs in again with 2FA |
+| S2.5-10 | Recovery-code use | Consumes that code atomically and revokes the user's other active sessions |
+| S2.5-11 | Break-glass | A local CLI procedure (command mode, like the bootstrap, D9/S1-D), with explicit operator confirmation and an audit event; **never a public API bypass**. It must exist and be tested before the real SuperAdmin is enrolled |
+| S2.5-12 | Migration M2 | Tested on disposable databases. Applying it to the owner's local database needs a separate explicit approval and verified backups before and after |
+
+**Already fixed elsewhere:** the authenticator key is encrypted with Data Protection (§5.6, §6, §8); `amr` is already a session claim (§5.1).
+
+**Still open (not decided by these approvals):** rate limits for the other 2FA endpoints (setup, enable, recovery-code regeneration; only the verification endpoint is decided); the QR renderer and its package (S2.6, §11; chosen in S2.5c: `qrcode-generator` 1.4.4, rendered locally as SVG; accepted with S2.5c on 2026-11-13); a full-CSP proof of concept (S2.7; done: the CSP is enforced on API and frontend, §5.12); the real-API verification plan (S2.8).
+
+**Outside S2.5–S2.8:** the minimal Zone 4 default-language settings page is scheduled separately, after S2 closure (owner decision 2026-11-12); it stays on the roadmap.
+
 ## 3. Roles, statuses and account rules
 
 ### 3.1 Roles
@@ -160,10 +215,10 @@ Exactly four seeded system roles, identified by stable names: `SuperAdmin`, `Aca
 | antiforgery cookie | ASP.NET Core Antiforgery cookie token | `HttpOnly`, `Secure`, `SameSite=Strict` |
 
 - `Secure` is configurable so it works over `http://localhost` in Development. It is always `true` outside Development.
-- `Domain` is configurable, so cookies can be shared by `www.<domain>` and `api.<domain>` in production. It is unset locally, and `localhost` cookies are shared across ports.
+- `Domain` is configurable but stays **unset** in production (host-only cookies): the approved layout serves the frontend and the API from one host, `https://<domain>` and `https://<domain>/api/...` (S2.8 decision G1, system-overview §7.6), so no parent-domain cookie is needed. It is unset locally, and `localhost` cookies are shared across ports.
 - The JWT bearer handler reads the token from `lp_at`. An `Authorization` header is not accepted from browsers.
 - CORS: credentialed requests, explicit origins only (implemented in Step 5).
-- Permissions are **not** placed in the JWT. They are resolved on the server per request (cached), so permission changes apply immediately.
+- Permissions are **not** placed in the JWT. They are resolved on the server on every request from PostgreSQL, without an application-level cache (S2 decision 5, as implemented in S2.1b), so a permission change applies on the next request.
 
 ### 5.2 CSRF defence (cookie authentication)
 
@@ -274,7 +329,7 @@ ASP.NET Core Data Protection keys sign or encrypt the anti-forgery tokens, Ident
 
 **Rate limits:** D-4; `429 rate_limit.exceeded` with `Retry-After`, the same whether or not an account exists. The per-email limit is keyed by the SHA-256 of the normalized address.
 
-**Trusted proxies (S1.3g):** `X-Forwarded-For` / `X-Forwarded-Proto` are honored only from loopback and from `ForwardedHeaders:KnownProxies` / `KnownNetworks`, last hop only. They decide the client IP (rate-limit partition, session and audit IP) and the scheme (the `Secure` antiforgery cookie is issued only over HTTPS).
+**Trusted proxies (S1.3g; production model approved in S2.8, decision G3, not implemented yet, see [system-overview.md §7.6](../architecture/system-overview.md#76-production-deployment-s28-decisions-2026-11-13-not-implemented-yet)):** `X-Forwarded-For` / `X-Forwarded-Proto` are honored only from loopback and from `ForwardedHeaders:KnownProxies` / `KnownNetworks`, last hop only. In production only the origin reverse proxy is trusted; it accepts traffic only from Cloudflare and overwrites `X-Forwarded-For` from `CF-Connecting-IP`. They decide the client IP (rate-limit partition, session and audit IP) and the scheme (the `Secure` antiforgery cookie is issued only over HTTPS).
 
 **Audit events written:** `identity.superadmin_bootstrapped`, `identity.superadmin_bootstrap_refused` (S1.2); `auth.sign_in`, `auth.sign_in_failed`, `auth.lockout`, `auth.refresh_token_reused`, `auth.sign_out` (S1.3); `auth.password_reset_requested`, `auth.password_reset_completed`, `auth.password_reset_failed` (S1.4d); `identity.invitation_created`, `identity.invitation_resent`, `identity.invitation_accepted`, `identity.invitation_accept_failed` (S1.4e); `identity.user_status_changed` (S1.5b); `auth.session_revoked`, `auth.other_sessions_revoked` (S1.6a); `identity.user_sessions_revoked` (S1.6b); `auth.password_changed`, and `auth.lockout` with source `failed_password_changes` (S1.6c). Successful refreshes and language changes are not audited. Tests scan audit rows, response bodies and verbose application logs for passwords, tokens, cookie values, stamps, hashes and keys.
 
@@ -404,7 +459,7 @@ The Profile › Security pages were built in S1.7d (frontend-architecture §5.4)
 - `X-Content-Type-Options: nosniff`;
 - `Referrer-Policy: strict-origin-when-cross-origin`. `no-referrer` was ruled out: browsers would send `Origin: null` on same-origin POSTs under the one-host topology, and the Origin check would reject them.
 
-The full Content-Security-Policy remains SZ-08.
+The full Content-Security-Policy was delivered in S2.7 (SZ-08): the API policy in step 1 and the enforced frontend policy in step 3 (§5.12, frontend-architecture §5.8).
 
 **Fix from S1.8b A4 (2026-11-11):** `GET /api/v1/auth/csrf` carried ASP.NET Core Antiforgery's default `X-Frame-Options: SAMEORIGIN`, added when it issues tokens; the middleware never overrides an existing header, so the approved `DENY` was missing there (`frame-ancestors 'none'` was present). `CsrfSetup` now sets `AntiforgeryOptions.SuppressXFrameOptionsHeader = true`, so the middleware's `DENY` applies. Regression test: `CsrfProtectionTests.CsrfEndpoint_CarriesEveryApprovedSecurityHeaderExactlyOnce`.
 
@@ -412,6 +467,31 @@ The full Content-Security-Policy remains SZ-08.
 - `[Produces("application/json")]` on `ApiControllerBase` (kept, for the OpenAPI document) labelled controller errors `application/json`: the model-binding `400` for an unreadable body and every `Result` error.
 - A global result filter (`ProblemDetailsContentTypeFilter`, registered as an instance so its order applies after `[Produces]`) now labels every ProblemDetails result `application/problem+json`. Success bodies stay `application/json`.
 - `AllowInputFormatterExceptionMessages = false`: an unreadable body gets the generic model-binding message, never System.Text.Json's exception text.
+
+### 5.12 As implemented in S2.7 step 1 (API security headers; 2026-11-13)
+
+Owner decisions D1–D8 (2026-11-13). Step 1 covered the API only; the frontend CSP followed in step 2 (Report-Only) and step 3 (enforced), below (D1 option B). S2.7 was completed on 2026-11-13.
+
+**Headers on every API response** (`SecurityHeadersMiddleware`, still first in the pipeline, added when the response starts, never duplicated):
+
+| Header | Value |
+|---|---|
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` |
+| `X-Frame-Options` | `DENY` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), usb=()` (D5; payment is not restricted) |
+| `Cross-Origin-Resource-Policy` | `same-site` (approved 2026-11-13 after the COOP/CORP inspection) |
+| `Cache-Control` | `no-store` by default (D7), when the response has not set its own |
+
+- **`no-store` gap closed (S2.3 finding):** responses produced before a controller action now carry `Cache-Control: no-store` too: the authentication challenge (401), the Origin and CSRF refusals (403), the authorization refusal (403), the automatic 400s (model binding and the validation filter), the rate limiter's 429, 404 and 500, plus health and localization. A response that sets its own `Cache-Control` keeps it (Antiforgery and the exception handler already include `no-store`). The 30 controller-level `no-store` declarations stay for now (D8).
+- **Swagger UI (D6):** only when the host is Development **and** Swagger is enabled, paths under `/swagger` get `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` (Swashbuckle 10.3.1 loads only same-origin scripts; no inline script, no `unsafe-eval`). Every other environment keeps the strict policy on every path, even with Swagger enabled. Swagger UI's page keeps its own `Cache-Control: max-age=0, private`: this applies only to the Swagger documentation resources (where Swagger is enabled, never in Production), not to ordinary API responses, which are `no-store`. Production: `Swagger:Enabled` is `false` (`appsettings.Production.json`), so `/swagger/*` is 404.
+- **HSTS (D4):** `Strict-Transport-Security: max-age=31536000` (one year), without `includeSubDomains` or `preload`. Added by `UseHsts` outside Development, on HTTPS requests, not for `localhost` hosts (ASP.NET Core defaults). Frontend HSTS: S2.8 decision G4 (2026-11-13): one HSTS source per response; `/api/*` keeps the API's HSTS, the edge supplies the same value for frontend routes, never two HSTS headers on one response; verified in the Deployment Readiness milestone.
+- **CORP (follow-up, approved 2026-11-13):** `Cross-Origin-Resource-Policy: same-site` stops other sites from embedding API responses as `no-cors` resources. It does not affect the frontend: its credentialed CORS requests are not subject to CORP, the Next.js server is not a browser, local development uses `localhost` ports (same site) and production is planned as one host (frontend-architecture §5.1). **Deployment constraint:** if the frontend and the API ever move to different sites (registrable domains), this policy must be reassessed before that deployment.
+- **Not added:** `Cross-Origin-Opener-Policy` (affects only documents; considered in the frontend step) and `Cross-Origin-Embedder-Policy`.
+- **Frontend, S2.7 step 3 (enforcement, accepted 2026-11-13; S2.7 completed):** production builds send ONE enforced `Content-Security-Policy` with the full policy (`frame-ancestors 'none'` included) and no Report-Only header; the development server stays Report-Only; the build-time, server-only rollback switch `FRONTEND_CSP_MODE=report-only` restores the step 2 headers (rebuild and redeploy); invalid values fail the build. Same-origin production topology (D-D). Accepted residual risks: `'unsafe-inline'` scripts and styles (D1, D2). No `upgrade-insecure-requests` until S2.8; Cloudflare and real production headers are S2.8 checks. Details: frontend-architecture §5.8.
+- **Frontend, S2.7 step 2 (Report-Only, accepted 2026-11-13):** `Content-Security-Policy-Report-Only` from `frontend/src/config/security-headers.ts` (policy, `connect-src` per environment, the Zod `jitless` fix and the review corrections: no `upgrade-insecure-requests` until S2.8, `base-uri 'none'`, configured-but-invalid API URL fails the build, `'unsafe-eval'` only for the Next.js development server phase: frontend-architecture §5.8); the enforced frontend CSP stays `frame-ancestors 'none'`; static rendering unchanged (no nonce, D1 option B). Enforcement is a later step with its own approval.
+- **Tests:** `IntegrationTests/Platform/SecurityHeadersTests.cs` (200, 204, both automatic 400s, 401, Origin and CSRF 403, 404, a controller error, 429, 500, health, the CSRF token endpoint, HSTS on HTTPS and not on HTTP, Swagger outside Development, a Development host with Swagger UI and its assets, a Production host with Swagger disabled) and `IntegrationTests/Security/SecurityHeadersWithSessionTests.cs` (authorization 403 on two policies, signed-in 200 and 204, localization, readiness), each header exactly once (CORP included, also on every Swagger UI asset in Development).
 
 ## 6. Data model
 
@@ -426,8 +506,8 @@ All tables use UUID v7 primary keys (except fixed catalogs), `timestamptz`, snak
 | `identity.sessions` | `id` (= `sid`), `user_id` FK, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`, `revoked_reason`, `ip_address`, `user_agent`, `mfa_verified` | `ix_sessions_user_id` (partial on active) | SZ-02 |
 | `identity.refresh_tokens` | `id`, `session_id` FK, `token_hash`, `expires_at`, `consumed_at`, `replaced_by_id` | `ux_refresh_tokens_token_hash` | SZ-02 |
 | `identity.student_profiles` | `user_id` PK/FK, `created_by_user_id` FK, audit columns. **Added later:** `referred_by_marketing_profile_id` FK (SZ-05/S3, immutable once set), `class_id` FK → `academic.classes` (SZ-04/S4) | FK indexes | SZ-01 (basic table in S1.1; +SZ-04, SZ-05) |
-| `identity.permissions` | `id`, `code` (`users.read`…), `description`, `group` | `ux_permissions_code`; catalog defined in code and seeded | SZ-03 |
-| `identity.role_permissions` | `role_id` FK, `permission_id` FK | PK (`role_id`, `permission_id`) | SZ-03 |
+| `identity.permissions` | `id`, `code` (`users.read`…), `group`, `is_delegable`, `description` | `ux_permissions_code`; unique (`id`, `is_delegable`); catalog defined in code and seeded with fixed ids (S2.1a) | SZ-03 |
+| `identity.role_permissions` | `role_id` FK, `permission_id`, generated `is_delegable` | PK (`role_id`, `permission_id`); check: AcademicAdmin or Marketing only; composite FK (`permission_id`, `is_delegable`) → delegable permissions only (S2.1a) | SZ-03 |
 | `identity.user_class_access` | `user_id` FK, `class_id` FK → `academic.classes`, `granted_by`, `granted_at` | PK (`user_id`, `class_id`) | SZ-04 |
 | `identity.marketing_profiles` | `id`, `user_id` FK, `layer` smallint, `parent_marketing_profile_id`, `parent_layer`, `referral_code`, `status`, audit columns | `ux_…_user_id`; `ux_…_referral_code`; `UNIQUE (id, layer)`; FK (`parent_marketing_profile_id`, `parent_layer`) → (`id`, `layer`) `ON UPDATE RESTRICT`; `CHECK (layer IN (1,2))`; `CHECK ((layer = 1 AND parent_marketing_profile_id IS NULL AND parent_layer IS NULL) OR (layer = 2 AND parent_marketing_profile_id IS NOT NULL AND parent_layer = 1))` | SZ-05 |
 | `identity.recovery_codes` | `id`, `user_id` FK, `code_hash`, `consumed_at` | | SZ-08 |
@@ -440,6 +520,12 @@ All tables use UUID v7 primary keys (except fixed catalogs), `timestamptz`, snak
 - `account_tokens`, `refresh_tokens`: check constraint `octet_length(token_hash) = 32` (SHA-256).
 - `audit.audit_logs`: trigger `trg_audit_logs_append_only` (function `audit.reject_audit_log_change()`) rejects every UPDATE and DELETE. No foreign key to users, so audit rows never block or depend on other tables. Integration tests never delete audit rows: every test class uses its own fresh container (Respawn is not used, S1.8). If Respawn is ever introduced, it must exclude this table.
 - Down removes exactly these objects and drops the `identity` and `audit` schemas with `RESTRICT`; it never touches `platform.languages`, `platform.settings` or their history row (verified by `MigrationSafetyTests`).
+
+**As implemented in S2.1a** (migration `20261111173147_Identity_RolePermissions`, 2026-11-11; not used by authorization yet):
+- `identity.permissions`: `id` (fixed ids `00000000-0000-7000-8000-000000000101` … `…108`, R7), `code` (unique, `ux_permissions_code`), `group`, `is_delegable`, `description`; unique key (`id`, `is_delegable`) `ux_permissions_id_is_delegable`. Seeded from the code catalog (`Permissions.Catalog`): `users.read`, `users.manage-status` and `marketing.manage` delegable; `audit.read` (R1), `roles.manage`, `settings.manage`, `sessions.manage` and `users.invite` SuperAdmin-only.
+- `identity.role_permissions`: PK (`role_id`, `permission_id`); check constraint `ck_role_permissions_role_id` (only the AcademicAdmin and Marketing ids, R6); `is_delegable` is a generated column (`GENERATED ALWAYS AS (true) STORED`), and the composite foreign key `fk_role_permissions_permissions_delegable` (`permission_id`, `is_delegable`) → (`permissions.id`, `permissions.is_delegable`) accepts only delegable permissions (N1). Foreign key to `identity.roles`; both foreign keys restrict deletes. Seeded empty (decision 4).
+- The database rejects, also for direct SQL: SuperAdmin, Student or any other role; every non-delegable permission (including `audit.read`); unknown permissions; writing `is_delegable`; duplicates; deleting a granted permission or making it non-delegable (`RolePermissionSchemaTests`).
+- Down drops exactly the two tables. Since S2.1b, authorization reads these mappings on every request (§7).
 
 The marketing constraints enforce **in the database**:
 - a Layer 2 profile's parent exists and is Layer 1;
@@ -465,6 +551,14 @@ The application enforces the same rules with clear errors (`identity.marketing.i
   - Swagger (Development only).
 - **Role policies:** `SuperAdminOnly`, `Staff` (SuperAdmin or AcademicAdmin), `MarketingOnly`, `StudentOnly`.
 - **Permission policies:** `[RequirePermission(Permissions.UsersRead)]`. **As implemented in S1.3 (D-2):** a code-defined catalog; SuperAdmin holds every permission, the other roles none. **SZ-03 (S2)** adds `role_permissions` (editable for AcademicAdmin and Marketing) behind the same attribute.
+  - **As implemented in S2.1b:** the session check's single per-request query also reads the role's stored permission codes (no second query, no cache, nothing in the token). `RolePermissions.Resolve` gives SuperAdmin every permission without stored rows; AcademicAdmin and Marketing exactly their stored delegable mappings, in catalog order; every other role none. The permission handler grants only what that resolution produced for the current request (no profile means nothing is granted). Sign-in reads the same mappings, so its response matches `GET /me`. Grants and revocations apply on the next request.
+  - **Startup check (R5):** the API compares the code catalog with `identity.permissions` (ids, codes, groups, descriptions, delegability) when it starts. A missing table or any difference stops startup with a message that names permission codes and fields only (`PermissionCatalogMismatchException`); an unreachable database is logged as a warning and the API starts, failing closed per request (`503`) as before. The bootstrap command mode and the EF tools do not run the check, so migrations can always be applied.
+  - **As implemented in S2.1c (endpoints):** `GET /roles`, `GET /permissions` and `PUT /roles/{id}/permissions` all require `roles.manage`, so only SuperAdmin reaches them (N4); the handlers check the caller's role again.
+    - `GET /roles`: the four roles in fixed order, each with `isEditable` and the permissions it holds now (the same resolution as authorization). `GET /permissions`: the catalog from `identity.permissions` (id, code, group, delegability; no description, R2).
+    - `PUT` replaces the complete set (N3). Validation (`400 validation.failed`): a list is required (empty removes everything), at most 8 entries, each an exact known code, no duplicates. Then `404 identity.role.not_found`; `422 identity.role.superadmin_protected` (SuperAdmin); `422 identity.role.not_editable` (Student; this code was added in S2.1c because R3 named none for Student); `422 identity.role.permission_not_delegable` for any SuperAdmin-only code, including `audit.read` (R1). Every refusal changes nothing. All messages exist in `bn` and `en`.
+    - One transaction: the role's row is locked (`SELECT … FOR UPDATE`), so concurrent updates of one role are serialized and each sees the previous result; different roles do not block each other. With no difference (R4) the transaction is rolled back: `200` with the current set, no insert, update or delete, no audit row. Otherwise the grants, removals and the audit event `identity.role_permissions_changed` (entity `role`, `changes.added` and `changes.removed` codes in catalog order, `metadata.role`; never secrets, N5) are committed together; a failed audit write rolls back the change.
+    - The response is the set this request committed, so a concurrent update never appears in another request's response. Changes apply on the role's next request. No one can grant themselves anything: the only caller is SuperAdmin, whose role is never a target. Origin and CSRF are required as for every state-changing request.
+  - **As implemented in S2.2 (frontend, Admin › Roles & Permissions, `/admin/roles`):** shown only with `roles.manage` (SuperAdmin; AcademicAdmin gets the localized 404 page and the page fetches nothing). SuperAdmin and Student are read-only; AcademicAdmin and Marketing have one form each, where only delegable permissions can be selected and Save sends the complete set. After every save the roles are reloaded; an uncertain outcome is decided by the reloaded set; with unsaved edits a change made elsewhere is shown as a warning and saving replaces it (last save wins). Changes apply on the role's next request. Details: [frontend-architecture.md](../architecture/frontend-architecture.md) §5.5.
   - SuperAdmin implicitly has every permission and its mapping cannot be edited.
   - AcademicAdmin and Marketing mappings are editable by SuperAdmin.
   - Initial catalog: `users.read`, `users.invite`, `users.manage-status`, `roles.manage`, `sessions.manage`, `audit.read`, `marketing.manage`, `settings.manage`. Later modules add their own (`academic.manage`…).
@@ -489,7 +583,8 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 - **SZ-08 adds:**
   - mandatory TOTP for SuperAdmin, with QR enrollment and 10 one-time recovery codes. The codes are stored hashed, and the authenticator key is encrypted with Data Protection;
   - sign-in step-up (password → `mfa_required` → `POST /auth/2fa/verify`);
-  - the full Content-Security-Policy on API and frontend (the minimal headers are in place since S1.8, §5.11).
+  - the full Content-Security-Policy on API and frontend (the minimal headers are in place since S1.8, §5.11; the API policy and hardening since S2.7 step 1, the enforced frontend policy since S2.7 step 3, §5.12).
+- **S2.5–S2.8 split and S2.5 decisions:** §2d (approved 2026-11-12; the S2.5b backend completed and accepted 2026-11-12; the S2.5c frontend completed and accepted 2026-11-13, stub API only; S2.6 delivered early through S2.5c (no remaining implementation); S2.7 completed 2026-11-13; S2.8 completed 2026-11-13 (local real-API verification); S2 closed 2026-11-13).
 - **Production go-live requires SZ-08.**
 
 ## 9. Audit (write path in S1, viewer in SZ-07)
@@ -505,6 +600,13 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 - **Events added by later modules:** permission mapping changes (SZ-03), class assignments (SZ-04), marketing hierarchy changes (SZ-05), 2FA events (SZ-08), and each business module's sensitive operations.
 - **Redaction:** before storing, `changes` and `metadata` are filtered by field names and value patterns (exact rules in §9.1). Values are replaced with `"[redacted]"`. Raw request bodies are never logged.
 - **Append-only:** a database trigger rejects `UPDATE` and `DELETE` on `audit.audit_logs`. Reading requires `audit.read`.
+- **As implemented in S2.3 (read API, SZ-07; decisions D1–D6):**
+  - `GET /api/v1/audit-logs` and `GET /api/v1/audit-logs/{id}` require `audit.read`, which only SuperAdmin holds and which stays non-delegable (R1); both handlers check the role again. Responses are `no-store`. Reading is not audited in S2; there is no export.
+  - The list returns summary fields only (id, time, action, outcome, actor id and role, entity type and id), never the IP address, user agent, correlation id, `changes` or `metadata`. The detail returns every field; email addresses inside `changes` and `metadata` string values are masked on output (`a***@example.com`), at any depth, without touching other text or the stored rows. Actors are shown by id and role, without name or email lookups.
+  - Keyset paging in the order `occurred_at DESC, id DESC` (the approved cursor exception to `PagedResponse`). The cursor holds the last position, a fingerprint of all filters and its issue time; it is protected with ASP.NET Core Data Protection (purpose `LearningPlatform.Audit.AuditLogCursor.v1`, the existing key ring, no new secret) and valid for 24 hours. Any change, another purpose's payload, other filters or expiry give `400 audit.cursor_invalid`.
+  - The existing indexes serve every query shape (verified with 50,000 seeded rows: no sequential scan, well under a millisecond). No migration was added.
+  - **As implemented in S2.4 (frontend, Admin › Audit log, `/admin/audit-logs`):** shown only with `audit.read` (SuperAdmin; AcademicAdmin gets the localized 404 page and the page fetches nothing); the summary list with filters and cursor paging, and a detail sheet with the approved fields; labels for all 20 action codes in `bn` and `en`, unknown codes shown raw (`translate="no"`, `lang="en"`). Read-only. Real-API verified on 2026-11-12 (D6; real cursor paging, focus restoration and English not exercised there, see `PROJECT_STATUS.md`). Details: [frontend-architecture.md §5.6](../architecture/frontend-architecture.md#56-admin--audit-log-s24).
+  - **Scope boundary (D2):** S2 provides this read-only viewer only. Alerts, anomaly detection, dashboards, statistics, scheduled reports, external exports and retention or cleanup jobs are outside S2 and need separate approval.
 - **Retention:** pending a separate decision. It stays configurable, and no deletion job exists.
 
 ### 9.1 As implemented in S1.2
@@ -554,7 +656,7 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 | Phase | Backend | Frontend |
 |---|---|---|
 | S1 | `Microsoft.AspNetCore.Identity.EntityFrameworkCore`, `Microsoft.AspNetCore.DataProtection.EntityFrameworkCore` (S1.1), `Microsoft.AspNetCore.Authentication.JwtBearer` (S1.3; all 10.0.14); tests: `Respawn` (not needed so far: each test class uses a fresh container) | `@tanstack/react-query`, `react-hook-form`, `@hookform/resolvers` |
-| SZ-08 | none expected (Identity's authenticator support) | a QR-code renderer |
+| SZ-08 | none (own RFC 6238 implementation, S2.5b) | `qrcode-generator` 1.4.4 (S2.5c: MIT, no dependencies, ships its typings; computes the QR matrix locally, drawn by React as SVG; no network, no data URL) |
 
 ## 12. Frontend per module
 
@@ -563,9 +665,9 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 | SZ-02 | The existing `/login`, `/forgot-password`, `/reset-password` become functional (bilingual), plus `/accept-invitation`; sign-out in panel top bars; language switcher; `proxy.ts` coarse redirect; panel layouts verify the session server-side through `GET /api/v1/me`. The F2 `/register` page and the public "Create account" links stop offering sign-up (accounts are invitation-only). **S1.7b done:** login with silent session resume, the proxy redirect, the panel guards, sign-out in the user menu, the saved language preference, and `/register` as an invitation-only information page (the sign-up links are removed). **S1.7c done:** forgot password, reset password and invitation acceptance |
 | SZ-01 | Admin › Users (list, detail, invite AcademicAdmin, change status; inviting Marketing Layer 1 is added in S3). Not built yet, on the S1.4–S1.5 APIs. **Excluded from S1.7** (approved 2026-11-06); scheduled separately |
 | SZ-06 | Profile › Security in each panel (sessions, change password), as panel-specific routes with shared components. **S1.7d done:** `/student/security`, `/admin/security`, `/marketing/security` with a read-only account summary, the session list (browser-only, current session marked, confirmed endings) and the password change; see [frontend-architecture.md §5.4](../architecture/frontend-architecture.md#54-profile--security-s17d) |
-| SZ-03 | Admin › Roles & Permissions |
-| SZ-07 | Admin › Audit Log (filters, detail) |
-| SZ-08 | 2FA setup (QR, recovery codes) and 2FA challenge pages |
+| SZ-03 | Admin › Roles & Permissions (`/admin/roles`, S2.2a–S2.2e, real-API verified 2026-11-12) |
+| SZ-07 | Admin › Audit log (`/admin/audit-logs`, S2.4: filters, cursor paging, detail; stub-API verified; real-API verified 2026-11-12, D6) |
+| SZ-08 | 2FA setup (QR, recovery codes) and 2FA challenge pages. **S2.5c (completed and accepted 2026-11-13; verified against the stub API only):** the second sign-in step and the mandatory enrollment inside `/[locale]/login` (no separate route, nothing in the URL), recovery-code regeneration on `/admin/security` (SuperAdmin only); see [frontend-architecture.md §5.7](../architecture/frontend-architecture.md#57-superadmin-two-factor-authentication-s25c) |
 | SZ-04 | Admin › User › Class access; student class selection |
 | SZ-05 | Admin › Marketing profiles (view); Marketing › Layer 2 management (Layer 1 only), My students, Invite student (Layer 1 and Layer 2), Referral information |
 

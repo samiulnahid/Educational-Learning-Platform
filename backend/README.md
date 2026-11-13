@@ -363,8 +363,9 @@ curl http://localhost:15080/api/v1/system/health
 | `20261104040248_Platform_AddLanguagesAndSettings` | F4.2 | Schema `platform`: `languages` (seeded with `bn`, `en`) and `settings` |
 | `20261105013537_Identity_Initial` | S1.1 | Schema `identity`: `roles` (the 4 fixed roles), `users` (Identity + platform columns), `user_claims`, `user_logins`, `user_tokens`, `account_tokens`, `sessions`, `refresh_tokens`, `student_profiles` (basic). Schema `audit`: `audit_logs` with an append-only trigger. `platform.data_protection_keys`. Its Down removes only these objects |
 | `20261105062942_Identity_SessionSecurityStamp` | S1.3 | `identity.sessions.security_stamp_hash` (NOT NULL, 32-byte check). Hand-edited Up: existing active sessions are revoked (`security_stamp_migration`) and get the hash of their user's stamp. Down removes only the column and the check. **Required before signing in against a database** |
+| `20261111173147_Identity_RolePermissions` | S2.1a | `identity.permissions` (the fixed catalog, seeded with fixed ids and delegability) and `identity.role_permissions` (empty; only AcademicAdmin and Marketing, only delegable permissions, enforced by a check constraint and a composite foreign key). Down drops only these two tables. Not used by authorization until S2.1b |
 
-The API **never applies migrations automatically**. Back up the database first (`pg_dump`, [infrastructure/README.md](../infrastructure/README.md)), then apply them to the local Docker database from the repository root:
+The API **never applies migrations automatically**, and since S2.1b it **refuses to start** when the permission catalog in `identity.permissions` is missing or differs from the code catalog (an unreachable database only logs a warning). Apply the migrations before starting it. Back up the database first (`pg_dump`, [infrastructure/README.md](../infrastructure/README.md)), then apply them to the local Docker database from the repository root:
 
 ```bash
 npm run db:migrate

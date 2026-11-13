@@ -1,4 +1,4 @@
-# Next Steps (updated 2026-11-11, S1 operationally closed)
+# Next Steps (updated 2026-11-12: S1 operationally closed, S2.1 and S2.2 completed; next S2.3)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
@@ -13,7 +13,7 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 | **A5** | Browser-based signed-in verification | **The owner** (Claude verified log and database) | **PASS with deviations, 2026-11-11.** A1–A3 and B1–B9 passed. Deviations: an unplanned sign-in cycle before B1, two legitimate refreshes in B7. Limitation: the final shutdown line wasn't captured in the log file |
 | **A6** | Final verification and documentation closure | Claude, after approval | **PASS, 2026-11-11.** V1 (database and audit), V2 (`api:types`, no diff), documentation review, V3 (`npm run check`), V4 (frontend unit and e2e), V6 (links, `git diff --check`), V7 (final snapshot): all PASS |
 
-**S1 was operationally closed on 2026-11-11**, with the owner's approval, after A6 passed. This closes S1 (SZ-01, SZ-02, SZ-06) only; S2 and the later milestones have not started.
+**S1 was operationally closed on 2026-11-11**, with the owner's approval, after A6 passed. This closes S1 (SZ-01, SZ-02, SZ-06) only; at that time S2 and the later milestones had not started (since then: S2.1 and S2.2 completed and accepted on 2026-11-12, see §3).
 
 ### A6 results and S1 closure record (2026-11-11)
 
@@ -25,7 +25,8 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 - **Backend tests:** 442 unit + 622 integration = 1,064 passed.
 - **S1 operationally closed (2026-11-11)**, approved by the owner. Recorded A5 deviations and limitation: (1) an additional unplanned sign-in cycle; (2) two refreshes during B7, the trigger of the second not confirmed; (3) the A5 log did not capture the final shutdown line, although the processes had exited and the ports were free (A6 V2 later captured a clean shutdown line).
 - **Git at closure:** branch `main`, HEAD `ec84724c67ddd448d14aea0e17dcfb13a79a679b`, 1 commit ahead of the local `origin/main` (not pushed); 10 expected modified files (the T7 fix and the S1.8b/A6 documentation), none staged, none untracked. The T7 code and test changes are **uncommitted and unpushed**.
-- **Still open:** the owner's decision on committing and pushing. Claude never stages, commits or pushes without being asked. **S2** starts only after the owner's explicit approval.
+- **Still open at closure:** the owner's decision on committing and pushing. Claude never stages, commits or pushes without being asked. **S2** starts only after the owner's explicit approval.
+- **Resolved 2026-11-11:** the T7 fix and the A6 documentation were committed as `9148263` and `129fb42` and pushed together with `ec84724` (`origin/main` = `129fb42`).
 
 ### Verified state after A5 (2026-11-11, re-verified in A6 V1 and V7)
 
@@ -37,7 +38,7 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 | Sessions / refresh tokens / account tokens | 2 (both revoked, `logout`) / 4 (all consumed) / 0 |
 | Audit | 6 rows: `identity.superadmin_bootstrapped` 1, `auth.sign_in` 2, `auth.sign_in_failed` 1, `auth.sign_out` 2. No lockout or token reuse; no secrets |
 | Backend tests | 1,064 passed (442 unit + 622 integration), after the T7 fix |
-| Git | `main` at `ec84724` (S1, committed locally by the owner), 1 commit ahead of `origin/main`, **not pushed**. Uncommitted: the T7 fix (`CsrfSetup.cs`, `CsrfProtectionTests.cs`) and the A6 documentation |
+| Git | `main` at `ec84724` (S1, committed locally by the owner), 1 commit ahead of `origin/main`, **not pushed**. Uncommitted: the T7 fix (`CsrfSetup.cs`, `CsrfProtectionTests.cs`) and the A6 documentation. **Superseded 2026-11-11:** committed and pushed (`origin/main` = `129fb42`) |
 
 **Backups (outside the repository; never commit them):**
 
@@ -51,7 +52,7 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 
 | # | Concern | Status / handling |
 |---|---|---|
-| C1 | S1 work was uncommitted at the pause | **Resolved locally:** committed by the owner as `ec84724` (2026-11-07). **Still open:** it is **not pushed**, so it exists on this machine only. The T7 fix and the A6 documentation are uncommitted. Do not run `git reset`, `git clean`, `git checkout -- .` or `git stash` |
+| C1 | S1 work was uncommitted at the pause | **Resolved:** committed by the owner as `ec84724` (2026-11-07); the T7 fix and the A6 documentation committed as `9148263` and `129fb42`; all pushed on 2026-11-11 (`origin/main` = `129fb42`). **New since S2:** the S2.1a–S2.2 work is uncommitted (as of 2026-11-12), and migration M1 is applied to the local database while its source is uncommitted. Do not run `git reset`, `git clean`, `git checkout -- .` or `git stash` |
 | C2 | Worker User Secrets lack the connection strings | Open. The Worker was not started in S1.8b (no S1 job) |
 | C3 | No account deletion exists | Open. A5 created no account; only `Disabled` is possible for accounts |
 | C4 | OpenAPI still lists `application/json` for errors | Open. A6 V2 confirmed it: regenerating `schema.ts` changed nothing. Aligning it needs a separate approved change (e.g. ProblemDetails response annotations) |
@@ -66,17 +67,19 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 | C13 | Bangla texts are drafts | Open: native-speaker review pending |
 | C14 | Docker ports 5433/6379/5050 lie in Windows' reserved range (note #12) | Open; no bind failure so far |
 | C15 | Line-ending notice for `AppDbContextModelSnapshot.cs` | Informational; expect it in `git diff --check` |
-| C16 | Pending security decisions (retention and cleanup of sessions, tokens and audit; distributed rate limiting; production cookie domain; HTTPS and trusted proxies; email provider and outbox) | Open; not decided. S1.8b left revoked sessions and consumed tokens in the database, by design |
+| C16 | Pending security decisions (retention and cleanup of sessions, tokens and audit; distributed rate limiting; production cookie domain; HTTPS and trusted proxies; email provider and outbox) | Partly decided (S2.8, 2026-11-13): production cookie domain (host-only, single host, G1), trusted proxies (G3) and HSTS sources (G4) are decided, not implemented (Deployment Readiness milestone; system-overview §7.6). Still open: retention and cleanup, distributed rate limiting, email provider and outbox. S1.8b left revoked sessions and consumed tokens in the database, by design |
 | C17 | (A4) Antiforgery's default `X-Frame-Options: SAMEORIGIN` on `/api/v1/auth/csrf` | **Resolved** by the T7 fix (`SuppressXFrameOptionsHeader = true`) and its regression test; verified in the A4 re-run |
 | C18 | (A5) Teeing the API log with `Tee-Object` can lose the final line on Ctrl+C | Limitation of the capture method; the A5 shutdown message was not captured (process exit verified). It was captured in both A4 runs and in A6 V2 |
 
 ## 3. Future roadmap (do not start any of these without approval)
 
+**Current position (2026-11-12):** S2.1 (SZ-03 backend; migration M1 applied locally), S2.2 (Admin › Roles & Permissions, verified against the real API), S2.3 (Audit Log Read API, SZ-07) and S2.4 (Admin › Audit log page, SZ-07, verified against the real API in D6) are completed and accepted. **S2.5b (SuperAdmin TOTP 2FA backend, SZ-08) was completed and accepted on 2026-11-12** (M2 tested on disposable databases only, not applied locally; no real enrollment). **S2.5c (the 2FA frontend, planned in §2d as S2.6 and pulled forward by the owner's instruction on 2026-11-12, plus the regenerated `schema.ts`) was completed and accepted on 2026-11-13:** verified against the test-only stub API only (not against the real API or a real SuperAdmin), M2 not applied locally, no enrollment or rollout. S2.6 delivered early through S2.5c (no remaining implementation); S2.7 (full CSP on API and frontend, security hardening) was completed on 2026-11-13; S2.8 (local real-API verification on disposable infrastructure) was completed and **S2 was closed on 2026-11-13**. Nothing further starts without separate explicit approval: L1 (next by the approved order); the separate Deployment Readiness milestone (HTTPS edge, Cloudflare, trusted proxy, HSTS sources, single-host layout, `upgrade-insecure-requests`); applying M2 to the original local database; real SuperAdmin enrollment; deployment or rollout (not approved; no production readiness claim). The S2.5–S2.8 split (S2.5 2FA backend, S2.6 2FA frontend, S2.7 full CSP and hardening, S2.8 real-API verification and S2 closure) and the S2.5 design decisions were approved on 2026-11-12 ([security-zone.md §2d](../modules/security-zone.md#2d-s25s28-split-and-s25-decisions-sz-08-approved-2026-11-12-design-only)); they settle the earlier SZ-08 decision items 8 (2FA flow), 10 (break-glass), 13 (other roles) and 15 (Zone 4: after S2), and item 9 (key encryption) was already fixed. Still open: item 14 beyond the verification endpoint (rate-limit scope), 11 (QR renderer: `qrcode-generator` 1.4.4, chosen in S2.5c and accepted 2026-11-13), 12 (full CSP: done in S2.7, enforced on API and frontend) and 16 (real-API verification, S2.8). Details: [PROJECT_STATUS.md](../../PROJECT_STATUS.md) "S2".
+
 **Confirmed approved order** ([module-roadmap.md](../modules/module-roadmap.md) §2–§3, [security-zone.md](../modules/security-zone.md) §1): **S1 (operational closure) → S2 → L1 → S4 → S3 → remaining Learning modules (L2–L9) → Subscription (P1–P5).**
 
 | Milestone | Scope | Confirmed dependency |
 |---|---|---|
-| **S2** | SZ-03 role and permission management (permission tables, editable AcademicAdmin/Marketing mappings), SZ-07 audit log viewer and monitoring, SZ-08 mandatory SuperAdmin TOTP 2FA with recovery codes, full CSP, rate limiting. Then a minimal Zone 4 default-language settings page | S1. **Production go-live requires S2** |
+| **S2** | SZ-03 role and permission management (permission tables, editable AcademicAdmin/Marketing mappings), SZ-07 audit log viewer and monitoring, SZ-08 mandatory SuperAdmin TOTP 2FA with recovery codes, full CSP, rate limiting. Then, **scheduled separately after S2 closure** (owner decision 2026-11-12), a minimal Zone 4 default-language settings page | S1. **Production go-live requires S2** |
 | **L1** | LZ-01 Academic Structure: Class 5–12 → Subject → Chapter → Topic → Subtopic, bilingual translation tables, admin CRUD, student browsing, Redis tree cache | S2, F4 |
 | **S4** | SZ-04 class and data-scope authorization: real `IClassAccessService`, `identity.user_class_access` → canonical `academic.classes`, student class assignment, 404 outside scope | **L1** (needs `academic.classes`; no duplicate Class entity, D4) |
 | **S3** | SZ-05 marketing hierarchy: `MarketingProfile` Layer 1/2, referral codes, Marketing Layer 1 invitations, Layer 1 → Layer 2, Students invited into assigned classes, attribution | **S4** (marketers invite students only into assigned classes) |

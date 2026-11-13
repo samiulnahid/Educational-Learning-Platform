@@ -15,8 +15,8 @@ _Written 2026-11-07, at the pause after S1.8b A1; updated 2026-11-11 to the veri
 | S1 operational closure | **Closed 2026-11-11**, approved by the owner (§4a) |
 | Real signed-in flow against the real API | **Verified in A5 (2026-11-11)** by the owner in the browser: sign-in, panel guard, Security page, language save, silent resume, sign-out |
 | SuperAdmin account | **Exists** (1 user): created by the owner with the bootstrap command in A3 (2026-11-11) |
-| Migrations | **All 3 applied** to the local database (`Identity_SessionSecurityStamp` in A2, 2026-11-11); none pending |
-| Git | S1 **committed locally** by the owner as `ec84724` (2026-11-07), **not pushed** (1 commit ahead of `origin/main`). Uncommitted: the T7 fix and the A6 documentation |
+| Migrations | **All 3 applied** to the local database (`Identity_SessionSecurityStamp` in A2, 2026-11-11); none pending (at S1 closure; S2 added `Identity_RolePermissions` on 2026-11-12, so 4 are applied now) |
+| Git | S1 **committed locally** by the owner as `ec84724` (2026-11-07), **not pushed** (1 commit ahead of `origin/main`). Uncommitted: the T7 fix and the A6 documentation. **Update 2026-11-11:** committed as `9148263` and `129fb42` and pushed; `origin/main` = `129fb42` |
 
 ## 2. Scope and objectives of S1
 
@@ -142,7 +142,7 @@ Documentation (A6 V6): 138 relative links, 0 problems; `git diff --check` exit 0
 
 **Complete:** S1.1–S1.8 code, tests and docs (approved); S1.8b A1–A6 (A6 V1–V7 PASS); the T7 security-header fix with its regression test; **S1 operational closure (2026-11-11).**
 
-**Open after closure:** the owner's decision on committing (the T7 fix and the S1.8b/A6 documentation are uncommitted) and pushing (`ec84724` is not pushed). S2 and the later milestones start only after the owner's explicit approval.
+**Open after closure:** the owner's decision on committing (the T7 fix and the S1.8b/A6 documentation are uncommitted) and pushing (`ec84724` is not pushed). S2 and the later milestones start only after the owner's explicit approval. **Resolved 2026-11-11:** the T7 fix was committed as `9148263` and the S1 closure documentation as `129fb42`; `ec84724`, `9148263` and `129fb42` are all committed and pushed (`origin/main` = `129fb42`); S2 has since started (S2.1 and S2.2 completed on 2026-11-12).
 
 **Deferred (approved, not S1):** Admin › Users frontend; account deletion; role changes (S2); profile editing; manual unlocking; 2FA + full CSP (SZ-08, required before go-live); production email provider + outbox; session/token/audit retention and cleanup; distributed rate limiting; production cookie domain, HTTPS and trusted-proxy values; Dockerfiles, CI, Hangfire; native review of Bangla texts.
 

@@ -136,6 +136,10 @@ set +C
 | `D:\My Dream\backups\learning-platform\learning_platform-pre-S1.8b-20261107T022454Z.dump` | 33,373 bytes | `799C0A7D8D5D1A1727710531BE84506F461C8D4197BCC9FA85E6C35627D0859D` |
 | `D:\My Dream\backups\learning-platform\S1.8b-migration-Identity_Initial-to-Identity_SessionSecurityStamp.sql` (migration SQL, not a backup) | 786 bytes | `B9F9AE776B396C7AF9BFFACF37B8D955D7EA51B783B4A87335168EAF74D88FC0` |
 | `D:\My Dream\backups\learning-platform\learning_platform-post-A2-pre-A3-20261111T140353Z.dump` (after A2, before the bootstrap; 3 migrations, 0 users) | 33,564 bytes | `0AA6783560ED4006C7BF70B9AF388539BB884958A7BC78BD7C082470D2850A15` |
+| `D:\My Dream\backups\learning-platform\learning_platform-pre-M1-20261112T041244Z.dump` (before M1: 3 migrations, 1 SuperAdmin) | 35,495 bytes | `F8A3E7EDFBC473D8C8D1624481BE8015036999D6F091A0AA1C0CAEF04B9C950A` |
+| `D:\My Dream\backups\learning-platform\learning_platform-post-M1-20261112T042141Z.dump` (after M1: 4 migrations, 0 role-permission mappings) | 39,995 bytes | `F013C630B6B789B219591643C0A4E12A2FB11A749363EF1BDF074E0A9DC9880A` |
+
+Both M1 backups (2026-11-12) were verified with the `PGDMP` signature and `pg_restore --list`. The pre-M1 backup was additionally restored into a disposable PostgreSQL 18.6 container (`--network none`) and compared with the original: migration history, row counts, per-table content hashes and the object inventory were identical.
 
 Check them with PowerShell: `Get-FileHash -Algorithm SHA256 "D:\My Dream\backups\learning-platform\*"`.
 

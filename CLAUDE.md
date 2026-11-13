@@ -115,6 +115,7 @@ Full details: `docs/architecture/backend-architecture.md`, `docs/architecture/da
 - `/api/v{n}/...` uses URL-segment versioning. Resources are plural kebab-case. Current-user resources live under `/api/v1/me/...`.
 - JSON uses camelCase, enums as strings, and UTC ISO 8601 dates. Money is `{ amount, currency }`.
 - Single resources are returned unwrapped. Lists use `PagedResponse<T>` (`page`, `pageSize` default 20 and max 100, `sort` whitelisted).
+  - **Exception (approved for S2.3):** audit logs use cursor pagination `{ items, nextCursor, pageSize }` (newest first, stable order, integrity-protected cursor, no `totalCount`). Every other list keeps `PagedResponse<T>`.
 - Errors are RFC 9457 ProblemDetails with a stable `code` (`<module>.<entity>.<reason>`), plus `traceId` and `correlationId`. Expected failures use `Result`/`Error`, not exceptions.
 - Endpoints are secure by default (fallback policy from S1). Public endpoints opt out explicitly.
 

@@ -240,6 +240,8 @@ Lists are always paginated and use the shared `PagedResponse<T>` contract:
 
 Small, bounded lookup lists (for example, the list of classes 5–12) may return a plain array. This exception is documented per endpoint.
 
+**Cursor pagination exception (approved for S2.3, audit logs only):** `GET /api/v1/audit-logs` returns `{ "items": [...], "nextCursor": "…" | null, "pageSize": 20 }`. The audit log is append-only and grows while it is read, so page numbers would skip or repeat rows, and counting it is expensive: there is no `page`, `totalCount` or `totalPages`. Order is `occurred_at DESC, id DESC`; the cursor is opaque, protected with ASP.NET Core Data Protection (tampering is rejected), bound to the filters it was issued for, and time-limited. Every other list keeps `PagedResponse<T>`.
+
 ### 7.4 Pagination, filtering and sorting
 
 | Query parameter | Meaning | Default / limits |

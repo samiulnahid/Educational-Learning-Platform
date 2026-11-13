@@ -135,12 +135,12 @@ Rules:
 ### 7.1 Transport
 
 - **REST over HTTPS + JSON.** The API is versioned in the URL path (`/api/v1/...`).
-- Both applications are served under the same registrable domain in production, for example:
-  - `https://www.<domain>`: Next.js
-  - `https://api.<domain>`: ASP.NET Core API
+- **Production (single host, approved; S2.8 decision G1, confirming S1.7 and S2.7 D-D):** both applications are served from **one public host**:
+  - `https://<domain>`: Next.js
+  - `https://<domain>/api/...`: ASP.NET Core API (a reverse proxy routes `/api/*` to the API and everything else to Next.js)
 
-  This lets the API's authentication cookies be `Secure`, `HttpOnly` and `SameSite=Lax`, scoped so that both apps receive them.
-- During local development, the frontend dev server runs on `http://localhost:15300` (`PORT`), the Playwright e2e server on `http://localhost:15400` (`E2E_PORT`), and the API on `http://localhost:5080`. The defaults are defined in `frontend/scripts/ports.mjs`; see `frontend/README.md` "Ports". The API's CORS policy allows the configured frontend origins **with credentials**, an explicit list with no wildcard. From Step 5 it lists both the dev and the e2e origin.
+  The API's authentication cookies are `Secure`, `HttpOnly` and host-only (no `Domain` attribute), so the browser sends them to the host that serves both the pages and the API, and the Next.js server receives them for server-side reads. The real domain is not decided yet. Deployment details: §7.6.
+- During local development, the frontend dev server runs on `http://localhost:15300` (`PORT`), the Playwright e2e server on `http://localhost:15400` (`E2E_PORT`), and the API on `http://localhost:15080`. The defaults are defined in `frontend/scripts/ports.mjs`; see `frontend/README.md` "Ports". The API's CORS policy allows the configured frontend origins **with credentials**, an explicit list with no wildcard. From Step 5 it lists both the dev and the e2e origin.
 
 ### 7.2 Two call paths
 
@@ -173,6 +173,35 @@ Rules:
 | `Idempotency-Key` | request | Required on payment-initiation and other non-repeatable POSTs |
 | `Accept-Language` | request | `bn` or `en` (implemented in F4), set explicitly by both API clients from the current interface language. The API echoes the language used in `Content-Language`. Selects the language of API messages (ProblemDetails `title`/`detail`, validation text) and the requested content language. Never used for authorization |
 | `X-CSRF-TOKEN` | request | From S1: anti-forgery token on every state-changing request (cookie authentication) |
+
+### 7.6 Production deployment (S2.8 decisions, 2026-11-13; not implemented yet)
+
+**Approved architectural decisions** (owner, 2026-11-13):
+
+- **G1 Single host:** the frontend is served at `https://<domain>` and the API at `https://<domain>/api/...` (same origin; it confirms the S1.7 decision in frontend-architecture §5.1 and S2.7 D-D). The real domain is not decided yet and must not be invented in code or documentation. Cookies stay host-only (`Auth:Cookies:Domain` unset).
+- **G3 Trusted proxies:** Cloudflare → origin reverse proxy → API (and Next.js). The origin proxy accepts traffic only from Cloudflare's published address ranges, and **sets (overwrites)** `X-Forwarded-For` from the verified `CF-Connecting-IP` value and `X-Forwarded-Proto` from the TLS state; it never forwards client-supplied forwarding headers. The API trusts only the origin proxy (`ForwardedHeaders:KnownProxies`/`KnownNetworks`; it already uses the last hop only, `ForwardLimit = 1`). Direct access to the origin (bypassing Cloudflare) is blocked or otherwise securely controlled.
+- **G4 One HSTS source per response:** `/api/*` responses keep the API's own HSTS (`UseHsts`: `max-age=31536000`, no `includeSubDomains`, no `preload`); the edge supplies the same value for every frontend route. No response may carry two HSTS headers (so the edge must not add HSTS to `/api/*`). The value stays as approved (S2.7 D4).
+
+**Production configuration checklist (G6)**: every value comes from the hosting platform's secret store or environment (never from `appsettings*.json`); `<domain>` is the decided public host.
+
+| Setting | Production value | Notes |
+|---|---|---|
+| `ASPNETCORE_ENVIRONMENT` | `Production` | Swagger stays off (`appsettings.Production.json`); HSTS active |
+| `Cors__AllowedOrigins__0` | `https://<domain>` | The only frontend origin; also the Origin/Referer check's allowed origin. No wildcard, no `http://` |
+| `Frontend__BaseUrl` | `https://<domain>` | Account-email links; HTTPS is required outside Development |
+| `Auth__Cookies__Secure` | `true` (the default) | The API refuses to start with `false` outside Development |
+| `Auth__Cookies__Domain` | unset | Host-only cookies (G1) |
+| `ForwardedHeaders__KnownProxies__0` / `ForwardedHeaders__KnownNetworks__0` | the origin reverse proxy's private address or network only | Never Cloudflare's ranges and never a public network (G3) |
+| `ConnectionStrings__Postgres`, `ConnectionStrings__Redis`, `Jwt__SigningKey`, `DataProtection__Certificate__*` | production secrets | Secret store only |
+| `NEXT_PUBLIC_API_BASE_URL` | `https://<domain>` | Build time (inlined into the browser bundle); also the CSP `connect-src` origin; an invalid value fails the build |
+| `NEXT_PUBLIC_SITE_URL` | `https://<domain>` | Metadata base for absolute URLs |
+| `API_INTERNAL_URL` | the API's private address (for example inside the hosting network) | Server-only; Next.js Server Components use it to reach the API |
+| `LOCALE_FALLBACK` | the initial platform default language (`bn` or `en`) | Server-only; required |
+| `FRONTEND_CSP_MODE` | unset (enforce) | Build-time, server-only; `report-only` only as the emergency rollback (rebuild and redeploy) |
+
+**Deployment requirements, not implemented yet** (they belong to the separate **Deployment Readiness** milestone, which needs its own approval): Dockerfiles for the API, Worker and frontend; the origin reverse proxy (routing `/api/*` to ASP.NET Core and everything else to Next.js, Cloudflare-only ingress, the forwarding-header rules of G3, edge HSTS for frontend routes per G4); the staging environment; blocking direct origin access.
+
+**Checks that still require staging or production (Deployment Readiness milestone):** HTTPS at the edge (redirects, TLS, HSTS exactly once with the approved value on frontend and API responses); Cloudflare features that inject scripts or rewrite HTML are off (Rocket Loader, Zaraz, Web Analytics / Browser Insights injection, email obfuscation, Automatic HTTPS Rewrites, Workers, header transforms) and no security header is added, removed, duplicated or rewritten at the edge; the real client IP reaches the API (per-client rate limits, audit and session IPs); every security header exactly once on the representative responses; the deployed enforced CSP and the rollback procedure (on staging only); then the `upgrade-insecure-requests` decision. Production deployment stays unapproved until these checks pass and the owner explicitly approves it.
 
 ## 8. Non-Functional Principles
 

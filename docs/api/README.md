@@ -47,6 +47,11 @@ Local base URL: `http://localhost:15080`.
 | POST | `/api/v1/me/sessions/revoke-others` | session, CSRF | `RevokedSessionsResponse` | Ends every other session of the caller |
 | PUT | `/api/v1/me/password` | session, CSRF (5 per user per 15 min) | `204` | Body `ChangePasswordRequest`. Every session ends; a new one is issued with new `lp_at` / `lp_rt`. `400 auth.password_incorrect`, `400 validation.failed` (`newPassword`), `401 auth.session_invalid` |
 | POST | `/api/v1/users/{id}/sessions/revoke` | session + `sessions.manage`, CSRF | `RevokedSessionsResponse` | Ends every session of the account; status, stamp and links unchanged. `404`, `422` (own account, SuperAdmin) |
+| GET | `/api/v1/roles` | session + `roles.manage` | `RoleResponse[]` | The four roles in fixed order with `isEditable` and the permissions each holds now (SuperAdmin all, not editable; Student none, not editable) |
+| GET | `/api/v1/permissions` | session + `roles.manage` | `PermissionResponse[]` | The permission catalog in catalog order: `id`, `code`, `group`, `isDelegable`. Labels come from the `bn`/`en` catalogs, keyed by `code` |
+| PUT | `/api/v1/roles/{id}/permissions` | session + `roles.manage`, CSRF | `RoleResponse` | Body `UpdateRolePermissionsRequest`; replaces the complete set of AcademicAdmin or Marketing. `400 validation.failed` (missing list, unknown code, duplicate, more than 8), `404 identity.role.not_found`, `422 identity.role.superadmin_protected` / `identity.role.not_editable` (Student) / `identity.role.permission_not_delegable`. No change: `200`, nothing written or audited |
+| GET | `/api/v1/audit-logs` | session + `audit.read` (SuperAdmin only) | `AuditLogPageResponse` | Newest first (`occurred_at DESC, id DESC`), summary fields only. Filters (exact, AND): `action`, `outcome`, `actorUserId`, `entityType`, `entityId` (requires `entityType`), `from`/`to` (UTC, inclusive). `pageSize` 1–100 (default 20). **Cursor pagination** (the approved exception to `PagedResponse`): pass `nextCursor` with the same filters; integrity-protected, filter-bound, valid 24 h. `400 validation.failed`, `400 audit.cursor_invalid`, `403` |
+| GET | `/api/v1/audit-logs/{id}` | session + `audit.read` (SuperAdmin only) | `AuditLogDetailResponse` | Every field, including IP address, user agent, correlation id, `changes` and `metadata` (email addresses in those masked, `a***@example.com`). `404 audit.log.not_found`, `403` |
 | PUT | `/api/v1/me/language` | session, CSRF (20/min) | `LanguagePreferenceResponse` | Body `UpdateLanguageRequest` (`bn`, `en` or `null`; enabled languages only) |
 
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
@@ -104,6 +109,45 @@ Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, ever
 
 `reason` is required (1–500 characters) for `Suspended`, `Blocked` and `Disabled` and cleared for `Active`; `suspendedUntil` is optional, only for `Suspended`, and in the future. Behavior: [security-zone.md §5.9](../modules/security-zone.md#59-as-implemented-in-s15-user-management-list-details-status).
 
+### Role and permission bodies (S2.1c)
+
+```json
+// GET /api/v1/roles
+[
+  { "id": "00000000-0000-7000-8000-000000000001", "name": "SuperAdmin", "isEditable": false, "permissions": ["users.read", "users.invite", "…"] },
+  { "id": "00000000-0000-7000-8000-000000000003", "name": "Marketing", "isEditable": true, "permissions": ["marketing.manage"] }
+]
+
+// GET /api/v1/permissions
+[ { "id": "00000000-0000-7000-8000-000000000101", "code": "users.read", "group": "users", "isDelegable": true } ]
+
+// PUT /api/v1/roles/{id}/permissions  → 200 RoleResponse (the committed set, in catalog order)
+{ "permissions": ["users.read", "marketing.manage"] }
+```
+
+Behavior: [security-zone.md §7](../modules/security-zone.md#7-authorization-sz-03-sz-04-sz-05).
+
+### Audit log bodies (S2.3)
+
+```json
+// GET /api/v1/audit-logs?action=identity.role_permissions_changed&pageSize=20
+{
+  "items": [
+    { "id": "01a1…", "occurredAt": "2026-11-12T04:49:18.790444+00:00", "action": "identity.role_permissions_changed",
+      "outcome": "Success", "actorUserId": "01a1…", "actorRole": "SuperAdmin", "entityType": "role",
+      "entityId": "00000000-0000-7000-8000-000000000002" }
+  ],
+  "nextCursor": null,
+  "pageSize": 20
+}
+
+// GET /api/v1/audit-logs/{id}: the list fields plus
+{ "ipAddress": "127.0.0.1", "userAgent": "Mozilla/5.0 …", "correlationId": "…",
+  "changes": { "added": [], "removed": ["users.read"] }, "metadata": { "role": "AcademicAdmin", "traceId": "…" } }
+```
+
+The cursor is opaque: never build or change it. Reusing it with other filters, changing it in any way, or using it after 24 hours is `400 audit.cursor_invalid`; start again from the first page. Rows that exist when paging starts are not skipped or repeated. Rows committed later with newer timestamps appear before the first page; a row committed late with an older timestamp may not appear in a paging session that has already passed its position. Behavior: [security-zone.md §9](../modules/security-zone.md#9-audit-write-path-in-s1-viewer-in-sz-07).
+
 ### Session and password bodies (S1.6)
 
 ```json
@@ -146,7 +190,7 @@ Behavior: [security-zone.md §5.10](../modules/security-zone.md#510-as-implement
 { "preferredLanguage": "en", "effectiveLanguage": "en" }
 ```
 
-`permissions` follows the code-defined catalog: SuperAdmin holds all, the other roles none until S2. `preferredLanguage` `null` follows the platform default.
+`permissions` are read from PostgreSQL for the current request (S2.1b): SuperAdmin holds all; AcademicAdmin and Marketing hold the permissions granted to their role (none initially); Student holds none. Sign-in returns the same list. `preferredLanguage` `null` follows the platform default.
 
 ### `HealthReportResponse`
 

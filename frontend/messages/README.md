@@ -10,6 +10,8 @@ languages (`npm run i18n:check` enforces this).
 | `public`     | Home page                                                                              |
 | `auth`       | Login, registration, password pages (forms disabled until S1)                          |
 | `panels`     | Student, Admin and Marketing dashboards                                                |
+| `roles`      | Admin › Roles & Permissions: page, permission labels, editing messages (S2.2)          |
+| `audit`      | Admin › Audit log: page, filters, paging, details, action/outcome/item labels (S2.4)   |
 | `dev`        | Development-only pages (`/dev/health`)                                                 |
 
 - Number and date arguments must use the named formats in `src/i18n/formats.ts`
