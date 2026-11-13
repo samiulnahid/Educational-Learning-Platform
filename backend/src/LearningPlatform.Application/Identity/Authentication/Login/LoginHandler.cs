@@ -2,6 +2,7 @@ using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Privacy;
 using LearningPlatform.Application.Common.Results;
+using LearningPlatform.Application.Identity.TwoFactor;
 using LearningPlatform.Contracts.Identity;
 using LearningPlatform.Domain.Audit;
 using LearningPlatform.Domain.Identity;
@@ -13,11 +14,19 @@ namespace LearningPlatform.Application.Identity.Authentication.Login;
 /// Identity lockout counter), on success the revocation of the browser's previous session, a new session
 /// and refresh token, the last sign-in time, and the audit events. A failed attempt commits its counter,
 /// lockout and audit events too. Every failure returns the same <c>auth.invalid_credentials</c>.
+/// <para>
+/// SuperAdmin (S2.5, security-zone §2d): a correct password creates <b>no session</b> (S2.5-3). Instead an intermediate
+/// challenge is issued, valid 5 minutes, for <c>verify</c> (2FA enabled) or <c>setup</c> (not yet enrolled: mandatory
+/// at this sign-in, no grace period, S2.5-2). The browser's previous session is ended only when the second factor
+/// completes.
+/// </para>
 /// </summary>
 public sealed class LoginHandler(
     ITransactionRunner transactions,
     IPasswordSignInService signIn,
     ISessionStore sessions,
+    ITwoFactorAccountService twoFactorAccounts,
+    ITwoFactorChallengeStore challenges,
     IAuditLog auditLog,
     IRequestContext requestContext,
     TimeProvider timeProvider,
@@ -31,7 +40,7 @@ public sealed class LoginHandler(
     private static readonly Error InvalidCredentials =
         Error.Unauthorized(AuthErrorCodes.InvalidCredentials, "The email address or password is incorrect.");
 
-    public async Task<Result<LoginSucceeded>> HandleAsync(LoginCommand command, CancellationToken cancellationToken = default)
+    public async Task<Result<LoginResult>> HandleAsync(LoginCommand command, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (string.IsNullOrWhiteSpace(command.Email) || string.IsNullOrEmpty(command.Password))
@@ -39,7 +48,7 @@ public sealed class LoginHandler(
             return InvalidCredentials;
         }
 
-        return await transactions.ExecuteAsync<Result<LoginSucceeded>>(async token =>
+        return await transactions.ExecuteAsync<Result<LoginResult>>(async token =>
         {
             var check = await signIn.CheckPasswordAsync(command.Email.Trim(), command.Password, token);
             if (!check.Succeeded)
@@ -49,6 +58,11 @@ public sealed class LoginHandler(
             }
 
             var user = check.User!;
+            if (TwoFactorPolicy.IsRequiredFor(user.Role))
+            {
+                return await IssueChallengeAsync(user, token);
+            }
+
             var replaced = await RevokePresentedSessionsAsync(command, token);
             var expiresAt = timeProvider.GetUtcNow().Add(settings.RefreshTokenLifetime);
             var sessionId = await sessions.CreateAsync(
@@ -73,8 +87,39 @@ public sealed class LoginHandler(
                 },
             });
 
-            return new LoginSucceeded(user, sessionId, refreshToken, expiresAt);
+            return LoginResult.Signed(new LoginSucceeded(user, sessionId, refreshToken, expiresAt));
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The SuperAdmin's second step (the user's row is still locked by the password check): supersede earlier
+    /// challenges, issue one for <c>verify</c> or <c>setup</c>, and audit that a second factor is required.
+    /// </summary>
+    private async Task<Result<LoginResult>> IssueChallengeAsync(SignedInUser user, CancellationToken cancellationToken)
+    {
+        var account = await twoFactorAccounts.LockAsync(user.Id, cancellationToken)
+            ?? throw new InvalidOperationException("The signed-in account must exist.");
+        var purpose = account.TwoFactorEnabled ? TwoFactorChallengePurpose.Verify : TwoFactorChallengePurpose.Setup;
+        var issued = await challenges.IssueAsync(
+            user.Id,
+            purpose,
+            timeProvider.GetUtcNow().Add(TwoFactorPolicy.ChallengeLifetime),
+            protectedPendingSecret: null,
+            cancellationToken);
+
+        auditLog.Record(new AuditEvent(TwoFactorAuditEvents.Required, AuditOutcome.Success)
+        {
+            ActorUserId = user.Id,
+            ActorRole = user.Role,
+            EntityType = "user",
+            EntityId = user.Id.ToString(),
+            Metadata = new Dictionary<string, object?>
+            {
+                ["step"] = purpose == TwoFactorChallengePurpose.Verify ? TwoFactorAuditEvents.Steps.Verify : TwoFactorAuditEvents.Steps.Setup,
+            },
+        });
+
+        return LoginResult.ChallengeRequired(issued);
     }
 
     /// <summary>

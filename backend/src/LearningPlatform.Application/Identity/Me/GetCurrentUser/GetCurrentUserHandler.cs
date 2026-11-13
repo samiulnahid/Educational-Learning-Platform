@@ -1,6 +1,5 @@
 using LearningPlatform.Application.Common.Results;
 using LearningPlatform.Application.Identity.Authentication;
-using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Contracts.Common;
 
@@ -8,7 +7,8 @@ namespace LearningPlatform.Application.Identity.Me.GetCurrentUser;
 
 /// <summary>
 /// <c>GET /api/v1/me</c> (S1.3f): the signed-in user from the request's validated session (no client
-/// input), with the permissions of the current rules and the effective language (preference, else the
+/// input), with the permissions the session check resolved from PostgreSQL for this request (S2.1b) and the
+/// effective language (preference, else the
 /// platform default). Reads no further data: the profile comes from the session check's query.
 /// </summary>
 public sealed class GetCurrentUserHandler(ICurrentUserProfile currentUser, ILocalizationSettingsReader localization)
@@ -26,7 +26,7 @@ public sealed class GetCurrentUserHandler(ICurrentUserProfile currentUser, ILoca
             profile.Email,
             profile.FullName,
             profile.Role,
-            RolePermissions.For(profile.Role),
+            profile.Permissions,
             profile.PreferredLanguageCode,
             profile.PreferredLanguageCode ?? settings.DefaultLanguage,
             profile.SessionId);

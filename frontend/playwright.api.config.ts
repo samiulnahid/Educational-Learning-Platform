@@ -8,11 +8,14 @@ const baseURL = `http://localhost:${PORT}`;
  * `npm run test:e2e:api`: frontend ↔ REAL API tests (tests/e2e/integration/). The production build
  * uses NEXT_PUBLIC_API_BASE_URL from the environment or frontend/.env.local; the API must be running
  * there and allow this server's origin (http://localhost:E2E_PORT) in CORS. No stub is involved.
- * Read-only: anonymous requests only.
+ * Without LP_IT_ACCOUNTS only anonymous, read-only checks run; with it (fake accounts of a DISPOSABLE database only,
+ * S2.8) the authenticated specs also sign in and change and restore a role mapping (frontend/README.md).
  */
 export default defineConfig({
   testDir: "./tests/e2e/integration",
-  fullyParallel: true,
+  // One worker (S2.8): the real API's rate limits and TOTP replay protection stay on, so tests sign in one at a time.
+  fullyParallel: false,
+  workers: 1,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",

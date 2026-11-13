@@ -2,13 +2,14 @@ import "server-only";
 
 import { cache } from "react";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getLocale } from "next-intl/server";
 
 import type { Locale } from "@/i18n/locales";
 import { isApiError } from "@/lib/api/errors";
 import { authenticatedServerApiClient } from "@/lib/api/server";
 import { loginUrl, RETURN_TO_HEADER, validateReturnTo } from "@/lib/auth/return-to";
+import { hasPermission } from "@/lib/auth/permissions";
 import { canAccessPanel, homePathFor, isRole, type PanelArea } from "@/lib/auth/roles";
 import { getMe } from "@/services/me";
 import type { CurrentUser } from "@/services/auth";
@@ -54,5 +55,18 @@ export async function requirePanel(area: PanelArea): Promise<CurrentUser> {
   // An unknown role is a contract mismatch, not a navigation case: the error boundary shows it.
   if (!isRole(user.role)) throw new Error("The API returned an unsupported role.");
   if (!canAccessPanel(user.role, area)) redirect(homePathFor(user.role));
+  return user;
+}
+
+/**
+ * `requirePanel(area)`, plus one permission from the same per-request `GET /me` (no extra request).
+ * Without it the route renders the normal localized 404 page (S2.2 decision D3: the page is not
+ * revealed, and nothing of it is rendered or fetched). Under the streamed panel layouts the HTTP
+ * status can be 200; the page is `noindex` either way (decision P1). The API still authorizes every
+ * request the page makes.
+ */
+export async function requirePermission(area: PanelArea, permission: string): Promise<CurrentUser> {
+  const user = await requirePanel(area);
+  if (!hasPermission(user, permission)) notFound();
   return user;
 }

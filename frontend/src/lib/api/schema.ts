@@ -2,6 +2,166 @@
 // Source: the API's OpenAPI document (/swagger/v1/swagger.json).
 
 export interface paths {
+    "/api/v1/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Audit events, newest first (`occurred_at DESC, id DESC`), summary fields only (no IP address, user agent,
+         *     correlation id, changes or metadata). Filters (exact, combined with AND): `action`, `outcome`,
+         *     `actorUserId`, `entityType`, `entityId` (requires `entityType`), `from` and `to`
+         *     (UTC, inclusive, `from ≤ to`). `pageSize` 1–100 (default 20). Cursor pagination (the approved
+         *     exception to `PagedResponse`): pass `nextCursor` with the same filters for the next page; it is
+         *     integrity-protected, bound to the filters and valid for 24 hours. `400 validation.failed` for invalid
+         *     filters; `400 audit.cursor_invalid` for a malformed, changed, mismatched or expired cursor; `403`
+         *     without `audit.read`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page: 1–100 (default 20). */
+                    PageSize?: number;
+                    /** @description The previous page's `nextCursor`; valid only with the same filters and for a limited time. */
+                    Cursor?: string;
+                    /** @description Exact action code, e.g. `identity.role_permissions_changed`. */
+                    Action?: string;
+                    /** @description `Success` or `Failure`. */
+                    Outcome?: string;
+                    /** @description The acting user's id. */
+                    ActorUserId?: string;
+                    /** @description Exact entity type, e.g. `user` or `role`. */
+                    EntityType?: string;
+                    /** @description Exact entity id; requires LearningPlatform.Contracts.Audit.AuditLogListRequest.EntityType. */
+                    EntityId?: string;
+                    /** @description Earliest time, inclusive (UTC, ISO 8601 with `Z`). */
+                    From?: string;
+                    /** @description Latest time, inclusive (UTC, ISO 8601 with `Z`); not before LearningPlatform.Contracts.Audit.AuditLogListRequest.From. */
+                    To?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Audit.AuditLogPageResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit-logs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One audit event with every recorded field, including the IP address, user agent, correlation id, changes and
+         *     metadata. Email addresses inside changes and metadata are masked (`a***@example.com`); the stored event
+         *     is not changed. `404 audit.log.not_found` for an unknown id; `403` without `audit.read`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Audit.AuditLogDetailResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/csrf": {
         parameters: {
             query?: never;
@@ -56,6 +216,10 @@ export interface paths {
          *     failure is the same `401 auth.invalid_credentials`. Requires a frontend Origin and a CSRF
          *     token; fetch a new CSRF token afterwards (it is bound to the signed-in user). Rate limited per
          *     IP (10/minute) and per email (5/5 minutes). Tokens are never in the response body.
+         *
+         *     SuperAdmin (S2.5): a correct password creates no session. The answer is `202` with
+         *     LearningPlatform.Contracts.Identity.TwoFactorChallengeResponse (`step``verify` or `setup`) and only the HttpOnly
+         *     `lp_2fa` cookie (5 minutes, single use); no `lp_at`/`lp_rt` are set.
          */
         post: {
             parameters: {
@@ -79,6 +243,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.MeResponse"];
+                    };
+                };
+                /** @description Accepted */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.TwoFactorChallengeResponse"];
                     };
                 };
                 /** @description Bad Request */
@@ -816,6 +989,220 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every permission in catalog order with its stable code, group and whether SuperAdmin may grant it to
+         *     AcademicAdmin or Marketing. Labels are translated by the interface, keyed by the code. Requires
+         *     `roles.manage`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.PermissionResponse"][];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The four roles in their fixed order with the permissions each holds now: SuperAdmin all (not editable),
+         *     AcademicAdmin and Marketing their stored permissions (editable), Student none (not editable). Requires
+         *     `roles.manage`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.RoleResponse"][];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/roles/{id}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replaces the complete permission set of AcademicAdmin or Marketing (N3). `200` with the role and the
+         *     permissions it holds now, also when nothing changed (then nothing is written or audited, R4). A change is
+         *     audited as `identity.role_permissions_changed` with the added and removed codes, in the same transaction,
+         *     and applies on the role's next request. `400 validation.failed` for a missing list, an unknown code or a
+         *     duplicate; `403` without `roles.manage`; `404 identity.role.not_found`;
+         *     `422 identity.role.superadmin_protected`, `identity.role.not_editable` (Student) or
+         *     `identity.role.permission_not_delegable` (a SuperAdmin-only permission). Requires a frontend Origin and a
+         *     CSRF token.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.UpdateRolePermissionsRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Identity.UpdateRolePermissionsRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Identity.UpdateRolePermissionsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.RoleResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/info": {
         parameters: {
             query?: never;
@@ -886,6 +1273,271 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/2fa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Completes a SuperAdmin sign-in with the 6-digit code (`code`) or one recovery code (`recoveryCode`),
+         *     exactly one of them. `200`: the `/me` answer, the `lp_at` and `lp_rt` cookies, and the challenge
+         *     cookie cleared; after a recovery code every other session of the user has ended. `400 auth.two_factor_invalid`:
+         *     the code was not accepted (counted toward lockout); a fresh challenge cookie (same expiry) lets the user try again.
+         *     `400 auth.two_factor_challenge_invalid`: sign in again (no usable challenge, expired, used, locked out, or the
+         *     account changed). 10 requests per IP per minute.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.TwoFactorVerifyRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Identity.TwoFactorVerifyRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Identity.TwoFactorVerifyRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.MeResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/2fa/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The mandatory enrollment's first step (S2.5-2), with the `setup` challenge of a SuperAdmin without 2FA:
+         *     a new secret for the authenticator app (`secret`, `otpAuthUri`), shown only in this answer, and a fresh
+         *     challenge cookie (same expiry). Calling it again replaces the secret. `400 auth.two_factor_challenge_invalid`
+         *     otherwise. 10 requests per IP per minute.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.TwoFactorSetupResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/2fa/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finishes the enrollment with the first code of the new secret. `200`: 2FA is enabled, every session of the
+         *     account has ended (S2.5-9), and the 10 one-time recovery codes are in this answer only; then sign in again with the
+         *     password and a new code. `400 auth.two_factor_invalid`: wrong code (counted toward lockout), try again with
+         *     the fresh challenge cookie. `400 auth.two_factor_challenge_invalid`: sign in again. 10 requests per IP per minute.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.TwoFactorEnableRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Identity.TwoFactorEnableRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Identity.TwoFactorEnableRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.RecoveryCodesResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/2fa/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replaces all recovery codes of the signed-in SuperAdmin (S2.5-8): requires the password and a current code.
+         *     `200`: the 10 new codes (this answer only); every earlier code stops working. `400 auth.password_incorrect`
+         *     or `400 auth.two_factor_invalid` (both counted toward lockout); `401` without a valid session.
+         *     10 requests per IP per minute.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.RegenerateRecoveryCodesRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Identity.RegenerateRecoveryCodesRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Identity.RegenerateRecoveryCodesRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.RecoveryCodesResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1417,6 +2069,91 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description One audit event with every recorded field (`GET /api/v1/audit-logs/{id}`, SuperAdmin only).
+         *     LearningPlatform.Contracts.Audit.AuditLogDetailResponse.Changes and LearningPlatform.Contracts.Audit.AuditLogDetailResponse.Metadata are as stored (redacted when written), with email addresses
+         *     additionally masked (`a***@example.com`).
+         */
+        "LearningPlatform.Contracts.Audit.AuditLogDetailResponse": {
+            /**
+             * Format: uuid
+             * @description The event id.
+             */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it happened (UTC).
+             */
+            occurredAt: string;
+            /** @description Stable action code. */
+            action: string;
+            /** @description `Success` or `Failure`. */
+            outcome: string;
+            /**
+             * Format: uuid
+             * @description The acting user's id, if any.
+             */
+            actorUserId?: string | null;
+            /** @description The acting user's role at the time, if any. */
+            actorRole?: string | null;
+            /** @description The affected entity's type, if any. */
+            entityType?: string | null;
+            /** @description The affected entity's id, if any. */
+            entityId?: string | null;
+            /** @description The client IP address of the request, if recorded. */
+            ipAddress?: string | null;
+            /** @description The client user agent of the request, if recorded. */
+            userAgent?: string | null;
+            /** @description The request's correlation id, matching the API logs. */
+            correlationId?: string | null;
+            /** @description Changed values (JSON), if any. */
+            changes?: unknown;
+            /** @description Extra context (JSON), if any. */
+            metadata?: unknown;
+        };
+        /** @description A page of audit events (the approved cursor-pagination exception: no page number or total count). */
+        "LearningPlatform.Contracts.Audit.AuditLogPageResponse": {
+            /** @description At most PageSize events, newest first. */
+            items: components["schemas"]["LearningPlatform.Contracts.Audit.AuditLogSummaryResponse"][];
+            /** @description The cursor for the next page, or `null` on the last page. */
+            nextCursor?: string | null;
+            /**
+             * Format: int32
+             * @description The page size used.
+             */
+            pageSize: number;
+        };
+        /**
+         * @description One audit event in the list: summary fields only. Never contains the IP address, user agent, correlation id,
+         *     changes or metadata (those are in LearningPlatform.Contracts.Audit.AuditLogDetailResponse).
+         */
+        "LearningPlatform.Contracts.Audit.AuditLogSummaryResponse": {
+            /**
+             * Format: uuid
+             * @description The event id.
+             */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it happened (UTC).
+             */
+            occurredAt: string;
+            /** @description Stable action code; the interface translates it. */
+            action: string;
+            /** @description `Success` or `Failure`. */
+            outcome: string;
+            /**
+             * Format: uuid
+             * @description The acting user's id, if any (system actions have none).
+             */
+            actorUserId?: string | null;
+            /** @description The acting user's role at the time, if any. */
+            actorRole?: string | null;
+            /** @description The affected entity's type, if any. */
+            entityType?: string | null;
+            /** @description The affected entity's id, if any. */
+            entityId?: string | null;
+        };
         /** @description Standard envelope for paginated list responses. */
         "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Identity.UserSummaryResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             /** @description Items on the current page. */
@@ -1562,6 +2299,38 @@ export interface components {
              */
             accessTokenExpiresAt: string;
         };
+        /**
+         * @description One entry of the permission catalog (S2.1c, `GET /permissions`). The interface shows translated labels,
+         *     keyed by LearningPlatform.Contracts.Identity.PermissionResponse.Code.
+         */
+        "LearningPlatform.Contracts.Identity.PermissionResponse": {
+            /**
+             * Format: uuid
+             * @description The fixed permission id.
+             */
+            id: string;
+            /** @description Stable identifier, e.g. `users.read`. */
+            code: string;
+            /** @description Stable group identifier, e.g. `users`. */
+            group: string;
+            /** @description Whether SuperAdmin may grant it to AcademicAdmin or Marketing. */
+            isDelegable: boolean;
+        };
+        /**
+         * @description The 10 one-time recovery codes, shown only in this answer (after enabling 2FA or regenerating them). Only their
+         *     hashes are stored; every earlier code no longer works. M:LearningPlatform.Contracts.Identity.RecoveryCodesResponse.ToString hides them.
+         */
+        "LearningPlatform.Contracts.Identity.RecoveryCodesResponse": {
+            recoveryCodes: string[];
+        };
+        /**
+         * @description `POST /api/v1/me/2fa/recovery-codes`: re-authentication with the password and a current TOTP code (S2.5-8).
+         *                 M:LearningPlatform.Contracts.Identity.RegenerateRecoveryCodesRequest.ToString hides both.
+         */
+        "LearningPlatform.Contracts.Identity.RegenerateRecoveryCodesRequest": {
+            password: string;
+            code: string;
+        };
         /** @description Body of `POST /api/v1/auth/reset-password`. */
         "LearningPlatform.Contracts.Identity.ResetPasswordRequest": {
             /** @description The token from the reset link (the URL fragment `#token=…`). */
@@ -1576,6 +2345,25 @@ export interface components {
              * @description The number of sessions revoked (0 when there was nothing to revoke).
              */
             revokedSessions: number;
+        };
+        /**
+         * @description One of the four fixed roles with the permissions it holds now (S2.1c, `GET /roles`). SuperAdmin always
+         *     holds every permission and is not editable (decision 2); AcademicAdmin and Marketing hold their stored
+         *     permissions and are editable; Student holds none and is not editable. The interface shows translated role names,
+         *     keyed by LearningPlatform.Contracts.Identity.RoleResponse.Name.
+         */
+        "LearningPlatform.Contracts.Identity.RoleResponse": {
+            /**
+             * Format: uuid
+             * @description The fixed role id.
+             */
+            id: string;
+            /** @description Stable role name, e.g. `AcademicAdmin`; never a user-facing label. */
+            name: string;
+            /** @description Whether `PUT /roles/{id}/permissions` accepts this role. */
+            isEditable: boolean;
+            /** @description Permission codes, in catalog order. */
+            permissions: string[];
         };
         /**
          * @description One of the signed-in user's active sessions (`GET /api/v1/me/sessions`, S1.6a). Only these fields:
@@ -1609,9 +2397,54 @@ export interface components {
             /** @description Whether this is the session of the request. */
             isCurrent: boolean;
         };
+        /**
+         * @description `202` answer of `POST /api/v1/auth/login` for a SuperAdmin (S2.5): the password was correct, but no
+         *                 session exists yet. The intermediate challenge is only in the HttpOnly `lp_2fa` cookie, never in the body.
+         */
+        "LearningPlatform.Contracts.Identity.TwoFactorChallengeResponse": {
+            /** @description `verify` (enter a code: `POST /auth/2fa/verify`) or `setup` (enroll first: `POST /me/2fa/setup`). */
+            step: string;
+            /**
+             * Format: date-time
+             * @description When the challenge ends (5 minutes after the password check); then sign in again.
+             */
+            expiresAt: string;
+        };
+        /** @description `POST /api/v1/me/2fa/enable`: the first code from the authenticator app. M:LearningPlatform.Contracts.Identity.TwoFactorEnableRequest.ToString hides it. */
+        "LearningPlatform.Contracts.Identity.TwoFactorEnableRequest": {
+            code: string;
+        };
+        /**
+         * @description `200` answer of `POST /api/v1/me/2fa/setup`: the new TOTP secret, shown only here and only once (for the
+         *                 authenticator app), and when the enrollment step ends. M:LearningPlatform.Contracts.Identity.TwoFactorSetupResponse.ToString hides the secret.
+         */
+        "LearningPlatform.Contracts.Identity.TwoFactorSetupResponse": {
+            /** @description The shared secret, base32 (RFC 4648, no padding). */
+            secret: string;
+            /** @description The `otpauth://totp/…` URI with the secret and the approved parameters (SHA1, 6 digits, 30 s). */
+            otpAuthUri: string;
+            /**
+             * Format: date-time
+             * @description When the enrollment step ends (the challenge's original 5-minute expiry).
+             */
+            expiresAt: string;
+        };
+        /**
+         * @description `POST /api/v1/auth/2fa/verify`: exactly one of Code (the 6-digit TOTP code) or
+         *                 RecoveryCode (one of the one-time recovery codes). M:LearningPlatform.Contracts.Identity.TwoFactorVerifyRequest.ToString hides both.
+         */
+        "LearningPlatform.Contracts.Identity.TwoFactorVerifyRequest": {
+            code?: string | null;
+            recoveryCode?: string | null;
+        };
         "LearningPlatform.Contracts.Identity.UpdateLanguageRequest": {
             /** @description An enabled language code (`bn`, `en`), or `null` to follow the platform default. */
             language?: string | null;
+        };
+        /** @description The complete new permission set of a role (S2.1c, `PUT /roles/{id}/permissions`). */
+        "LearningPlatform.Contracts.Identity.UpdateRolePermissionsRequest": {
+            /** @description Permission codes; an empty list removes every permission. */
+            permissions?: string[] | null;
         };
         /** @description One account's details. Never contains a password, token, hash, security stamp or lockout counter. */
         "LearningPlatform.Contracts.Identity.UserDetailResponse": {

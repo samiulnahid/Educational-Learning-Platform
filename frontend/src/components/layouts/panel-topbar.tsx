@@ -59,7 +59,11 @@ export function PanelTopbar({ area, user }: { area: PanelArea; user: CurrentUser
             <SiteLogo href={config.basePath} label={panelName} onClick={() => setMenuOpen(false)} />
           </SheetHeader>
           <div className="p-3">
-            <PanelNav area={area} onNavigate={() => setMenuOpen(false)} />
+            <PanelNav
+              area={area}
+              permissions={user.permissions}
+              onNavigate={() => setMenuOpen(false)}
+            />
           </div>
         </SheetContent>
       </Sheet>

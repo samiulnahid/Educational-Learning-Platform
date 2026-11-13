@@ -157,4 +157,52 @@
   <data name="auth.password_incorrect.detail" xml:space="preserve">
     <value>The current password is incorrect.</value>
   </data>
+  <data name="auth.two_factor_invalid.title" xml:space="preserve">
+    <value>Code not accepted</value>
+  </data>
+  <data name="auth.two_factor_invalid.detail" xml:space="preserve">
+    <value>The code is not valid. Enter the current code from your authenticator app, or an unused recovery code.</value>
+  </data>
+  <data name="auth.two_factor_challenge_invalid.title" xml:space="preserve">
+    <value>Sign in again</value>
+  </data>
+  <data name="auth.two_factor_challenge_invalid.detail" xml:space="preserve">
+    <value>This sign-in step is no longer valid. Sign in again with your password.</value>
+  </data>
+  <data name="identity.role.not_found.title" xml:space="preserve">
+    <value>Role not found</value>
+  </data>
+  <data name="identity.role.not_found.detail" xml:space="preserve">
+    <value>The role does not exist.</value>
+  </data>
+  <data name="identity.role.superadmin_protected.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.role.superadmin_protected.detail" xml:space="preserve">
+    <value>SuperAdmin always holds every permission. Its permissions cannot be changed.</value>
+  </data>
+  <data name="identity.role.not_editable.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.role.not_editable.detail" xml:space="preserve">
+    <value>The permissions of this role cannot be changed.</value>
+  </data>
+  <data name="identity.role.permission_not_delegable.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.role.permission_not_delegable.detail" xml:space="preserve">
+    <value>One or more of these permissions can be held only by SuperAdmin.</value>
+  </data>
+  <data name="audit.cursor_invalid.title" xml:space="preserve">
+    <value>Invalid page link</value>
+  </data>
+  <data name="audit.cursor_invalid.detail" xml:space="preserve">
+    <value>This page link is invalid or has expired. Start again from the first page.</value>
+  </data>
+  <data name="audit.log.not_found.title" xml:space="preserve">
+    <value>Audit event not found</value>
+  </data>
+  <data name="audit.log.not_found.detail" xml:space="preserve">
+    <value>The audit event does not exist.</value>
+  </data>
 </root>

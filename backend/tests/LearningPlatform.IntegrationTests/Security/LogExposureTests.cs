@@ -31,7 +31,8 @@ public sealed class LogCaptureApiFactory : AuthApiFactory
 /// <summary>
 /// S1.3g: no secret reaches the application logs during a full authentication lifecycle: passwords,
 /// access and refresh tokens, cookie values, the security stamp, the password hash, the JWT signing key
-/// or the certificate password; nor (S1.4c) an account token or the link of its email. Runs its own host with every log event captured from the console.
+/// or the certificate password; nor (S1.4c) an account token or the link of its email; nor (S2.5) a two-factor challenge,
+/// TOTP secret, its encrypted payload or a recovery code. Runs its own host with every log event captured from the console.
 /// </summary>
 [Collection(ConsoleCapture.Name)]
 public sealed class LogExposureTests
@@ -215,6 +216,47 @@ public sealed class LogExposureTests
                 }
 
                 secrets.Add("wrong-current-password");
+
+                // S2.5: a SuperAdmin enrolls, signs in with a code and with a recovery code, and regenerates the codes.
+                var superAdmin = await TestAccounts.CreateAsync(factory, SystemRoles.SuperAdmin);
+                using (var adminClient = factory.CreateBrowserClient())
+                {
+                    var step = await TestAccounts.LoginAsync(adminClient, superAdmin.Email, TestAccounts.Password);
+                    secrets.Add(TestTwoFactor.Challenge(step)!.Split('=', 2)[1]);
+                    var setup = await TestTwoFactor.PostAsync(adminClient, TestTwoFactor.SetupPath, null, TestTwoFactor.Challenge(step));
+                    var secret = (await setup.Content.ReadFromJsonAsync<TwoFactorSetupResponse>())!;
+                    secrets.Add(secret.Secret);
+                    secrets.Add(secret.OtpAuthUri);
+                    secrets.Add(TestTwoFactor.Challenge(setup)!.Split('=', 2)[1]);
+                    secrets.Add(db.Single($"SELECT pending_secret FROM identity.two_factor_challenges WHERE user_id = '{superAdmin.Id}' AND consumed_at IS NULL"));
+                    var wrong = await TestTwoFactor.PostAsync(adminClient, TestTwoFactor.EnablePath, new TwoFactorEnableRequest("000000"), TestTwoFactor.Challenge(setup));
+                    var enable = await TestTwoFactor.PostAsync(
+                        adminClient, TestTwoFactor.EnablePath, new TwoFactorEnableRequest(TestTwoFactor.CodeAt(secret.Secret, factory.Clock.GetUtcNow())), TestTwoFactor.Challenge(wrong) ?? TestTwoFactor.Challenge(setup));
+                    Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+                    var codes = (await enable.Content.ReadFromJsonAsync<RecoveryCodesResponse>())!.RecoveryCodes;
+                    secrets.AddRange(codes);
+                    secrets.AddRange(codes.Select(code => code.Replace("-", "", StringComparison.Ordinal)));
+                    secrets.Add(db.Single($"SELECT value FROM identity.user_tokens WHERE user_id = '{superAdmin.Id}'"));
+
+                    var signedIn = await TestTwoFactor.SignInAsync(adminClient, factory, superAdmin.Email, secret.Secret);
+                    Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+                    var adminAccess = TestAccounts.CookiePair(signedIn, AuthCookieNames.AccessToken)!;
+                    secrets.Add(adminAccess.Split('=', 2)[1]);
+
+                    var recoveryStep = await TestAccounts.LoginAsync(adminClient, superAdmin.Email, TestAccounts.Password);
+                    secrets.Add(TestTwoFactor.Challenge(recoveryStep)!.Split('=', 2)[1]);
+                    var recovered = await TestTwoFactor.PostAsync(adminClient, TestTwoFactor.VerifyPath, new TwoFactorVerifyRequest(null, codes[0]), TestTwoFactor.Challenge(recoveryStep));
+                    Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
+                    var recoveredAccess = TestAccounts.CookiePair(recovered, AuthCookieNames.AccessToken)!;
+                    secrets.Add(recoveredAccess.Split('=', 2)[1]);
+
+                    factory.Clock.Advance(TimeSpan.FromSeconds(30));
+                    var regenerated = await TestTwoFactor.PostAsync(
+                        adminClient, TestTwoFactor.RecoveryCodesPath,
+                        new RegenerateRecoveryCodesRequest(TestAccounts.Password, TestTwoFactor.CodeAt(secret.Secret, factory.Clock.GetUtcNow())), recoveredAccess);
+                    Assert.Equal(HttpStatusCode.OK, regenerated.StatusCode);
+                    secrets.AddRange((await regenerated.Content.ReadFromJsonAsync<RecoveryCodesResponse>())!.RecoveryCodes);
+                }
             }
             finally
             {
@@ -238,6 +280,8 @@ public sealed class LogExposureTests
         Assert.Contains("/api/v1/users/invitations", logs, StringComparison.Ordinal);
         Assert.Contains("identity.account_tokens", logs, StringComparison.Ordinal);
         Assert.Contains("identity.sessions", logs, StringComparison.Ordinal); // ...including EF's SQL logging
+        Assert.Contains("/api/v1/auth/2fa/verify", logs, StringComparison.Ordinal);
+        Assert.Contains("identity.two_factor_challenges", logs, StringComparison.Ordinal);
         Assert.All(secrets, secret => Assert.DoesNotContain(secret, logs, StringComparison.Ordinal));
     }
 

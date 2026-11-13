@@ -1,0 +1,90 @@
+{
+  "page": {
+    "metaTitle": "Roles & Permissions",
+    "title": "Roles & Permissions",
+    "description": "Which permissions each role holds. The server checks permissions on every request."
+  },
+  "states": {
+    "loading": "Loading roles and permissions…",
+    "loadErrorTitle": "Roles and permissions could not be loaded",
+    "emptyTitle": "No roles to show",
+    "emptyDescription": "The server returned no roles or permissions. Try again later.",
+    "reloadFailedTitle": "The latest roles and permissions couldn't be loaded",
+    "reloadFailedDescription": "Saving is paused until they load again. Your unsaved selections are kept."
+  },
+  "card": {
+    "listLabel": "Roles",
+    "readOnly": "Read-only",
+    "permissionsLabel": "Permissions of {role}",
+    "superAdminExplanation": "Super admin always holds every permission. This can't be changed.",
+    "studentExplanation": "Students hold no administrative permissions. This can't be changed.",
+    "editableExplanation": "The permissions this role holds now. Super admin can grant every permission that is not marked “Super admin only”."
+  },
+  "form": {
+    "label": "Permissions of {role}",
+    "save": "Save",
+    "saving": "Saving…",
+    "reset": "Reset",
+    "noChanges": "No unsaved changes",
+    "summaryAdded": "{count, plural, one {{count, number, integer} permission added} other {{count, number, integer} permissions added}}",
+    "summaryRemoved": "{count, plural, one {{count, number, integer} permission removed} other {{count, number, integer} permissions removed}}",
+    "savedTitle": "Saved",
+    "savedDescription": "The change takes effect on this role's next request.",
+    "errorTitle": "Couldn't save",
+    "invalidSelection": "This selection can't be saved. Reload the page and try again.",
+    "uncertainTitle": "Couldn't confirm the save",
+    "uncertainDescription": "The server's answer didn't arrive, so the change may or may not have been saved. The current state was reloaded and your selection is kept: save again if it is still needed.",
+    "changedElsewhereTitle": "Changed elsewhere",
+    "changedElsewhereDescription": "This role's permissions were changed elsewhere while you were editing. Saving replaces the current server set with your selection."
+  },
+  "groups": {
+    "users": "Users",
+    "sessions": "Sessions",
+    "roles": "Roles",
+    "audit": "Audit",
+    "marketing": "Marketing",
+    "settings": "Settings"
+  },
+  "permissions": {
+    "users_read": {
+      "label": "View user accounts",
+      "description": "List user accounts and open their details."
+    },
+    "users_invite": {
+      "label": "Invite user accounts",
+      "description": "Send invitations that create new accounts."
+    },
+    "users_manage_status": {
+      "label": "Change account status",
+      "description": "Suspend, block, disable or reactivate user accounts."
+    },
+    "roles_manage": {
+      "label": "Manage role permissions",
+      "description": "Change which permissions each role holds."
+    },
+    "sessions_manage": {
+      "label": "End other users' sessions",
+      "description": "Sign other users out of all their devices."
+    },
+    "audit_read": {
+      "label": "Read the audit log",
+      "description": "View the record of security-relevant actions."
+    },
+    "marketing_manage": {
+      "label": "Manage marketing profiles",
+      "description": "Manage the profiles and layers of the marketing team."
+    },
+    "settings_manage": {
+      "label": "Manage platform settings",
+      "description": "Change platform-wide settings such as the default language."
+    }
+  },
+  "badges": {
+    "superAdminOnly": "Super admin only",
+    "notEffectiveYet": "Not effective yet"
+  },
+  "explanations": {
+    "superAdminOnly": "Only super admin can hold this permission; it can't be granted to other roles.",
+    "notEffectiveYet": "Granting this has no effect yet: the features that use it for this role are not available yet."
+  }
+}

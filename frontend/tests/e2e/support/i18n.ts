@@ -1,19 +1,23 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import bnAccount from "../../../messages/bn/account.json";
+import bnAudit from "../../../messages/bn/audit.json";
 import bnAuth from "../../../messages/bn/auth.json";
 import bnCommon from "../../../messages/bn/common.json";
 import bnDev from "../../../messages/bn/dev.json";
 import bnNavigation from "../../../messages/bn/navigation.json";
 import bnPanels from "../../../messages/bn/panels.json";
 import bnPublic from "../../../messages/bn/public.json";
+import bnRoles from "../../../messages/bn/roles.json";
 import enAccount from "../../../messages/en/account.json";
+import enAudit from "../../../messages/en/audit.json";
 import enAuth from "../../../messages/en/auth.json";
 import enCommon from "../../../messages/en/common.json";
 import enDev from "../../../messages/en/dev.json";
 import enNavigation from "../../../messages/en/navigation.json";
 import enPanels from "../../../messages/en/panels.json";
 import enPublic from "../../../messages/en/public.json";
+import enRoles from "../../../messages/en/roles.json";
 
 /** Shared helpers for the e2e specs that run in both languages. */
 
@@ -24,21 +28,25 @@ export type Locale = (typeof LOCALES)[number];
 export const catalogs = {
   bn: {
     account: bnAccount,
+    audit: bnAudit,
     auth: bnAuth,
     common: bnCommon,
     dev: bnDev,
     navigation: bnNavigation,
     panels: bnPanels,
     public: bnPublic,
+    roles: bnRoles,
   },
   en: {
     account: enAccount,
+    audit: enAudit,
     auth: enAuth,
     common: enCommon,
     dev: enDev,
     navigation: enNavigation,
     panels: enPanels,
     public: enPublic,
+    roles: enRoles,
   },
 };
 

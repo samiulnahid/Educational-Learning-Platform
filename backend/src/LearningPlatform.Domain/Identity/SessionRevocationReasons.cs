@@ -38,4 +38,16 @@ public static class SessionRevocationReasons
 
     /// <summary>The user changed their password (S1.6c): every session ends, the current one is replaced by a new one.</summary>
     public const string PasswordChanged = "password_changed";
+
+    /// <summary>2FA was enabled: every existing session ends (S2.5-9).</summary>
+    public const string TwoFactorEnabled = "two_factor_enabled";
+
+    /// <summary>A recovery code was used: the user's other sessions end (S2.5-10).</summary>
+    public const string RecoveryCodeUsed = "recovery_code_used";
+
+    /// <summary>2FA was reset with the local break-glass command (S2.5-11).</summary>
+    public const string TwoFactorReset = "two_factor_reset";
+
+    /// <summary>A SuperAdmin session without a verified second factor (S2.5): refused at refresh.</summary>
+    public const string TwoFactorRequired = "two_factor_required";
 }

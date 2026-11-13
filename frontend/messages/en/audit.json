@@ -1,0 +1,123 @@
+{
+  "page": {
+    "metaTitle": "Audit log",
+    "title": "Audit log",
+    "description": "A read-only record of security-relevant actions, newest first. Times are in UTC."
+  },
+  "filters": {
+    "title": "Filters",
+    "formLabel": "Filter audit events",
+    "action": "Action",
+    "actionAll": "All actions",
+    "outcome": "Outcome",
+    "outcomeAll": "All outcomes",
+    "actor": "User ID",
+    "actorDescription": "The ID of the user who acted, for example from an event's details.",
+    "entityType": "Affected item",
+    "entityTypeAll": "All items",
+    "entityId": "Item ID",
+    "entityIdDescription": "Requires an affected item type.",
+    "from": "From (UTC date)",
+    "to": "To (UTC date)",
+    "dateDescription": "Whole days in UTC, inclusive.",
+    "apply": "Apply filters",
+    "clear": "Clear filters"
+  },
+  "validation": {
+    "actorInvalid": "Enter a valid user ID: 36 characters, letters, digits and hyphens.",
+    "entityIdTooLong": "An item ID has at most 100 characters.",
+    "entityIdNeedsType": "Choose the affected item type first.",
+    "dateInvalid": "Enter a valid date.",
+    "toBeforeFrom": "The end date can't be before the start date."
+  },
+  "list": {
+    "heading": "Events",
+    "tableLabel": "Audit events, newest first",
+    "summary": "{count, plural, =0 {No events on page {page, number, integer}} one {{count, number, integer} event on page {page, number, integer}} other {{count, number, integer} events on page {page, number, integer}}}",
+    "columns": {
+      "time": "Time (UTC)",
+      "action": "Action",
+      "outcome": "Outcome",
+      "actor": "User",
+      "entity": "Affected item",
+      "details": "Details"
+    },
+    "viewDetails": "Details",
+    "viewDetailsLabel": "Details: {action}, {time}",
+    "noActor": "No signed-in user",
+    "noEntity": "None",
+    "utc": "UTC"
+  },
+  "paging": {
+    "label": "Audit log pages",
+    "previous": "Previous page",
+    "next": "Next page",
+    "page": "Page {page, number, integer}",
+    "pageSize": "Events per page"
+  },
+  "states": {
+    "loading": "Loading audit events…",
+    "loadErrorTitle": "Audit events could not be loaded",
+    "emptyTitle": "No audit events yet",
+    "emptyDescription": "Security-relevant actions appear here once they happen.",
+    "emptyFilteredTitle": "No events match these filters",
+    "emptyFilteredDescription": "Change or clear the filters to see more events.",
+    "cursorInvalidTitle": "This page is no longer available",
+    "cursorInvalidDescription": "Page links expire after a while. Start again from the first page.",
+    "firstPage": "Go to the first page"
+  },
+  "detail": {
+    "title": "Event details",
+    "description": "Everything recorded for this event. Email addresses are masked.",
+    "loading": "Loading event details…",
+    "errorTitle": "The event details could not be loaded",
+    "notFoundTitle": "Event not found",
+    "notFoundDescription": "This audit event doesn't exist.",
+    "notRecorded": "Not recorded",
+    "fields": {
+      "id": "Event ID",
+      "occurredAt": "Time (UTC)",
+      "action": "Action",
+      "outcome": "Outcome",
+      "actorRole": "User's role",
+      "actorId": "User ID",
+      "entityType": "Affected item",
+      "entityId": "Item ID",
+      "ipAddress": "IP address",
+      "userAgent": "Browser (user agent)",
+      "correlationId": "Correlation ID",
+      "changes": "Changes",
+      "metadata": "Additional information"
+    }
+  },
+  "actions": {
+    "auth_lockout": "Account locked after failed sign-ins",
+    "auth_other_sessions_revoked": "Other sessions ended",
+    "auth_password_changed": "Password changed",
+    "auth_password_reset_completed": "Password reset completed",
+    "auth_password_reset_failed": "Password reset failed",
+    "auth_password_reset_requested": "Password reset requested",
+    "auth_refresh_token_reused": "Reused session token detected",
+    "auth_session_revoked": "Session ended",
+    "auth_sign_in": "Signed in",
+    "auth_sign_in_failed": "Sign-in failed",
+    "auth_sign_out": "Signed out",
+    "identity_invitation_accept_failed": "Invitation acceptance failed",
+    "identity_invitation_accepted": "Invitation accepted",
+    "identity_invitation_created": "Invitation created",
+    "identity_invitation_resent": "Invitation sent again",
+    "identity_role_permissions_changed": "Role permissions changed",
+    "identity_superadmin_bootstrap_refused": "Super admin setup refused",
+    "identity_superadmin_bootstrapped": "Super admin created at setup",
+    "identity_user_sessions_revoked": "User's sessions ended",
+    "identity_user_status_changed": "Account status changed"
+  },
+  "outcomes": {
+    "Success": "Succeeded",
+    "Failure": "Failed"
+  },
+  "entityTypes": {
+    "user": "User account",
+    "role": "Role"
+  }
+}

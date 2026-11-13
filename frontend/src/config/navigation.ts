@@ -3,11 +3,14 @@ import {
   KeyRoundIcon,
   LayoutDashboardIcon,
   MegaphoneIcon,
+  ScrollTextIcon,
   ShieldCheckIcon,
+  ShieldUserIcon,
   type LucideIcon,
 } from "lucide-react";
 
 import { stripLocale } from "@/i18n/paths";
+import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import type { PanelArea } from "@/lib/auth/roles";
 
 /*
@@ -29,6 +32,11 @@ export type NavLink = {
 
 export type PanelNavItem = NavLink & {
   icon: LucideIcon;
+  /**
+   * Shown only when the signed-in user's `/me` permissions include this code (S2.2). Hiding a link is
+   * never authorization: the page checks the permission on the server, and the API on every request.
+   */
+  requiredPermission?: string;
 };
 
 export type PanelNavSection = {
@@ -86,6 +94,18 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
       {
         items: [
           { labelKey: "panels.dashboard", href: "/admin", icon: LayoutDashboardIcon },
+          {
+            labelKey: "panels.roles",
+            href: "/admin/roles",
+            icon: ShieldUserIcon,
+            requiredPermission: PERMISSIONS.rolesManage,
+          },
+          {
+            labelKey: "panels.audit",
+            href: "/admin/audit-logs",
+            icon: ScrollTextIcon,
+            requiredPermission: PERMISSIONS.auditRead,
+          },
           { labelKey: "panels.security", href: "/admin/security", icon: KeyRoundIcon },
         ],
       },
@@ -106,6 +126,26 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
     ],
   },
 };
+
+/**
+ * The sections with only the items the user may see: an item with `requiredPermission` needs that
+ * code in `permissions` (the user's `/me` permissions). Sections left empty are dropped.
+ */
+export function visibleSections(
+  config: PanelConfig,
+  permissions: readonly string[],
+): PanelNavSection[] {
+  return config.sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) =>
+          item.requiredPermission === undefined ||
+          hasPermission({ permissions }, item.requiredPermission),
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
+}
 
 /** The nav item that matches the current path: exact match for the panel root, prefix match below it. */
 export function findActiveNavItem(

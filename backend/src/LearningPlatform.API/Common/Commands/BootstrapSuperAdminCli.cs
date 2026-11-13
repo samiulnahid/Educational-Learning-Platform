@@ -36,7 +36,8 @@ public static partial class BootstrapSuperAdminCli
         args.Count > 0 && string.Equals(args[0], CommandName, StringComparison.Ordinal);
 
     /// <summary>The request context of one command run: no IP, a fixed user agent, a new correlation id.</summary>
-    public static IRequestContext CreateRequestContext() => new CommandRequestContext(Guid.NewGuid().ToString("N"));
+    public static IRequestContext CreateRequestContext(string commandName = CommandName) =>
+        new CommandRequestContext(Guid.NewGuid().ToString("N"), commandName);
 
     public static async Task<int> RunAsync(
         IServiceProvider services,
@@ -103,11 +104,11 @@ public static partial class BootstrapSuperAdminCli
     [LoggerMessage(Level = LogLevel.Error, Message = "SuperAdmin bootstrap failed unexpectedly; nothing was committed")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 
-    private sealed class CommandRequestContext(string correlationId) : IRequestContext
+    private sealed class CommandRequestContext(string correlationId, string commandName) : IRequestContext
     {
         public string? IpAddress => null;
 
-        public string? UserAgent => "LearningPlatform.API " + CommandName;
+        public string? UserAgent => "LearningPlatform.API " + commandName;
 
         public string? CorrelationId => correlationId;
 

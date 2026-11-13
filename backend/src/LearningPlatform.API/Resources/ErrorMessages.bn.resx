@@ -157,4 +157,52 @@
   <data name="auth.password_incorrect.detail" xml:space="preserve">
     <value>বর্তমান পাসওয়ার্ডটি সঠিক নয়।</value>
   </data>
+  <data name="auth.two_factor_invalid.title" xml:space="preserve">
+    <value>কোডটি গ্রহণ করা হয়নি</value>
+  </data>
+  <data name="auth.two_factor_invalid.detail" xml:space="preserve">
+    <value>কোডটি সঠিক নয়। আপনার অথেনটিকেটর অ্যাপের বর্তমান কোড, অথবা একটি অব্যবহৃত রিকভারি কোড লিখুন।</value>
+  </data>
+  <data name="auth.two_factor_challenge_invalid.title" xml:space="preserve">
+    <value>আবার লগ ইন করুন</value>
+  </data>
+  <data name="auth.two_factor_challenge_invalid.detail" xml:space="preserve">
+    <value>লগ ইনের এই ধাপটি আর বৈধ নয়। আপনার পাসওয়ার্ড দিয়ে আবার লগ ইন করুন।</value>
+  </data>
+  <data name="identity.role.not_found.title" xml:space="preserve">
+    <value>ভূমিকা পাওয়া যায়নি</value>
+  </data>
+  <data name="identity.role.not_found.detail" xml:space="preserve">
+    <value>ভূমিকাটি নেই।</value>
+  </data>
+  <data name="identity.role.superadmin_protected.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.role.superadmin_protected.detail" xml:space="preserve">
+    <value>SuperAdmin সবসময় সব অনুমতি পায়। এর অনুমতি পরিবর্তন করা যায় না।</value>
+  </data>
+  <data name="identity.role.not_editable.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.role.not_editable.detail" xml:space="preserve">
+    <value>এই ভূমিকার অনুমতি পরিবর্তন করা যায় না।</value>
+  </data>
+  <data name="identity.role.permission_not_delegable.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.role.permission_not_delegable.detail" xml:space="preserve">
+    <value>এই অনুমতিগুলোর এক বা একাধিক শুধু SuperAdmin পেতে পারে।</value>
+  </data>
+  <data name="audit.cursor_invalid.title" xml:space="preserve">
+    <value>পৃষ্ঠার লিংক সঠিক নয়</value>
+  </data>
+  <data name="audit.cursor_invalid.detail" xml:space="preserve">
+    <value>এই পৃষ্ঠার লিংকটি সঠিক নয় অথবা মেয়াদ শেষ হয়ে গেছে। প্রথম পৃষ্ঠা থেকে আবার শুরু করুন।</value>
+  </data>
+  <data name="audit.log.not_found.title" xml:space="preserve">
+    <value>অডিট ঘটনা পাওয়া যায়নি</value>
+  </data>
+  <data name="audit.log.not_found.detail" xml:space="preserve">
+    <value>অডিট ঘটনাটি নেই।</value>
+  </data>
 </root>

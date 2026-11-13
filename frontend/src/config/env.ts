@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 /**
  * Browser-safe environment variables. Everything here is embedded in the client bundle at build

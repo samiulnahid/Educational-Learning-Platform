@@ -34,13 +34,23 @@ public sealed class MeHandlerTests
     [InlineData(SystemRoles.Student, null, "bn", false)]
     public async Task GetCurrentUser_BuildsTheViewFromTheProfile(string role, string? preferred, string effective, bool allPermissions)
     {
-        var profile = new CurrentUserProfile(UserId, SessionId, role, "ada@example.com", "Ada", preferred);
+        var profile = new CurrentUserProfile(UserId, SessionId, role, "ada@example.com", "Ada", preferred, RolePermissions.Resolve(role, []));
         var handler = new GetCurrentUserHandler(new FakeProfile(profile), new FakeLocalization("bn"));
 
         var view = (await handler.HandleAsync()).Value;
 
         Assert.Equal((UserId, SessionId, role, "ada@example.com", "Ada", preferred, effective), (view.Id, view.SessionId, view.Role, view.Email, view.FullName, view.PreferredLanguage, view.EffectiveLanguage));
         Assert.Equal(allPermissions ? Permissions.All : [], view.Permissions);
+    }
+
+    [Fact]
+    public async Task GetCurrentUser_ReturnsThePermissionsResolvedForTheRequest()
+    {
+        // S2.1b: the view shows exactly what the session check resolved; nothing is derived from the role here.
+        var profile = new CurrentUserProfile(UserId, SessionId, SystemRoles.Marketing, "ada@example.com", "Ada", null, [Permissions.MarketingManage]);
+        var handler = new GetCurrentUserHandler(new FakeProfile(profile), new FakeLocalization("bn"));
+
+        Assert.Equal([Permissions.MarketingManage], (await handler.HandleAsync()).Value.Permissions);
     }
 
     // ---- PUT /me/language ----

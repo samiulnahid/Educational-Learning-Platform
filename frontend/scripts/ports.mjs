@@ -8,6 +8,10 @@ export const DEFAULT_DEV_PORT = 15300;
 export const DEFAULT_E2E_PORT = 15400;
 // Test-only stub API for the signed-in e2e tests (tests/e2e/support/stub-api.mjs). STUB_API_PORT.
 export const DEFAULT_STUB_API_PORT = 15480;
+// The CSP rollback check (S2.7 step 3): its own build with FRONTEND_CSP_MODE=report-only and its own stub API.
+// CSP_ROLLBACK_PORT and CSP_ROLLBACK_STUB_PORT.
+export const DEFAULT_CSP_ROLLBACK_PORT = 15410;
+export const DEFAULT_CSP_ROLLBACK_STUB_PORT = 15490;
 
 /**
  * Reads a TCP port from an environment variable, falling back to the given default.

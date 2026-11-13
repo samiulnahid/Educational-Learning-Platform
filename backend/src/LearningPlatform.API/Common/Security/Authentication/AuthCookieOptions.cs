@@ -16,8 +16,10 @@ public sealed class AuthCookieOptions
     public bool Secure { get; set; } = true;
 
     /// <summary>
-    /// The <c>Domain</c> attribute of <c>lp_at</c> and <c>lp_rt</c>. Unset (host-only cookies) until the
-    /// deployment domain is decided; then e.g. <c>example.com</c> so <c>www.</c> and <c>api.</c> share them.
+    /// The <c>Domain</c> attribute of <c>lp_at</c> and <c>lp_rt</c>. Leave it unset (host-only cookies): the approved
+    /// production layout serves the frontend and the API from one host (<c>https://&lt;domain&gt;</c>, the API under
+    /// <c>/api</c>; S2.8 decision G1), so no parent-domain cookie is needed, and setting one would expose the cookies to
+    /// every subdomain.
     /// </summary>
     public string? Domain { get; set; }
 }

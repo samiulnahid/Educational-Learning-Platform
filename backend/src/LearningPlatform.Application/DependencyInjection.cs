@@ -1,4 +1,8 @@
+using LearningPlatform.Application.Identity.TwoFactor.Enrollment;
+using LearningPlatform.Application.Identity.TwoFactor.RecoveryCodes;
+using LearningPlatform.Application.Identity.TwoFactor.Verify;
 using FluentValidation;
+using LearningPlatform.Application.Audit.AuditLogs;
 using LearningPlatform.Application.Identity.Authentication.Login;
 using LearningPlatform.Application.Identity.Authentication.Logout;
 using LearningPlatform.Application.Identity.Authentication.Refresh;
@@ -9,6 +13,8 @@ using LearningPlatform.Application.Identity.Invitations.ResendInvitation;
 using LearningPlatform.Application.Identity.Me.ChangePassword;
 using LearningPlatform.Application.Identity.Me.GetCurrentUser;
 using LearningPlatform.Application.Identity.Me.Sessions;
+using LearningPlatform.Application.Identity.Roles;
+using LearningPlatform.Application.Identity.Roles.UpdateRolePermissions;
 using LearningPlatform.Application.Identity.Users;
 using LearningPlatform.Application.Identity.Users.ChangeStatus;
 using LearningPlatform.Application.Identity.Users.RevokeSessions;
@@ -33,6 +39,12 @@ public static class DependencyInjection
         services.AddScoped<GetLocalizationSettingsHandler>();
         services.AddScoped<BootstrapSuperAdminHandler>();
         services.AddScoped<LoginHandler>();
+        // S2.5: SuperAdmin two-factor authentication.
+        services.AddScoped<VerifyTwoFactorHandler>();
+        services.AddScoped<SetupTwoFactorHandler>();
+        services.AddScoped<EnableTwoFactorHandler>();
+        services.AddScoped<RegenerateRecoveryCodesHandler>();
+        services.AddScoped<ResetSuperAdminTwoFactorHandler>();
         services.AddScoped<RefreshSessionHandler>();
         services.AddScoped<LogoutHandler>();
         services.AddScoped<GetCurrentUserHandler>();
@@ -50,6 +62,11 @@ public static class DependencyInjection
         services.AddScoped<RevokeMySessionHandler>();
         services.AddScoped<RevokeOtherSessionsHandler>();
         services.AddScoped<ChangeMyPasswordHandler>();
+        services.AddScoped<ListRolesHandler>();
+        services.AddScoped<ListPermissionsHandler>();
+        services.AddScoped<UpdateRolePermissionsHandler>();
+        services.AddScoped<ListAuditLogsHandler>();
+        services.AddScoped<GetAuditLogHandler>();
 
         return services;
     }

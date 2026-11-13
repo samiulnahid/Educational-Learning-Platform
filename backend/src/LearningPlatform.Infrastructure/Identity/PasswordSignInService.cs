@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using LearningPlatform.Application.Identity.Authentication;
+using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Domain.Identity;
+using LearningPlatform.Infrastructure.Identity.Authorization;
 using LearningPlatform.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +20,8 @@ namespace LearningPlatform.Infrastructure.Identity;
 /// reveal which accounts exist.</item>
 /// <item><b>Lockout:</b> Identity's counter (5 failures); the lockout end is set and checked with
 /// <see cref="TimeProvider"/> (Identity itself uses the system clock), 15 minutes.</item>
+/// <item><b>Second factor (S2.5):</b> for SuperAdmin a correct password neither clears the failure count nor records
+/// the sign-in; the two-factor step does both when it completes.</item>
 /// <item><b>Re-hashing:</b> <c>CheckPasswordAsync</c> upgrades outdated hashes, which also renews the
 /// security stamp; the new session records the new stamp (<c>ISessionStore</c> reads the tracked user).</item>
 /// </list>
@@ -88,18 +92,34 @@ internal sealed class PasswordSignInService(
             return new PasswordSignInResult(PasswordSignInFailure.InvalidPassword, user.Id, lockedOutNow, null);
         }
 
-        if (user.AccessFailedCount > 0)
+        var role = SystemRoles.All.Single(r => r.Id == user.RoleId).Name;
+
+        // S2.5 review H1, M1: for a role that requires a second factor (SuperAdmin) a correct password is not a completed
+        // sign-in. The failure count is kept (so alternating sign-ins and wrong codes cannot dodge the lockout) and
+        // last_login_at is not written; both happen only after the second factor (VerifyTwoFactorHandler).
+        if (!TwoFactorPolicy.IsRequiredFor(role))
         {
-            Ensure(await userManager.ResetAccessFailedCountAsync(user));
+            if (user.AccessFailedCount > 0)
+            {
+                Ensure(await userManager.ResetAccessFailedCountAsync(user));
+            }
+
+            user.RecordSignIn(now);
         }
 
-        user.RecordSignIn(now);
-        var role = SystemRoles.All.Single(r => r.Id == user.RoleId).Name;
+        // S2.1b: the role's stored permissions, read now (never cached), so the sign-in response matches GET /me.
+        var storedCodes = await StoredPermissions.CodesFor(db, user.RoleId).ToListAsync(cancellationToken);
         return new PasswordSignInResult(
             PasswordSignInFailure.None,
             user.Id,
             LockedOutNow: false,
-            new SignedInUser(user.Id, user.Email!, user.FullName, role, user.PreferredLanguageCode));
+            new SignedInUser(
+                user.Id,
+                user.Email!,
+                user.FullName,
+                role,
+                user.PreferredLanguageCode,
+                RolePermissions.Resolve(role, storedCodes)));
     }
 
     private static PasswordSignInResult Failed(PasswordSignInFailure failure, Guid? userId) => new(failure, userId, false, null);

@@ -19,6 +19,10 @@ export type StubUser = {
   fullName: string;
   role: Role;
   preferredLanguage: Language | null;
+  /** S2.5c: the stub's FAKE two-factor state (secret and codes are test data, never real). */
+  twoFactor: { enabled: boolean; secret: string | null; recoveryCodes: string[] };
+  failures: number;
+  lockedOut: boolean;
 };
 
 export type StubSession = { sessionId: string; accessToken: string; refreshToken: string };
@@ -29,6 +33,8 @@ export type LoggedRequest = {
   source: "browser" | "server";
   cookies: string[];
   csrf: boolean;
+  /** The query string, e.g. `?pageSize=20` (empty without one). */
+  query: string;
 };
 
 /** Names in the page's language, so the "no other language left" checks stay meaningful. */
@@ -52,6 +58,12 @@ export function createUser(options: {
   cookiePath?: string;
   /** An invited account: no password until the invitation is accepted. */
   invited?: boolean;
+  /** The stub world (role mappings, faults) the user belongs to; by default its own. */
+  world?: string;
+  /** A SuperAdmin with two-factor authentication enabled (a fake secret and 10 recovery codes). */
+  twoFactor?: boolean;
+  /** The two-factor challenge's lifetime in seconds (default 300, as the API). */
+  challengeSeconds?: number;
 }): Promise<StubUser> {
   return call("POST", "/users", {
     fullName: NAMES[options.preferredLanguage ?? "bn"],
@@ -82,6 +94,58 @@ export const isSessionRevoked = async (sessionId: string) =>
   (await call<{ revoked: boolean }>("GET", `/sessions/${sessionId}`)).revoked;
 export const requestsOf = (userId: string) =>
   call<LoggedRequest[]>("GET", `/requests?userId=${userId}`);
+
+// ---- Roles & Permissions worlds (S2.2) ---------------------------------------------------------
+
+export type EditableRole = "AcademicAdmin" | "Marketing";
+
+/** A new, isolated stub world: its role mappings start empty and it has no faults. */
+export const newWorld = () => `world-${crypto.randomUUID()}`;
+
+/** Sets a role's stored permissions in a world directly (test setup, like direct SQL). */
+export const setRolePermissions = (world: string, role: EditableRole, permissions: string[]) =>
+  call<void>("PUT", `/worlds/${encodeURIComponent(world)}/roles/${role}`, { permissions });
+
+/** The stored mappings of a world, per editable role. */
+export const rolePermissionsIn = (world: string) =>
+  call<Record<EditableRole, string[]>>("GET", `/worlds/${encodeURIComponent(world)}/roles`);
+
+export type StubFault = {
+  method: "GET" | "PUT" | "POST" | "DELETE";
+  path: string;
+  action: "respond" | "drop" | "invalid" | "delay" | "commit-drop";
+  status?: number;
+  code?: string;
+  body?: unknown;
+  delayMs?: number;
+  /** How many matching requests it applies to (default 1). */
+  times?: number;
+};
+
+/** An audit event as the API stores it (S2.3 detail fields); test data only. */
+export type StubAuditLog = {
+  id: string;
+  occurredAt: string;
+  action: string;
+  outcome: string;
+  actorUserId?: string | null;
+  actorRole?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  correlationId?: string | null;
+  changes?: unknown;
+  metadata?: unknown;
+};
+
+/** Replaces the audit events of a world (test setup, like direct SQL). */
+export const setAuditLogs = (world: string, rows: StubAuditLog[]) =>
+  call<void>("PUT", `/worlds/${encodeURIComponent(world)}/audit-logs`, { rows });
+
+/** Injects a fault for the next matching request(s) of the world's signed-in users. */
+export const injectFault = (world: string, fault: StubFault) =>
+  call<void>("POST", `/worlds/${encodeURIComponent(world)}/faults`, fault);
 
 /** The cookies the API sets on sign-in (host-only, like production). */
 export function sessionCookies(
@@ -124,9 +188,9 @@ export function sessionCookies(
 export async function signInAs(
   context: BrowserContext,
   role: Role,
-  { language = "bn" }: { language?: Language } = {},
+  { language = "bn", world }: { language?: Language; world?: string } = {},
 ) {
-  const user = await createUser({ role, preferredLanguage: language });
+  const user = await createUser({ role, preferredLanguage: language, world });
   const session = await createSession(user.id);
   await context.addCookies([
     ...sessionCookies(session),

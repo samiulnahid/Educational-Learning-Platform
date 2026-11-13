@@ -5,6 +5,7 @@ import {
   AUTH_ERROR_CODES,
   AUTH_PATH_PREFIX,
   AUTH_PATHS,
+  TWO_FACTOR_PATHS,
   CSRF_HEADER,
   STATE_CHANGING_METHODS,
 } from "@/lib/auth/constants";
@@ -128,7 +129,10 @@ function changesCaller({ method, path }: PolicyRequest): boolean {
       path === AUTH_PATHS.logout ||
       path === AUTH_PATHS.refresh ||
       path === AUTH_PATHS.resetPassword ||
-      path === AUTH_PATHS.acceptInvitation
+      path === AUTH_PATHS.acceptInvitation ||
+      // S2.5: completing the second factor signs the caller in; enabling it ends every session.
+      path === AUTH_PATHS.twoFactorVerify ||
+      path === TWO_FACTOR_PATHS.enable
     );
   }
   if (method === "PUT") return path === "/api/v1/me/password";

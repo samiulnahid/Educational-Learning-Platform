@@ -159,6 +159,153 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.Permission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("group");
+
+                    b.Property<bool>("IsDelegable")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_delegable");
+
+                    b.HasKey("Id")
+                        .HasName("pk_permissions");
+
+                    b.HasAlternateKey("Id", "IsDelegable")
+                        .HasName("ux_permissions_id_is_delegable");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ux_permissions_code");
+
+                    b.ToTable("permissions", "identity");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000101"),
+                            Code = "users.read",
+                            Description = "List and view user accounts.",
+                            Group = "users",
+                            IsDelegable = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000102"),
+                            Code = "users.invite",
+                            Description = "Invite user accounts.",
+                            Group = "users",
+                            IsDelegable = false
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000103"),
+                            Code = "users.manage-status",
+                            Description = "Change the status of user accounts.",
+                            Group = "users",
+                            IsDelegable = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000104"),
+                            Code = "roles.manage",
+                            Description = "Manage role permissions.",
+                            Group = "roles",
+                            IsDelegable = false
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000105"),
+                            Code = "sessions.manage",
+                            Description = "Revoke other users' sessions.",
+                            Group = "sessions",
+                            IsDelegable = false
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000106"),
+                            Code = "audit.read",
+                            Description = "Read the audit log.",
+                            Group = "audit",
+                            IsDelegable = false
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000107"),
+                            Code = "marketing.manage",
+                            Description = "Manage marketing profiles.",
+                            Group = "marketing",
+                            IsDelegable = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000108"),
+                            Code = "settings.manage",
+                            Description = "Manage platform settings.",
+                            Group = "settings",
+                            IsDelegable = false
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.RecoveryCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<byte[]>("CodeHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_recovery_codes");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_recovery_codes_code_hash");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_recovery_codes_user_id")
+                        .HasFilter("consumed_at IS NULL");
+
+                    b.ToTable("recovery_codes", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_recovery_codes_code_hash_length", "octet_length(code_hash) = 32");
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Identity.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -263,6 +410,34 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.RolePermission", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<Guid>("PermissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("permission_id");
+
+                    b.Property<bool>("IsDelegable")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_delegable")
+                        .HasComputedColumnSql("true", true);
+
+                    b.HasKey("RoleId", "PermissionId")
+                        .HasName("pk_role_permissions");
+
+                    b.HasIndex("PermissionId", "IsDelegable")
+                        .HasDatabaseName("ix_role_permissions_permission_id_is_delegable");
+
+                    b.ToTable("role_permissions", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_role_permissions_role_id", "role_id IN ('00000000-0000-7000-8000-000000000002', '00000000-0000-7000-8000-000000000003')");
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Identity.Session", b =>
                 {
                     b.Property<Guid>("Id")
@@ -359,6 +534,74 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_student_profiles_created_by_user_id");
 
                     b.ToTable("student_profiles", "identity");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.TwoFactorChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("PendingSecret")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("pending_secret");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("purpose");
+
+                    b.Property<byte[]>("SecurityStampHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("security_stamp_hash");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_two_factor_challenges");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_two_factor_challenges_token_hash");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_two_factor_challenges_user_id")
+                        .HasFilter("consumed_at IS NULL");
+
+                    b.ToTable("two_factor_challenges", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_two_factor_challenges_lifetime", "expires_at > created_at AND expires_at <= created_at + interval '300 seconds'");
+
+                            t.HasCheckConstraint("ck_two_factor_challenges_pending_secret", "pending_secret IS NULL OR purpose = 'Setup'");
+
+                            t.HasCheckConstraint("ck_two_factor_challenges_purpose", "purpose IN ('Verify', 'Setup')");
+
+                            t.HasCheckConstraint("ck_two_factor_challenges_security_stamp_hash_length", "octet_length(security_stamp_hash) = 32");
+
+                            t.HasCheckConstraint("ck_two_factor_challenges_token_hash_length", "octet_length(token_hash) = 32");
+                        });
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Platform.Language", b =>
@@ -558,6 +801,10 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("two_factor_enabled");
 
+                    b.Property<long?>("TwoFactorLastTimeStep")
+                        .HasColumnType("bigint")
+                        .HasColumnName("two_factor_last_time_step");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -710,6 +957,16 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_account_tokens_users_user_id");
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.RecoveryCode", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_recovery_codes_users_user_id");
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Identity.RefreshToken", b =>
                 {
                     b.HasOne("LearningPlatform.Domain.Identity.RefreshToken", null)
@@ -723,6 +980,24 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_refresh_tokens_sessions_session_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.RolePermission", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Identity.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_permissions_roles_role_id");
+
+                    b.HasOne("LearningPlatform.Domain.Identity.Permission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionId", "IsDelegable")
+                        .HasPrincipalKey("Id", "IsDelegable")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_permissions_permissions_delegable");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Identity.Session", b =>
@@ -750,6 +1025,16 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_student_profiles_users_user_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.TwoFactorChallenge", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_two_factor_challenges_users_user_id");
                 });
 
             modelBuilder.Entity("LearningPlatform.Infrastructure.Identity.ApplicationUser", b =>

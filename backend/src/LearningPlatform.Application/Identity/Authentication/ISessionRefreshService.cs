@@ -44,7 +44,8 @@ public sealed record SessionRefreshResult(
     string? Role = null,
     string? ReuseKind = null,
     string? RefreshToken = null,
-    DateTimeOffset? ExpiresAt = null)
+    DateTimeOffset? ExpiresAt = null,
+    bool MfaVerified = false)
 {
     private bool PrintMembers(System.Text.StringBuilder builder)
     {

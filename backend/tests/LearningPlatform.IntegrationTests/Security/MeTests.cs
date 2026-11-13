@@ -216,7 +216,11 @@ public sealed class MeTests(MeApiFactory factory) : IClassFixture<MeApiFactory>
     {
         var account = await TestAccounts.CreateAsync(factory, role);
         using var client = factory.CreateBrowserClient();
-        var response = await TestAccounts.LoginAsync(client, account.Email, TestAccounts.Password);
+
+        // S2.5: a SuperAdmin completes the sign-in with a second factor.
+        var response = role == SystemRoles.SuperAdmin
+            ? await TestTwoFactor.SignInAsync(client, factory, account.Email, (await TestTwoFactor.EnrollAsync(factory, account.Id)).Secret)
+            : await TestAccounts.LoginAsync(client, account.Email, TestAccounts.Password);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var access = TestAccounts.CookiePair(response, AuthCookieNames.AccessToken)!;
         return new SignedIn(

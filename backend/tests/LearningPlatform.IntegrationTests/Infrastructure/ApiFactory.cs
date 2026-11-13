@@ -60,6 +60,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("RateLimiting:InvitationCreate:PermitLimit", "100000");
         builder.UseSetting("RateLimiting:InvitationResend:PermitLimit", "100000");
         builder.UseSetting("RateLimiting:PasswordChange:PermitLimit", "100000");
+        builder.UseSetting("RateLimiting:TwoFactor:PermitLimit", "100000");
     }
 
     /// <summary>The approved production limits (appsettings.json), for the rate-limit tests.</summary>
@@ -78,6 +79,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("RateLimiting:InvitationCreate:PermitLimit", "10");
         builder.UseSetting("RateLimiting:InvitationResend:PermitLimit", "3");
         builder.UseSetting("RateLimiting:PasswordChange:PermitLimit", "5");
+        builder.UseSetting("RateLimiting:TwoFactor:PermitLimit", "10");
     }
 
     /// <summary>Every API host needs a valid JWT signing key to start (S1.3); tests use a random one.</summary>

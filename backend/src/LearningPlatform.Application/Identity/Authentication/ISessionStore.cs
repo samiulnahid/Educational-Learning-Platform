@@ -74,4 +74,8 @@ public interface ISessionStore
 public sealed record SessionOwner(Guid SessionId, Guid UserId);
 
 /// <param name="ExpiresAt">Sliding expiry of the session (14 days from sign-in, D15).</param>
-public sealed record NewSession(Guid UserId, DateTimeOffset ExpiresAt, string? IpAddress, string? UserAgent);
+/// <param name="MfaVerified">
+/// The second factor was verified (S2.5): set by a completed two-factor sign-in, or carried over to a replacement
+/// session of a user who already proved it. Every SuperAdmin session needs it.
+/// </param>
+public sealed record NewSession(Guid UserId, DateTimeOffset ExpiresAt, string? IpAddress, string? UserAgent, bool MfaVerified = false);

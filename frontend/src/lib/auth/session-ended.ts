@@ -16,6 +16,14 @@ export function isSessionEnded(error: unknown): error is ApiError {
 let leaving = false;
 
 /**
+ * Whether the page is already leaving for the login page because the session ended. Unsaved-changes
+ * prompts (`beforeunload`) stay silent then: nothing could be saved anymore (S2.2c).
+ */
+export function isLeavingEndedSession(): boolean {
+  return leaving;
+}
+
+/**
  * In a panel: one full navigation to the localized login page, returning here afterwards, with
  * `resume=0` (the refresh already failed, so the login page shows the form: no loop). Elsewhere it
  * does nothing. Never repeated while the page is unloading.

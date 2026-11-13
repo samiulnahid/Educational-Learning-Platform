@@ -16,8 +16,10 @@ public static class WebApplicationExtensions
     /// </summary>
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
-        // First, so every response carries the minimal security headers (S1.8), errors and redirects included.
-        app.UseMiddleware<SecurityHeadersMiddleware>();
+        // First, so every response carries the security headers (S1.8, S2.7), errors and redirects included.
+        // Swagger UI gets its own CSP only in Development with Swagger enabled (D6); elsewhere the strict API policy.
+        app.UseMiddleware<SecurityHeadersMiddleware>(new SecurityHeadersOptions(
+            SwaggerUiException: app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Swagger:Enabled")));
 
         // TLS terminates at Cloudflare / the reverse proxy. Forwarded headers are honored only from trusted
         // proxies (loopback, plus ForwardedHeaders:KnownProxies / KnownNetworks; ForwardedHeadersSetup).

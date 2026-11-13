@@ -37,4 +37,10 @@ public enum SessionValidationResult
 
     /// <summary>The user's security stamp differs from the one recorded at sign-in.</summary>
     SecurityStampChanged,
+
+    /// <summary>
+    /// A SuperAdmin session without a verified second factor, or the user's 2FA is no longer enabled (S2.5): sessions
+    /// from before 2FA, or from a password alone, never work for SuperAdmin.
+    /// </summary>
+    TwoFactorRequired,
 }

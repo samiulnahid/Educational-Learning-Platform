@@ -31,5 +31,14 @@ public sealed record PasswordSignInResult(PasswordSignInFailure Failure, Guid? U
     public bool Succeeded => Failure == PasswordSignInFailure.None;
 }
 
-/// <summary>Safe facts about the user who signed in.</summary>
-public sealed record SignedInUser(Guid Id, string Email, string FullName, string Role, string? PreferredLanguageCode);
+/// <summary>
+/// Safe facts about the user who signed in. <paramref name="Permissions"/> are resolved from the stored mappings at
+/// sign-in (S2.1b), so the sign-in response matches <c>GET /me</c>.
+/// </summary>
+public sealed record SignedInUser(
+    Guid Id,
+    string Email,
+    string FullName,
+    string Role,
+    string? PreferredLanguageCode,
+    IReadOnlyList<string> Permissions);

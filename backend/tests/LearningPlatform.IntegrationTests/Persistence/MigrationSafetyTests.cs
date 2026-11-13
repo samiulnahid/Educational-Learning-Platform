@@ -22,6 +22,8 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string F4Migration = "20261104040248_Platform_AddLanguagesAndSettings";
     private const string IdentityInitialMigration = "20261105013537_Identity_Initial";
     private const string SessionStampMigration = "20261105062942_Identity_SessionSecurityStamp";
+    private const string RolePermissionsMigration = "20261111173147_Identity_RolePermissions";
+    private const string TwoFactorMigration = "20261112115626_Identity_TwoFactor";
 
     [Fact]
     public async Task RollbackToF4_RemovesOnlyS1Objects_KeepsF4Data_AndCanBeReapplied()
@@ -34,7 +36,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -50,6 +52,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
 
         Assert.Equal([F4Migration, .. s1Migrations], await ListAsync("SELECT migration_id FROM public.__ef_migrations_history ORDER BY migration_id"));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_constraint WHERE conname = 'ck_sessions_security_stamp_hash_length'"));
+        Assert.True(await ExistsAsync("SELECT 1 FROM pg_constraint WHERE conname = 'ck_two_factor_challenges_lifetime'"));
         Assert.Equal(["4"], await ListAsync("SELECT count(*)::text FROM identity.roles"));
         Assert.Equal(["\"en\""], await ListAsync("SELECT value::text FROM platform.settings WHERE key = 'localization.default_language'"));
     }
@@ -72,13 +75,16 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["3"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["5"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["8"], await ListAsync("SELECT count(*)::text FROM identity.permissions", target));
+        Assert.Equal(["0"], await ListAsync("SELECT count(*)::text FROM identity.role_permissions", target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'sessions' AND column_name = 'security_stamp_hash' AND is_nullable = 'NO'",
             target));
         Assert.Equal(["4"], await ListAsync("SELECT count(*)::text FROM identity.roles", target));
         Assert.Equal(["2"], await ListAsync("SELECT count(*)::text FROM platform.languages", target));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_trigger WHERE tgname = 'trg_audit_logs_append_only'", target));
+        Assert.True(await ExistsAsync("SELECT 1 WHERE to_regclass('identity.two_factor_challenges') IS NOT NULL AND to_regclass('identity.recovery_codes') IS NOT NULL", target));
     }
 
     private async Task<bool> ExistsAsync(string sql, string? connectionString = null) =>

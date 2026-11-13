@@ -58,10 +58,17 @@ public sealed class RateLimitingOptions
     /// <summary>Password-change attempts per signed-in user: 5 per 15 minutes (S1.6c).</summary>
     public FixedWindowLimit PasswordChange { get; set; } = new() { PermitLimit = 5, WindowSeconds = 900 };
 
+    /// <summary>
+    /// Two-factor requests per client IP (S2.5-6): 10 per minute, like sign-in. One shared policy for verification,
+    /// enrollment and recovery-code regeneration; the account lockout counts every wrong code as well.
+    /// </summary>
+    public FixedWindowLimit TwoFactor { get; set; } = new() { PermitLimit = 10, WindowSeconds = 60 };
+
     internal IEnumerable<FixedWindowLimit> All() =>
     [
         Login, LoginEmail, Csrf, Refresh, Logout, Language,
         ForgotPassword, ForgotPasswordEmail, ResetPassword, AcceptInvitation, InvitationCreate, InvitationResend, PasswordChange,
+        TwoFactor,
     ];
 
     public sealed class FixedWindowLimit
@@ -97,6 +104,7 @@ public static class RateLimitingSetup
     public const string ResetPasswordPolicy = "reset-password";
     public const string AcceptInvitationPolicy = "accept-invitation";
     public const string InvitationCreatePolicy = "invitation-create";
+    public const string TwoFactorPolicy = "two-factor";
 
     public static IServiceCollection AddApiRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
@@ -129,6 +137,7 @@ public static class RateLimitingSetup
             limiter.AddPolicy(ResetPasswordPolicy, context => PerClientIp(context, settings.Value.ResetPassword));
             limiter.AddPolicy(AcceptInvitationPolicy, context => PerClientIp(context, settings.Value.AcceptInvitation));
             limiter.AddPolicy(InvitationCreatePolicy, context => PerClientIp(context, settings.Value.InvitationCreate));
+            limiter.AddPolicy(TwoFactorPolicy, context => PerClientIp(context, settings.Value.TwoFactor));
         });
 
         return services;

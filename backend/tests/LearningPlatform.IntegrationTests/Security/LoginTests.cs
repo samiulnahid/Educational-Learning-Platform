@@ -105,10 +105,12 @@ public sealed class LoginTests(LoginApiFactory factory) : IClassFixture<LoginApi
     [Fact]
     public async Task SuperAdmin_ReceivesEveryPermission_AndTheDefaultLanguageWhenNoneIsSet()
     {
+        // S2.5: the password alone gives a challenge; the /me answer comes after the second factor.
         var account = await TestAccounts.CreateAsync(factory, SystemRoles.SuperAdmin);
+        var enrolled = await TestTwoFactor.EnrollAsync(factory, account.Id);
         using var client = factory.CreateBrowserClient();
 
-        var me = await (await TestAccounts.LoginAsync(client, account.Email, TestAccounts.Password)).Content.ReadFromJsonAsync<MeResponse>();
+        var me = await (await TestTwoFactor.SignInAsync(client, factory, account.Email, enrolled.Secret)).Content.ReadFromJsonAsync<MeResponse>();
 
         Assert.Equal(Permissions.All, me!.Permissions);
         Assert.Null(me.PreferredLanguage);

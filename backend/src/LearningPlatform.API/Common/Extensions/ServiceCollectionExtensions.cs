@@ -68,6 +68,15 @@ public static class ServiceCollectionExtensions
         services.AddFrontendCors(configuration);
         services.AddTrustedProxies(configuration);
 
+        // S2.7 (owner decision D4): HSTS for one year, without includeSubDomains or preload (not decided yet).
+        // UseHsts adds it outside Development, on HTTPS requests to hosts other than localhost.
+        services.AddHsts(options =>
+        {
+            options.MaxAge = HstsMaxAge;
+            options.IncludeSubDomains = false;
+            options.Preload = false;
+        });
+
         // Security zone (S1.3): JWT in the lp_at cookie, secure-by-default authorization.
         services.AddJwtCookieAuthentication(configuration);
         services.AddApiAuthorization();
@@ -81,6 +90,12 @@ public static class ServiceCollectionExtensions
 
         services.AddHealthChecks().AddInfrastructureHealthChecks();
 
+        // S2.1b (R5): the stored permission catalog must match the code catalog, or the API does not start.
+        services.AddPermissionCatalogStartupCheck();
+
         return services;
     }
+
+    /// <summary>The HSTS lifetime (S2.7, D4): one year.</summary>
+    public static readonly TimeSpan HstsMaxAge = TimeSpan.FromDays(365);
 }

@@ -36,7 +36,7 @@ export function PanelShell({ area, user, children }: PanelShellProps) {
           <SiteLogo href={config.basePath} label={t(config.titleKey)} />
         </div>
         <div className="flex-1 overflow-y-auto p-3">
-          <PanelNav area={area} />
+          <PanelNav area={area} permissions={user.permissions} />
         </div>
       </aside>
 

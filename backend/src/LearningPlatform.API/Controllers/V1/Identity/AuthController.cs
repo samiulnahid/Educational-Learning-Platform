@@ -13,9 +13,11 @@ using LearningPlatform.Application.Identity.Authentication.Refresh;
 using LearningPlatform.Application.Identity.Invitations.AcceptInvitation;
 using LearningPlatform.Application.Identity.PasswordReset.RequestPasswordReset;
 using LearningPlatform.Application.Identity.PasswordReset.ResetPassword;
+using LearningPlatform.Application.Identity.TwoFactor;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Contracts.Common;
 using LearningPlatform.Contracts.Identity;
+using LearningPlatform.Domain.Identity;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -55,15 +57,21 @@ public sealed class AuthController(IAntiforgery antiforgery) : ApiControllerBase
     /// failure is the same <c>401 auth.invalid_credentials</c>. Requires a frontend Origin and a CSRF
     /// token; fetch a new CSRF token afterwards (it is bound to the signed-in user). Rate limited per
     /// IP (10/minute) and per email (5/5 minutes). Tokens are never in the response body.
+    /// <para>
+    /// SuperAdmin (S2.5): a correct password creates no session. The answer is <c>202</c> with
+    /// <see cref="TwoFactorChallengeResponse"/> (<c>step</c> <c>verify</c> or <c>setup</c>) and only the HttpOnly
+    /// <c>lp_2fa</c> cookie (5 minutes, single use); no <c>lp_at</c>/<c>lp_rt</c> are set.
+    /// </para>
     /// </summary>
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitingSetup.LoginPolicy)]
     [ProducesResponseType<MeResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<TwoFactorChallengeResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status429TooManyRequests)]
-    public async Task<ActionResult<MeResponse>> Login(
+    public async Task<IActionResult> Login(
         LoginRequest request,
         [FromServices] LoginEmailRateLimiter emailLimiter,
         [FromServices] LoginHandler handler,
@@ -90,8 +98,14 @@ public sealed class AuthController(IAntiforgery antiforgery) : ApiControllerBase
             return LocalizedProblem(result.Error!);
         }
 
+        if (result.Value.Challenge is { } challenge)
+        {
+            cookies.WriteTwoFactorChallenge(Response, challenge.Value, challenge.ExpiresAt);
+            return Accepted(new TwoFactorChallengeResponse(TwoFactorStepName(challenge.Purpose), challenge.ExpiresAt));
+        }
+
         // Issued after the transaction committed, so the session it names exists.
-        var signedIn = result.Value;
+        var signedIn = result.Value.Session!;
         var accessToken = tokenIssuer.Issue(
             new AccessTokenSubject(signedIn.User.Id, signedIn.SessionId, signedIn.User.Role, LoginHandler.AuthenticationMethod));
         cookies.WriteSession(Response, accessToken, signedIn.RefreshToken, signedIn.RefreshTokenExpiresAt);
@@ -99,7 +113,7 @@ public sealed class AuthController(IAntiforgery antiforgery) : ApiControllerBase
         var settings = await localization.GetAsync(cancellationToken);
         var user = signedIn.User;
         return Ok(MeResponses.Create(
-            user.Id, user.Email, user.FullName, user.Role, user.PreferredLanguageCode, settings.DefaultLanguage, signedIn.SessionId, accessToken.ExpiresAt));
+            user.Id, user.Email, user.FullName, user.Role, user.Permissions, user.PreferredLanguageCode, settings.DefaultLanguage, signedIn.SessionId, accessToken.ExpiresAt));
     }
 
     /// <summary>
@@ -137,7 +151,7 @@ public sealed class AuthController(IAntiforgery antiforgery) : ApiControllerBase
 
         var rotated = result.Value;
         var accessToken = tokenIssuer.Issue(
-            new AccessTokenSubject(rotated.UserId!.Value, rotated.SessionId!.Value, rotated.Role!, LoginHandler.AuthenticationMethod));
+            new AccessTokenSubject(rotated.UserId!.Value, rotated.SessionId!.Value, rotated.Role!, AuthenticationMethods.For(rotated.MfaVerified)));
         cookies.WriteSession(Response, accessToken, rotated.RefreshToken!, rotated.ExpiresAt!.Value);
         return NoContent();
     }
@@ -284,6 +298,10 @@ public sealed class AuthController(IAntiforgery antiforgery) : ApiControllerBase
 
         return NoContent();
     }
+
+    /// <summary>The <c>step</c> of a challenge, as the client sees it.</summary>
+    internal static string TwoFactorStepName(TwoFactorChallengePurpose purpose) =>
+        purpose == TwoFactorChallengePurpose.Verify ? TwoFactorAuditEvents.Steps.Verify : TwoFactorAuditEvents.Steps.Setup;
 
     /// <summary>The standard <c>validation.failed</c> answer (GlobalExceptionHandler) on the password field.</summary>
     internal static ValidationException PasswordPolicyFailure(string field, IdentityOptions options, IStringLocalizer<ErrorMessages> localizer) =>

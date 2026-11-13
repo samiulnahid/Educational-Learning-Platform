@@ -13,9 +13,28 @@
 // Test control endpoints (/__stub/*) create users, sessions and account tokens (what the API would put
 // in an email link) and expose a request log. They reject browser requests (any Origin header), so
 // pages under test cannot reach them.
+//
+// Roles & Permissions (S2.2): the role mappings and injected faults live in per-test "worlds". Every
+// user belongs to one world (by default its own), so parallel desktop and mobile tests never see each
+// other's mappings or faults. Within a world the stub mirrors the S2.1c contract: SuperAdmin holds
+// every permission, AcademicAdmin and Marketing their stored delegable ones, Student none.
+//
+// Audit log (S2.4): each world also holds audit events, seeded by the tests. The stub mirrors the
+// S2.3 contract of GET /api/v1/audit-logs and GET /api/v1/audit-logs/{id}: SuperAdmin only (audit.read
+// and the role), newest first (occurredAt DESC, id DESC), exact filters combined with AND, the
+// validation rules (400 validation.failed), a filter-bound cursor (400 audit.cursor_invalid) and
+// 404 audit.log.not_found. Its cursor is a test fake: base64url JSON, NOT integrity-protected.
+//
+// SuperAdmin two-factor authentication (S2.5c): the stub mirrors the accepted S2.5b contract. A correct
+// SuperAdmin password creates NO session: `202 {step, expiresAt}` and only the HttpOnly `lp_2fa`
+// challenge cookie (Path=/api/v1, SameSite=Strict, 5 minutes, absolute). The challenge is single use:
+// every step consumes it and either ends the flow (cookie cleared) or issues a replacement with the same
+// expiry. TOTP: RFC 6238, SHA-1, 6 digits, 30 s, one step either side, no replay. 10 one-time recovery
+// codes. 5 wrong codes lock the account (then login answers the generic `auth.invalid_credentials`).
+// Enabling ends every session. The secrets are test fakes in memory and are NEVER real credentials.
 
 import { createServer } from "node:http";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import { DEFAULT_E2E_PORT, DEFAULT_STUB_API_PORT, resolvePort } from "../../../scripts/ports.mjs";
 
@@ -45,6 +64,83 @@ const accountTokens = new Map();
 /** Reset tokens issued by forgot-password, per user (what the API would have emailed). */
 /** @type {Map<string, number>} */ const resetEmails = new Map();
 /** @type {any[]} */ const log = [];
+/** @type {Map<string, {userId: string, purpose: "verify" | "setup", expiresAt: number, used: boolean, pendingSecret: string | null}>} */
+const challenges = new Map(); // lp_2fa value → challenge
+const CHALLENGE_SECONDS = 300;
+const LOCKOUT_FAILURES = 5;
+
+// ---- Roles & Permissions (S2.1c contract, S2.2) -------------------------------------------------
+// The fixed role ids and the catalog of the API (Permissions.Catalog, S2.1a): ids, order, groups and
+// delegability. Test data mirroring the real catalog; descriptions are not part of the contract.
+const ROLES = [
+  { id: "00000000-0000-7000-8000-000000000001", name: "SuperAdmin", isEditable: false },
+  { id: "00000000-0000-7000-8000-000000000002", name: "AcademicAdmin", isEditable: true },
+  { id: "00000000-0000-7000-8000-000000000003", name: "Marketing", isEditable: true },
+  { id: "00000000-0000-7000-8000-000000000004", name: "Student", isEditable: false },
+];
+const CATALOG = [
+  ["users.read", "users", true],
+  ["users.invite", "users", false],
+  ["users.manage-status", "users", true],
+  ["roles.manage", "roles", false],
+  ["sessions.manage", "sessions", false],
+  ["audit.read", "audit", false],
+  ["marketing.manage", "marketing", true],
+  ["settings.manage", "settings", false],
+].map(([code, group, isDelegable], index) => ({
+  id: `00000000-0000-7000-8000-000000000${101 + index}`,
+  code,
+  group,
+  isDelegable,
+}));
+const DELEGABLE = new Set(CATALOG.filter((entry) => entry.isDelegable).map((entry) => entry.code));
+
+/** world -> { mappings: Map(role name -> Set(code)), faults: Fault[] } */
+/** @type {Map<string, {mappings: Map<string, Set<string>>, faults: any[]}>} */
+const worlds = new Map();
+
+function worldOf(name) {
+  let world = worlds.get(name);
+  if (!world) {
+    world = {
+      mappings: new Map([
+        ["AcademicAdmin", new Set()],
+        ["Marketing", new Set()],
+      ]),
+      faults: [],
+      auditLogs: [],
+    };
+    worlds.set(name, world);
+  }
+  return world;
+}
+
+/** What a role holds in a world, in catalog order (as `RolePermissions.Resolve`). */
+function permissionsOf(roleName, worldName) {
+  if (roleName === "SuperAdmin") return CATALOG.map((entry) => entry.code);
+  const stored = worldOf(worldName).mappings.get(roleName);
+  return stored
+    ? CATALOG.filter((e) => e.isDelegable && stored.has(e.code)).map((e) => e.code)
+    : [];
+}
+
+const roleView = (role, worldName) => ({
+  ...role,
+  permissions: permissionsOf(role.name, worldName),
+});
+
+/** The next injected fault of a world that matches this request, consumed when used. */
+function takeFault(worldName, method, path) {
+  const world = worlds.get(worldName);
+  const index = world?.faults.findIndex((f) => f.method === method && f.path === path) ?? -1;
+  if (index < 0) return undefined;
+  const fault = world.faults[index];
+  fault.times -= 1;
+  if (fault.times <= 0) world.faults.splice(index, 1);
+  return fault;
+}
+
+const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 const PASSWORD_MIN_LENGTH = 10;
 const POLICY_MESSAGE = `The password must be at least ${PASSWORD_MIN_LENGTH} characters long.`;
 
@@ -109,7 +205,7 @@ function me(user, session) {
     email: user.email,
     fullName: user.fullName,
     role: user.role,
-    permissions: [],
+    permissions: permissionsOf(user.role, user.world),
     preferredLanguage: user.preferredLanguage,
     effectiveLanguage: user.preferredLanguage ?? PLATFORM_DEFAULT,
     session: {
@@ -125,6 +221,9 @@ function createUser({
   fullName,
   cookiePath = "/",
   invited = false,
+  world,
+  twoFactor = false,
+  challengeSeconds = CHALLENGE_SECONDS,
 }) {
   const id = randomUUID();
   const user = {
@@ -137,9 +236,142 @@ function createUser({
     role,
     preferredLanguage,
     cookiePath,
+    // Role mappings and faults are per world; by default every user has its own (isolated) world.
+    world: typeof world === "string" && world ? world : `user-${id}`,
+    // S2.5c: SuperAdmin two-factor state. `twoFactor: true` creates an enrolled account (test fakes).
+    twoFactor:
+      twoFactor === true
+        ? { enabled: true, secret: newSecret(), recoveryCodes: newRecoveryCodes(), lastStep: -1 }
+        : { enabled: false, secret: null, recoveryCodes: [], lastStep: -1 },
+    failures: 0,
+    lockedOut: false,
+    // A shorter challenge lifetime lets a test see the step expire (default 5 minutes, as the API).
+    challengeSeconds: Math.max(
+      1,
+      Math.min(CHALLENGE_SECONDS, Number(challengeSeconds) || CHALLENGE_SECONDS),
+    ),
   };
   users.set(id, user);
   return user;
+}
+
+// ---- Two-factor authentication (S2.5b contract, S2.5c) -------------------------------------------
+const BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+function base32(bytes) {
+  let bits = 0;
+  let value = 0;
+  let out = "";
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += BASE32[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function fromBase32(text) {
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (const char of text) {
+    value = (value << 5) | BASE32.indexOf(char);
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+const newSecret = () => base32(randomBytes(20)); // 160 bits, as the API
+const newRecoveryCodes = () =>
+  Array.from({ length: 10 }, () => base32(randomBytes(10)).slice(0, 16));
+const showRecoveryCode = (code) => code.match(/.{4}/g).join("-");
+
+/** RFC 6238 TOTP (SHA-1, 6 digits) of a time step. */
+function totp(secret, step) {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const hmac = createHmac("sha1", fromBase32(secret)).update(counter).digest();
+  const offset = hmac[hmac.length - 1] & 15;
+  return String((hmac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** The accepted time step of a code (current step ± 1, never one already used), or undefined. */
+function matchTotp(secret, code, lastStep) {
+  const normalized = String(code).replace(/\s/g, "");
+  if (!secret || !/^\d{6}$/.test(normalized)) return undefined;
+  const now = Math.floor(Date.now() / 30_000);
+  for (const step of [now - 1, now, now + 1]) {
+    if (step > lastStep && totp(secret, step) === normalized) return step;
+  }
+  return undefined;
+}
+
+const normalizeRecovery = (code) => String(code).replace(/[\s-]/g, "").toUpperCase();
+
+function challengeCookie(record) {
+  return [
+    `lp_2fa=${record.value}; Path=/api/v1; HttpOnly; SameSite=Strict; Max-Age=${Math.max(
+      1,
+      Math.ceil((record.expiresAt - Date.now()) / 1000),
+    )}`,
+  ];
+}
+
+const clearedChallenge = () => ["lp_2fa=; Path=/api/v1; HttpOnly; SameSite=Strict; Max-Age=0"];
+
+/** A new challenge; it supersedes every earlier one of the account (same expiry when rotating). */
+function issueChallenge(user, purpose, { expiresAt, pendingSecret = null } = {}) {
+  for (const record of challenges.values()) if (record.userId === user.id) record.used = true;
+  const value = token();
+  const record = {
+    value,
+    userId: user.id,
+    purpose,
+    expiresAt: expiresAt ?? Date.now() + user.challengeSeconds * 1000,
+    used: false,
+    pendingSecret,
+  };
+  challenges.set(value, record);
+  return record;
+}
+
+/** The usable challenge of the cookie (unused, unexpired, this purpose, account may continue). */
+function peekChallenge(cookies, purpose) {
+  const record = challenges.get(cookies.get("lp_2fa") ?? "");
+  const user = record && users.get(record.userId);
+  const usable =
+    record &&
+    !record.used &&
+    record.purpose === purpose &&
+    record.expiresAt - Date.now() >= 1000 &&
+    user &&
+    !user.lockedOut &&
+    user.role === "SuperAdmin" &&
+    user.twoFactor.enabled === (purpose === "verify");
+  return usable ? record : undefined;
+}
+
+const challengeInvalid = (res) =>
+  problem(res, 400, "auth.two_factor_challenge_invalid", { "Set-Cookie": clearedChallenge() });
+
+/** A rejected code: counts toward lockout; continues with a replacement challenge unless locked. */
+function rejectCode(res, user, record) {
+  user.failures += 1;
+  if (user.failures >= LOCKOUT_FAILURES) user.lockedOut = true;
+  if (user.lockedOut || record.expiresAt - Date.now() < 1000) return challengeInvalid(res);
+  const next = issueChallenge(user, record.purpose, {
+    expiresAt: record.expiresAt,
+    pendingSecret: record.pendingSecret,
+  });
+  problem(res, 400, "auth.two_factor_invalid", { "Set-Cookie": challengeCookie(next) });
 }
 
 const SESSION_MS = REFRESH_SECONDS * 1000;
@@ -234,6 +466,272 @@ function verifyStateChange(req, res, cookies) {
   return true;
 }
 
+/** The signed-in user holding `roles.manage` (SuperAdmin), or the 401/403 answer of the API. */
+function roleManager(res, cookies) {
+  const session = sessionFromAccess(cookies);
+  if (!session) {
+    problem(res, 401, "auth.unauthenticated");
+    return undefined;
+  }
+  const user = users.get(session.userId);
+  if (!permissionsOf(user.role, user.world).includes("roles.manage")) {
+    problem(res, 403, "auth.forbidden");
+    return undefined;
+  }
+  return user;
+}
+
+/**
+ * `PUT /api/v1/roles/{id}/permissions` (S2.1c): the complete new set of AcademicAdmin or Marketing.
+ * Checks: session, permission, Origin and CSRF, body (400), role (404), target and delegability
+ * (422). The answer is the committed set in catalog order; no change is still 200.
+ */
+async function updateRolePermissions(req, res, cookies, roleId) {
+  const user = roleManager(res, cookies);
+  if (!user) return;
+  if (!verifyStateChange(req, res, cookies)) return;
+  const body = await readJson(req);
+  const codes = body?.permissions;
+  if (
+    !Array.isArray(codes) ||
+    codes.length > CATALOG.length ||
+    codes.some((code) => typeof code !== "string" || !CATALOG.some((e) => e.code === code)) ||
+    new Set(codes).size !== codes.length
+  ) {
+    return problem(res, 400, "validation.failed");
+  }
+  const role = ROLES.find((candidate) => candidate.id === roleId);
+  if (!role) return problem(res, 404, "identity.role.not_found");
+  if (role.name === "SuperAdmin") return problem(res, 422, "identity.role.superadmin_protected");
+  if (!role.isEditable) return problem(res, 422, "identity.role.not_editable");
+  if (codes.some((code) => !DELEGABLE.has(code))) {
+    return problem(res, 422, "identity.role.permission_not_delegable");
+  }
+  worldOf(user.world).mappings.set(role.name, new Set(codes));
+  send(res, 200, roleView(role, user.world));
+}
+
+/**
+ * Applies an injected fault (S2.2). `respond`: that status and body (a problem for 4xx/5xx);
+ * `drop`: the connection is closed (a network failure); `invalid`: 200 with a non-JSON body;
+ * `delay`: the normal answer after `delayMs`; `commit-drop`: the request is processed, then the
+ * connection is closed before the answer (the browser never learns the outcome).
+ * Returns true when the request is fully handled.
+ */
+async function applyFault(fault, req, res, run) {
+  if (fault.action === "drop") {
+    req.socket.destroy();
+    return true;
+  }
+  if (fault.action === "invalid") {
+    res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" });
+    res.end("<html><body>Not the API</body></html>");
+    return true;
+  }
+  if (fault.action === "respond") {
+    const status = fault.status ?? 500;
+    if (fault.body !== undefined) send(res, status, fault.body);
+    else problem(res, status, fault.code ?? "server.error");
+    return true;
+  }
+  if (fault.action === "delay") {
+    await sleep(Math.min(Number(fault.delayMs) || 0, 10_000));
+    return false;
+  }
+  if (fault.action === "commit-drop") {
+    const discard = {
+      setHeader() {},
+      writeHead() {
+        return discard;
+      },
+      end() {
+        req.socket.destroy();
+      },
+    };
+    await run(discard);
+    return true;
+  }
+  return false;
+}
+
+const FAULT_ACTIONS = ["respond", "drop", "invalid", "delay", "commit-drop"];
+
+// ---- Audit log (S2.3 contract, S2.4) -------------------------------------------------------------
+const AUDIT_ACTION = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMPTY_GUID = "00000000-0000-0000-0000-000000000000";
+const AUDIT_SUMMARY_FIELDS = [
+  "id",
+  "occurredAt",
+  "action",
+  "outcome",
+  "actorUserId",
+  "actorRole",
+  "entityType",
+  "entityId",
+];
+const AUDIT_DETAIL_FIELDS = [
+  ...AUDIT_SUMMARY_FIELDS,
+  "ipAddress",
+  "userAgent",
+  "correlationId",
+  "changes",
+  "metadata",
+];
+const pick = (row, fields) =>
+  Object.fromEntries(fields.map((field) => [field, row[field] ?? null]));
+
+/** The signed-in SuperAdmin (audit.read, and the role checked again as the handlers do), or 401/403. */
+function auditReader(res, cookies) {
+  const session = sessionFromAccess(cookies);
+  if (!session) {
+    problem(res, 401, "auth.unauthenticated");
+    return undefined;
+  }
+  const user = users.get(session.userId);
+  if (!permissionsOf(user.role, user.world).includes("audit.read") || user.role !== "SuperAdmin") {
+    problem(res, 403, "auth.forbidden");
+    return undefined;
+  }
+  return user;
+}
+
+/** Query parameters by lower-case name, first value (ASP.NET Core binds case-insensitively). */
+function queryOf(url) {
+  const query = new Map();
+  for (const [key, value] of url.searchParams) {
+    if (!query.has(key.toLowerCase())) query.set(key.toLowerCase(), value);
+  }
+  return query;
+}
+
+/** A UTC instant (`Z` or `+00:00`) as milliseconds, or NaN. */
+function utcInstant(value) {
+  return /(Z|[+-]00:00)$/.test(value) ? Date.parse(value) : Number.NaN;
+}
+
+/** The validated filters and page size, or undefined after a 400 validation.failed. */
+function auditQuery(res, query) {
+  const failed = () => {
+    send(res, 400, { status: 400, title: "validation.failed", code: "validation.failed" });
+    return undefined;
+  };
+  const pageSize = query.has("pagesize") ? Number(query.get("pagesize")) : 20;
+  if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return failed();
+  const filters = {
+    action: query.get("action"),
+    outcome: query.get("outcome"),
+    actorUserId: query.get("actoruserid"),
+    entityType: query.get("entitytype"),
+    entityId: query.get("entityid"),
+    from: query.has("from") ? utcInstant(query.get("from")) : undefined,
+    to: query.has("to") ? utcInstant(query.get("to")) : undefined,
+  };
+  if (
+    filters.action !== undefined &&
+    !(filters.action.length <= 100 && AUDIT_ACTION.test(filters.action))
+  )
+    return failed();
+  if (filters.outcome !== undefined && !["Success", "Failure"].includes(filters.outcome))
+    return failed();
+  if (
+    filters.actorUserId !== undefined &&
+    (!GUID.test(filters.actorUserId) || filters.actorUserId === EMPTY_GUID)
+  )
+    return failed();
+  for (const field of ["entityType", "entityId"]) {
+    const value = filters[field];
+    if (value !== undefined && (value.length === 0 || value.length > 100)) return failed();
+  }
+  if (filters.entityId !== undefined && filters.entityType === undefined) return failed();
+  if (Number.isNaN(filters.from) || Number.isNaN(filters.to)) return failed();
+  if (filters.from !== undefined && filters.to !== undefined && filters.from > filters.to)
+    return failed();
+  const cursor = query.get("cursor");
+  if (cursor !== undefined && (cursor.length === 0 || cursor.length > 2048)) return failed();
+  return { filters, pageSize, cursor };
+}
+
+const fingerprintOf = (filters) =>
+  JSON.stringify([
+    filters.action,
+    filters.outcome,
+    filters.actorUserId?.toLowerCase(),
+    filters.entityType,
+    filters.entityId,
+    filters.from,
+    filters.to,
+  ]);
+
+function readCursor(cursor, fingerprint) {
+  try {
+    const data = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    if (data?.stub !== 1 || data.f !== fingerprint || typeof data.t !== "number") return undefined;
+    if (typeof data.i !== "string" || Date.now() - data.s > 24 * 3600 * 1000) return undefined;
+    return data;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `GET /api/v1/audit-logs` (S2.3): newest first, keyset after the cursor, summary fields only. */
+function listAuditLogs(req, res, cookies, url) {
+  const user = auditReader(res, cookies);
+  if (!user) return;
+  const parsed = auditQuery(res, queryOf(url));
+  if (!parsed) return;
+  const { filters, pageSize, cursor } = parsed;
+  const fingerprint = fingerprintOf(filters);
+  let after;
+  if (cursor !== undefined) {
+    after = readCursor(cursor, fingerprint);
+    if (!after) return problem(res, 400, "audit.cursor_invalid");
+  }
+  const rows = worldOf(user.world)
+    .auditLogs.map((row) => ({
+      ...row,
+      time: Date.parse(row.occurredAt),
+      key: row.id.toLowerCase(),
+    }))
+    .filter(
+      (row) =>
+        (filters.action === undefined || row.action === filters.action) &&
+        (filters.outcome === undefined || row.outcome === filters.outcome) &&
+        (filters.actorUserId === undefined ||
+          row.actorUserId?.toLowerCase() === filters.actorUserId.toLowerCase()) &&
+        (filters.entityType === undefined || row.entityType === filters.entityType) &&
+        (filters.entityId === undefined || row.entityId === filters.entityId) &&
+        (filters.from === undefined || row.time >= filters.from) &&
+        (filters.to === undefined || row.time <= filters.to) &&
+        (!after || row.time < after.t || (row.time === after.t && row.key < after.i)),
+    )
+    .sort((a, b) => b.time - a.time || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0));
+  const items = rows.slice(0, pageSize);
+  const last = items[items.length - 1];
+  const nextCursor =
+    rows.length > pageSize
+      ? Buffer.from(
+          JSON.stringify({ stub: 1, t: last.time, i: last.key, f: fingerprint, s: Date.now() }),
+        ).toString("base64url")
+      : null;
+  send(res, 200, {
+    items: items.map((row) => pick(row, AUDIT_SUMMARY_FIELDS)),
+    nextCursor,
+    pageSize,
+  });
+}
+
+/** `GET /api/v1/audit-logs/{id}` (S2.3): every field, or 404 audit.log.not_found. */
+function getAuditLog(req, res, cookies, id) {
+  const user = auditReader(res, cookies);
+  if (!user) return;
+  const row = worldOf(user.world).auditLogs.find(
+    (candidate) => candidate.id.toLowerCase() === id.toLowerCase(),
+  );
+  if (!row) return problem(res, 404, "audit.log.not_found");
+  send(res, 200, pick(row, AUDIT_DETAIL_FIELDS));
+}
+
 const routes = {
   "GET /api/v1/localization": (req, res) =>
     send(res, 200, {
@@ -268,10 +766,145 @@ const routes = {
     const email = String(body.email).trim().toLowerCase();
     const user = [...users.values()].find((u) => u.email === email);
     // Every failure is the same generic answer, as in the API.
-    if (!user || user.invited || !user.password || user.password !== body.password)
+    if (
+      !user ||
+      user.invited ||
+      !user.password ||
+      user.lockedOut ||
+      user.password !== body.password
+    )
       return problem(res, 401, "auth.invalid_credentials");
+    if (user.role === "SuperAdmin") {
+      // S2.5: no session yet, only the challenge of the next step.
+      const record = issueChallenge(user, user.twoFactor.enabled ? "verify" : "setup");
+      return send(
+        res,
+        202,
+        { step: record.purpose, expiresAt: new Date(record.expiresAt).toISOString() },
+        { "Set-Cookie": challengeCookie(record) },
+      );
+    }
     const session = createSession(user, clientOf(req));
     send(res, 200, me(user, session), { "Set-Cookie": sessionCookies(session) });
+  },
+
+  "POST /api/v1/auth/2fa/verify": async (req, res, cookies) => {
+    if (!verifyStateChange(req, res, cookies)) return;
+    const body = await readJson(req);
+    const code = typeof body?.code === "string" && body.code.trim() ? body.code : null;
+    const recovery =
+      typeof body?.recoveryCode === "string" && body.recoveryCode.trim() ? body.recoveryCode : null;
+    if (
+      (code === null) === (recovery === null) ||
+      (code && code.length > 16) ||
+      (recovery && recovery.length > 40)
+    ) {
+      return problem(res, 400, "validation.failed");
+    }
+    const record = peekChallenge(cookies, "verify");
+    if (!record) return challengeInvalid(res);
+    record.used = true;
+    const user = users.get(record.userId);
+    const factor = user.twoFactor;
+    if (code) {
+      const step = matchTotp(factor.secret, code, factor.lastStep);
+      if (step === undefined) return rejectCode(res, user, record);
+      factor.lastStep = step;
+    } else {
+      const index = factor.recoveryCodes.indexOf(normalizeRecovery(recovery));
+      if (index < 0) return rejectCode(res, user, record);
+      factor.recoveryCodes.splice(index, 1); // one time
+      for (const session of activeSessionsOf(user.id)) revoke(session); // S2.5-7
+    }
+    user.failures = 0;
+    const session = createSession(user, clientOf(req));
+    send(res, 200, me(user, session), {
+      "Set-Cookie": [...sessionCookies(session), ...clearedChallenge()],
+    });
+  },
+
+  "POST /api/v1/me/2fa/setup": (req, res, cookies) => {
+    if (!verifyStateChange(req, res, cookies)) return;
+    const record = peekChallenge(cookies, "setup");
+    if (!record) return challengeInvalid(res);
+    record.used = true;
+    const user = users.get(record.userId);
+    const secret = newSecret(); // replaces an earlier one of this flow
+    const next = issueChallenge(user, "setup", {
+      expiresAt: record.expiresAt,
+      pendingSecret: secret,
+    });
+    send(
+      res,
+      200,
+      {
+        secret,
+        otpAuthUri: `otpauth://totp/LearningPlatform:${encodeURIComponent(user.email)}?secret=${secret}&issuer=LearningPlatform&algorithm=SHA1&digits=6&period=30`,
+        expiresAt: new Date(next.expiresAt).toISOString(),
+      },
+      { "Set-Cookie": challengeCookie(next) },
+    );
+  },
+
+  "POST /api/v1/me/2fa/enable": async (req, res, cookies) => {
+    if (!verifyStateChange(req, res, cookies)) return;
+    const body = await readJson(req);
+    if (typeof body?.code !== "string" || !body.code.trim() || body.code.length > 16) {
+      return problem(res, 400, "validation.failed");
+    }
+    const record = peekChallenge(cookies, "setup");
+    if (!record) return challengeInvalid(res);
+    record.used = true;
+    const user = users.get(record.userId);
+    const step = matchTotp(record.pendingSecret, body.code, -1);
+    if (step === undefined) return rejectCode(res, user, record);
+    user.twoFactor = {
+      enabled: true,
+      secret: record.pendingSecret,
+      recoveryCodes: newRecoveryCodes(),
+      lastStep: step,
+    };
+    user.failures = 0;
+    for (const session of activeSessionsOf(user.id)) revoke(session); // S2.5-9
+    send(
+      res,
+      200,
+      { recoveryCodes: user.twoFactor.recoveryCodes.map(showRecoveryCode) },
+      { "Set-Cookie": clearedChallenge() },
+    );
+  },
+
+  "POST /api/v1/me/2fa/recovery-codes": async (req, res, cookies) => {
+    const current = sessionFromAccess(cookies);
+    if (!current) return problem(res, 401, "auth.unauthenticated");
+    if (!verifyStateChange(req, res, cookies)) return;
+    const body = await readJson(req);
+    if (
+      typeof body?.password !== "string" ||
+      !body.password ||
+      body.password.length > 512 ||
+      typeof body?.code !== "string" ||
+      !body.code.trim() ||
+      body.code.length > 16
+    ) {
+      return problem(res, 400, "validation.failed");
+    }
+    const user = users.get(current.userId);
+    if (user.role !== "SuperAdmin") return problem(res, 403, "auth.forbidden");
+    if (!user.twoFactor.enabled) return problem(res, 401, "auth.session_invalid");
+    const fail = (code) => {
+      user.failures += 1;
+      if (user.failures >= LOCKOUT_FAILURES) user.lockedOut = true;
+      problem(res, 400, code);
+    };
+    if (user.lockedOut) return problem(res, 400, "auth.password_incorrect");
+    if (body.password !== user.password) return fail("auth.password_incorrect");
+    const step = matchTotp(user.twoFactor.secret, body.code, user.twoFactor.lastStep);
+    if (step === undefined) return fail("auth.two_factor_invalid");
+    user.twoFactor.lastStep = step;
+    user.failures = 0;
+    user.twoFactor.recoveryCodes = newRecoveryCodes(); // every earlier code stops working
+    send(res, 200, { recoveryCodes: user.twoFactor.recoveryCodes.map(showRecoveryCode) });
   },
 
   "POST /api/v1/auth/refresh": (req, res, cookies) => {
@@ -384,6 +1017,20 @@ const routes = {
     send(res, 200, me(users.get(session.userId), session));
   },
 
+  "GET /api/v1/roles": (req, res, cookies) => {
+    const user = roleManager(res, cookies);
+    if (user)
+      send(
+        res,
+        200,
+        ROLES.map((role) => roleView(role, user.world)),
+      );
+  },
+
+  "GET /api/v1/permissions": (req, res, cookies) => {
+    if (roleManager(res, cookies)) send(res, 200, CATALOG);
+  },
+
   "PUT /api/v1/me/language": async (req, res, cookies) => {
     const session = sessionFromAccess(cookies);
     if (!session) return problem(res, 401, "auth.unauthenticated"); // authorization before CSRF
@@ -440,6 +1087,17 @@ function passwordPolicy(res, password, field) {
   return true;
 }
 
+/** A user for the tests (control API only): the fake 2FA secret and codes in display form. */
+function userView(user) {
+  return {
+    ...user,
+    twoFactor: {
+      ...user.twoFactor,
+      recoveryCodes: user.twoFactor.recoveryCodes.map(showRecoveryCode),
+    },
+  };
+}
+
 /** Test control API: Node-to-Node only. */
 async function control(req, res, url) {
   if (req.headers.origin) return problem(res, 403, "stub.browser_forbidden");
@@ -447,11 +1105,11 @@ async function control(req, res, url) {
   if (req.method === "GET" && resource === "health") return send(res, 200, { status: "ok" });
   if (req.method === "POST" && resource === "users" && !id) {
     const user = createUser((await readJson(req)) ?? {});
-    return send(res, 201, user);
+    return send(res, 201, userView(user));
   }
   if (req.method === "GET" && resource === "users" && id && !action) {
     const user = users.get(id);
-    return user ? send(res, 200, user) : problem(res, 404, "stub.not_found");
+    return user ? send(res, 200, userView(user)) : problem(res, 404, "stub.not_found");
   }
   if (req.method === "POST" && resource === "sessions" && !id) {
     const body = (await readJson(req)) ?? {};
@@ -489,6 +1147,43 @@ async function control(req, res, url) {
   }
   if (req.method === "GET" && resource === "users" && id && action === "reset-emails") {
     return send(res, 200, { count: resetEmails.get(id) ?? 0 });
+  }
+  if (resource === "worlds" && id) {
+    const segments = url.pathname.split("/");
+    const [what, roleName] = [segments[4], segments[5]];
+    const world = worldOf(decodeURIComponent(id));
+    if (req.method === "GET" && what === "roles" && !roleName) {
+      return send(
+        res,
+        200,
+        Object.fromEntries([...world.mappings].map(([name, codes]) => [name, [...codes]])),
+      );
+    }
+    if (req.method === "PUT" && what === "roles" && world.mappings.has(roleName)) {
+      const codes = (await readJson(req))?.permissions;
+      if (!Array.isArray(codes) || codes.some((code) => !DELEGABLE.has(code))) {
+        return problem(res, 400, "stub.invalid");
+      }
+      world.mappings.set(roleName, new Set(codes));
+      return send(res, 204);
+    }
+    if (req.method === "PUT" && what === "audit-logs" && !roleName) {
+      const rows = (await readJson(req))?.rows;
+      if (!Array.isArray(rows) || rows.some((row) => typeof row?.id !== "string")) {
+        return problem(res, 400, "stub.invalid");
+      }
+      world.auditLogs = rows;
+      return send(res, 204);
+    }
+    if (req.method === "POST" && what === "faults" && !roleName) {
+      const fault = (await readJson(req)) ?? {};
+      if (!fault.method || !fault.path || !FAULT_ACTIONS.includes(fault.action)) {
+        return problem(res, 400, "stub.invalid");
+      }
+      world.faults.push({ ...fault, times: Math.max(1, Number(fault.times) || 1) });
+      return send(res, 204);
+    }
+    return problem(res, 404, "stub.not_found");
   }
   if (req.method === "GET" && resource === "requests") {
     const userId = url.searchParams.get("userId");
@@ -530,11 +1225,14 @@ async function handle(req, res) {
   const cookies = parseCookies(req.headers.cookie);
   const session = sessionFromAccess(cookies);
   const refreshSession = sessions.get(refreshTokens.get(cookies.get("lp_rt") ?? "") ?? "");
-  const userId = session?.userId ?? refreshSession?.userId;
+  // A sign-in in its two-factor step is identified by its challenge (S2.5c), for the log and faults.
+  const challengeUser = challenges.get(cookies.get("lp_2fa") ?? "")?.userId;
+  const userId = session?.userId ?? refreshSession?.userId ?? challengeUser;
   if (userId) {
     log.push({
       method: req.method,
       path: url.pathname,
+      query: url.search,
       // The Next.js server's requests carry no Origin; the browser's cross-origin requests do.
       source: origin ? "browser" : "server",
       cookies: [...cookies.keys()].sort(),
@@ -542,6 +1240,25 @@ async function handle(req, res) {
       userId,
     });
     if (log.length > 10_000) log.shift();
+  }
+
+  // Injected faults (S2.2) apply to the signed-in caller's world only.
+  const callerWorld = userId ? users.get(userId)?.world : undefined;
+  const fault = callerWorld ? takeFault(callerWorld, req.method, url.pathname) : undefined;
+  const roleMatch = /^\/api\/v1\/roles\/([^/]+)\/permissions$/.exec(url.pathname);
+  const auditMatch = /^\/api\/v1\/audit-logs(?:\/([^/]+))?$/.exec(url.pathname);
+  const route =
+    req.method === "PUT" && roleMatch
+      ? (target) => updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
+      : req.method === "GET" && auditMatch
+        ? (target) =>
+            auditMatch[1] === undefined
+              ? listAuditLogs(req, target, cookies, url)
+              : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
+        : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
+  if (fault && (await applyFault(fault, req, res, route))) return;
+  if ((req.method === "PUT" && roleMatch) || (req.method === "GET" && auditMatch)) {
+    return route(res);
   }
 
   // DELETE /api/v1/me/sessions/{id} (S1.6a): own active sessions only; anything else is the same

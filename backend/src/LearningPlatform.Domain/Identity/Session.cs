@@ -21,13 +21,18 @@ public sealed class Session : Entity
     /// SHA-256 of the user's security stamp at sign-in. A later stamp change (password, role or
     /// status change) makes the session invalid on its next use (approved decision D-1).
     /// </param>
+    /// <param name="mfaVerified">
+    /// The second factor was verified for this session (S2.5). Required for every SuperAdmin session (S2.5-1);
+    /// set only by a completed two-factor sign-in, or carried over to a replacement session of the same user.
+    /// </param>
     public Session(
         Guid userId,
         byte[] securityStampHash,
         DateTimeOffset createdAt,
         DateTimeOffset expiresAt,
         string? ipAddress,
-        string? userAgent)
+        string? userAgent,
+        bool mfaVerified = false)
     {
         if (userId == Guid.Empty)
         {
@@ -46,6 +51,7 @@ public sealed class Session : Entity
         ExpiresAt = expiresAt;
         IpAddress = Truncate(ipAddress, IpAddressMaxLength);
         UserAgent = Truncate(userAgent, UserAgentMaxLength);
+        MfaVerified = mfaVerified;
     }
 
     public Guid UserId { get; private set; }

@@ -14,6 +14,8 @@ const ALLOWED_LATIN_ON_BANGLA_PAGE: Record<string, string[]> = {
   "/bn": ["MCQ"], // question type named in the features section
   // Developer page: technical names stay in English (F4.4 decision D5).
   "/dev/health": ["API", "CORS", "UTC", "Next.js", "ms"],
+  // Audit log (S2.4): times and the date filters are in UTC, named as such in both languages.
+  "/admin/audit-logs": ["UTC"],
 };
 
 /** Every text, user-facing attribute and metadata text, minus parts marked as another language. */

@@ -22,6 +22,8 @@
     "admin": "Admin",
     "marketing": "Marketing",
     "dashboard": "Dashboard",
+    "roles": "Roles & Permissions",
+    "audit": "Audit log",
     "security": "Security",
     "navigationLabel": "{panel} navigation",
     "navigationDescription": "Panel navigation links",

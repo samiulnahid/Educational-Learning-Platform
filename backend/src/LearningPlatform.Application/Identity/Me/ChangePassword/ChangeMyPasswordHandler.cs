@@ -110,8 +110,12 @@ public sealed class ChangeMyPasswordHandler(
             var superseded = await tokens.SupersedeAsync(userId, AccountTokenPurpose.PasswordReset, ct);
             var revoked = await sessions.RevokeAllForUserAsync(userId, SessionRevocationReasons.PasswordChanged, ct);
             var expiresAt = timeProvider.GetUtcNow().Add(settings.RefreshTokenLifetime);
+            var role = SystemRoles.All.Single(r => r.Id == account.RoleId).Name;
+
+            // S2.5: a SuperAdmin's current session can only be valid with a verified second factor (SessionValidator),
+            // so the replacement session of the same user keeps it; no other role uses it.
             var newSessionId = await sessions.CreateAsync(
-                new NewSession(userId, expiresAt, requestContext.IpAddress, requestContext.UserAgent), ct);
+                new NewSession(userId, expiresAt, requestContext.IpAddress, requestContext.UserAgent, MfaVerified: TwoFactorPolicy.IsRequiredFor(role)), ct);
             var refreshToken = await sessions.AddRefreshTokenAsync(newSessionId, expiresAt, ct);
 
             auditLog.Record(new AuditEvent(AuthAuditEvents.PasswordChanged, AuditOutcome.Success)
@@ -127,7 +131,6 @@ public sealed class ChangeMyPasswordHandler(
                 },
             });
 
-            var role = SystemRoles.All.Single(r => r.Id == account.RoleId).Name;
             return TransactionOutcome<Result<PasswordChanged>>.Commit(new PasswordChanged(userId, role, newSessionId, refreshToken, expiresAt));
         }, cancellationToken);
     }

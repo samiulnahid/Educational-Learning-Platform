@@ -1,0 +1,51 @@
+/**
+ * The audit log's stable identifiers (S2.4, decision D5). Labels come from the `audit` namespace of
+ * the `bn`/`en` catalogs, keyed by the code; dots would nest keys, so `auth.sign_in` becomes
+ * `auth_sign_in` under `audit.actions`. A code without a label (an event newer than this frontend)
+ * is shown as itself, marked `translate="no"` and `lang="en"`.
+ */
+
+/** The 20 action codes the backend writes today (PROJECT_STATUS.md, S2.3), sorted. */
+export const AUDIT_ACTIONS = [
+  "auth.lockout",
+  "auth.other_sessions_revoked",
+  "auth.password_changed",
+  "auth.password_reset_completed",
+  "auth.password_reset_failed",
+  "auth.password_reset_requested",
+  "auth.refresh_token_reused",
+  "auth.session_revoked",
+  "auth.sign_in",
+  "auth.sign_in_failed",
+  "auth.sign_out",
+  "identity.invitation_accept_failed",
+  "identity.invitation_accepted",
+  "identity.invitation_created",
+  "identity.invitation_resent",
+  "identity.role_permissions_changed",
+  "identity.superadmin_bootstrap_refused",
+  "identity.superadmin_bootstrapped",
+  "identity.user_sessions_revoked",
+  "identity.user_status_changed",
+] as const;
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+/** The outcomes of the API (`AuditOutcome`). */
+export const AUDIT_OUTCOMES = ["Success", "Failure"] as const;
+
+export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
+
+/** The entity types the backend writes today. */
+export const AUDIT_ENTITY_TYPES = ["user", "role"] as const;
+
+export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
+
+/** `auth.sign_in` → `auth_sign_in` (message keys have no dots). */
+export function auditMessageKey(code: string): string {
+  return code.replace(/[^A-Za-z0-9]/g, "_");
+}
+
+export function isKnownAction(code: string): code is AuditAction {
+  return (AUDIT_ACTIONS as readonly string[]).includes(code);
+}

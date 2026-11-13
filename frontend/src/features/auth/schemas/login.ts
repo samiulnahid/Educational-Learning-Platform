@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 /** Bounds of the API's sign-in validator (FluentValidation; the API stays the authority). */
 export const EMAIL_MAX_LENGTH = 256;

@@ -50,4 +50,16 @@ public static class AuthErrorCodes
     /// cause (wrong password or a locked-out account), and failures count toward the Identity lockout.
     /// </summary>
     public const string PasswordIncorrect = "auth.password_incorrect";
+
+    /// <summary>
+    /// A two-factor or recovery code was not accepted (wrong, malformed, already used in its time step, or a
+    /// recovery code that does not exist or was used). <c>400</c>; never says which. S2.5.
+    /// </summary>
+    public const string TwoFactorInvalid = "auth.two_factor_invalid";
+
+    /// <summary>
+    /// The two-factor step cannot continue: the intermediate challenge is missing, expired, already used, for
+    /// another step, or the account can no longer sign in. <c>400</c>; sign in again with the password. S2.5.
+    /// </summary>
+    public const string TwoFactorChallengeInvalid = "auth.two_factor_challenge_invalid";
 }

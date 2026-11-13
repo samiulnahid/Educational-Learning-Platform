@@ -5,6 +5,15 @@ public static class IdentityErrorCodes
 {
     public const string BootstrapInvalidConfiguration = "identity.bootstrap.invalid_configuration";
     public const string SuperAdminExists = "identity.bootstrap.superadmin_exists";
+
+    /// <summary>Break-glass (S2.5-11): the confirmation is missing or does not repeat the account's email exactly.</summary>
+    public const string TwoFactorResetNotConfirmed = "identity.two_factor_reset.not_confirmed";
+
+    /// <summary>Break-glass (S2.5-11): no SuperAdmin account with this email exists.</summary>
+    public const string TwoFactorResetAccountNotFound = "identity.two_factor_reset.account_not_found";
+
+    /// <summary>Break-glass (S2.5-11): the SuperAdmin has no two-factor authentication enabled; nothing changed.</summary>
+    public const string TwoFactorResetNotEnrolled = "identity.two_factor_reset.not_enrolled";
     public const string AccountInvalid = "identity.account.invalid";
     public const string EmailTaken = "identity.account.email_taken";
 
@@ -31,4 +40,16 @@ public static class IdentityErrorCodes
 
     /// <summary>Only SuperAdmin may block or unblock an account (403, security-zone §3.2).</summary>
     public const string UserUnblockForbidden = "identity.user.unblock_forbidden";
+
+    /// <summary>No role has this id (404, S2.1c, R3).</summary>
+    public const string RoleNotFound = "identity.role.not_found";
+
+    /// <summary>SuperAdmin holds every permission implicitly; its mapping cannot be changed (422, S2.1c, R3, decision 2).</summary>
+    public const string RoleSuperAdminProtected = "identity.role.superadmin_protected";
+
+    /// <summary>Student holds no permissions; its mapping cannot be changed (422, S2.1c; only AcademicAdmin and Marketing are targets, N3).</summary>
+    public const string RoleNotEditable = "identity.role.not_editable";
+
+    /// <summary>A requested permission is SuperAdmin-only (422, S2.1c, R3, decision 3, R1).</summary>
+    public const string RolePermissionNotDelegable = "identity.role.permission_not_delegable";
 }

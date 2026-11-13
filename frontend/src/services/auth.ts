@@ -1,6 +1,7 @@
 import type { ApiClient } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { AUTH_PATHS } from "@/lib/auth/constants";
+import { parseChallenge, parseSignedIn, type TwoFactorChallenge } from "@/services/two-factor";
 
 /**
  * Authentication endpoints (`/api/v1/auth/*`, security-zone §5). Types come from the generated
@@ -22,9 +23,21 @@ export type ResetPasswordRequest =
 export type AcceptInvitationRequest =
   Schemas["LearningPlatform.Contracts.Identity.AcceptInvitationRequest"];
 
-/** `200` with the signed-in user and new cookies; every failure is `401 auth.invalid_credentials`. */
-export function login(client: ApiClient, request: LoginRequest): Promise<CurrentUser> {
-  return client.post<CurrentUser>(AUTH_PATHS.login, request);
+/**
+ * The result of a correct password: the signed-in user (`200`, every role but SuperAdmin), or, for SuperAdmin (S2.5),
+ * the second step (`202` with `{ step, expiresAt }` and only the HttpOnly challenge cookie). A challenge is **never**
+ * a session: nothing is signed in until the second factor completes.
+ */
+export type LoginOutcome =
+  { kind: "signedIn"; user: CurrentUser } | { kind: "twoFactor"; challenge: TwoFactorChallenge };
+
+/** Every failure is `401 auth.invalid_credentials`. The two answers are told apart by their shape (checked at runtime). */
+export async function login(client: ApiClient, request: LoginRequest): Promise<LoginOutcome> {
+  const data = await client.post<unknown>(AUTH_PATHS.login, request);
+  if (typeof data === "object" && data !== null && "step" in data) {
+    return { kind: "twoFactor", challenge: parseChallenge(data) };
+  }
+  return { kind: "signedIn", user: parseSignedIn(data) };
 }
 
 /** Always `204` with both cookies cleared. */

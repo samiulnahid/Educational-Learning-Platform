@@ -1,6 +1,6 @@
 import "server-only";
 
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 import { getPublicEnv, parseEnv } from "@/config/env";
 import { LOCALES, type Locale } from "@/i18n/locales";

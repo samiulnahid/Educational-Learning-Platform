@@ -196,7 +196,8 @@ public sealed class SessionValidationTests(SessionValidationApiFactory factory) 
             {
                 var user = await userManager.FindByIdAsync(existing.UserId.ToString());
                 await userManager.UpdateSecurityStampAsync(user!); // staged, not saved yet
-                return await sessions.CreateAsync(new NewSession(existing.UserId, now.AddDays(14), null, null), token);
+                // A SuperAdmin's replacement session keeps its verified second factor (S2.5); the stamp is what is tested.
+                return await sessions.CreateAsync(new NewSession(existing.UserId, now.AddDays(14), null, null, MfaVerified: true), token);
             });
         }
 

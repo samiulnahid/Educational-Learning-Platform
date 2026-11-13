@@ -56,5 +56,21 @@
     "errorTitle": "Couldn't change the password",
     "successTitle": "Your password has been changed",
     "successDescription": "You are still signed in on this device. Every other device was signed out."
+  },
+  "recoveryCodes": {
+    "title": "Recovery codes",
+    "description": "Recovery codes let you log in if you lose your authenticator app. You can create new ones here.",
+    "warning": "Creating new codes makes all your earlier recovery codes stop working immediately.",
+    "formLabel": "Create new recovery codes",
+    "password": "Current password",
+    "code": "6-digit code from your app",
+    "submit": "Create new recovery codes",
+    "submitting": "Creating…",
+    "errorTitle": "Couldn't create new codes",
+    "codeInvalid": "That code didn't work. Check the code in your app and try again.",
+    "successTitle": "New recovery codes created",
+    "successDescription": "Your earlier recovery codes no longer work. Save the new ones now: they are shown only once.",
+    "done": "I have saved the new codes",
+    "savedNotice": "Your new recovery codes are active. Your earlier codes no longer work."
   }
 }

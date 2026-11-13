@@ -22,7 +22,17 @@ export default getRequestConfig(async ({ locale: explicitLocale, requestLocale }
 });
 
 /** One JSON file per namespace in messages/<locale>/ (identical keys in every language: `npm run i18n:check`). */
-const NAMESPACES = ["common", "navigation", "public", "auth", "panels", "account", "dev"] as const;
+const NAMESPACES = [
+  "common",
+  "navigation",
+  "public",
+  "auth",
+  "panels",
+  "account",
+  "roles",
+  "audit",
+  "dev",
+] as const;
 
 async function loadMessages(locale: string) {
   const entries = await Promise.all(

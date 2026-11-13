@@ -58,6 +58,13 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
 
     public DateTimeOffset? LastLoginAt { get; private set; }
 
+    /// <summary>
+    /// The newest TOTP time step accepted for this user (S2.5-5): a code of this step or an older one is never accepted
+    /// again. Written only by the atomic conditional updates in <c>TwoFactorAccountService</c>; <c>null</c> before the
+    /// first code. Identity's own <see cref="IdentityUser{TKey}.TwoFactorEnabled"/> marks an enabled second factor.
+    /// </summary>
+    public long? TwoFactorLastTimeStep { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public Guid? CreatedBy { get; private set; }
@@ -100,6 +107,18 @@ public sealed class ApplicationUser : IdentityUser<Guid>, IAuditable
 
     /// <summary>Records a successful sign-in.</summary>
     public void RecordSignIn(DateTimeOffset at) => LastLoginAt = at;
+
+    /// <summary>The time step of the code that enabled 2FA (S2.5-5); later codes are accepted only for newer steps.</summary>
+    internal void StartTwoFactorSteps(long acceptedTimeStep) => TwoFactorLastTimeStep = acceptedTimeStep;
+
+    /// <summary>
+    /// Mirrors a step the conditional update in <c>TwoFactorAccountService</c> just accepted (that update decides; this
+    /// only keeps the tracked entity consistent, since Identity's updates write every column).
+    /// </summary>
+    internal void RecordTwoFactorStep(long acceptedTimeStep) => TwoFactorLastTimeStep = acceptedTimeStep;
+
+    /// <summary>Forgets the replay marker when 2FA is reset (break-glass, S2.5-11).</summary>
+    internal void ClearTwoFactorSteps() => TwoFactorLastTimeStep = null;
 
     public void MarkCreated(DateTimeOffset at, Guid? by)
     {

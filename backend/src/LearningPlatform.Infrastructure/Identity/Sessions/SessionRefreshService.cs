@@ -70,6 +70,14 @@ internal sealed class SessionRefreshService(AppDbContext db, TimeProvider timePr
             return new SessionRefreshResult(SessionRefreshOutcome.Invalid, user.Id, session.Id);
         }
 
+        // S2.5: a SuperAdmin session without a verified second factor (or with 2FA no longer enabled) is never extended.
+        var role = SystemRoles.All.Single(r => r.Id == user.RoleId).Name;
+        if (TwoFactorPolicy.IsRequiredFor(role) && (!session.MfaVerified || !user.TwoFactorEnabled))
+        {
+            await SessionFamily.RevokeAsync(db, session, SessionRevocationReasons.TwoFactorRequired, now, cancellationToken);
+            return new SessionRefreshResult(SessionRefreshOutcome.Invalid, user.Id, session.Id);
+        }
+
         var expiresAt = now.Add(settings.RefreshTokenLifetime);
         var (value, hash) = OpaqueToken.Create();
         var replacement = new RefreshToken(session.Id, hash, now, expiresAt);
@@ -79,8 +87,8 @@ internal sealed class SessionRefreshService(AppDbContext db, TimeProvider timePr
         consumedToken.MarkReplacedBy(replacement.Id);
         session.Extend(expiresAt, now);
 
-        var role = SystemRoles.All.Single(r => r.Id == user.RoleId).Name;
-        return new SessionRefreshResult(SessionRefreshOutcome.Rotated, user.Id, session.Id, role, RefreshToken: value, ExpiresAt: expiresAt);
+        return new SessionRefreshResult(
+            SessionRefreshOutcome.Rotated, user.Id, session.Id, role, RefreshToken: value, ExpiresAt: expiresAt, MfaVerified: session.MfaVerified);
     }
 
     private async Task<SessionRefreshResult> HandleNotConsumedAsync(Session session, Guid tokenId, DateTimeOffset now, CancellationToken cancellationToken)

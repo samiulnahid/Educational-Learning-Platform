@@ -22,6 +22,22 @@ public sealed class AuthCookieWriter(IOptions<AuthCookieOptions> options, TimePr
     }
 
     /// <summary>
+    /// Writes the intermediate two-factor challenge (S2.5-3): <c>HttpOnly</c>, <c>Secure</c> as every auth cookie (§5.1),
+    /// <c>SameSite=Strict</c>, <c>Path=/api/v1</c>, <c>Max-Age</c> = the time left until the challenge expires.
+    /// </summary>
+    public void WriteTwoFactorChallenge(HttpResponse response, string value, DateTimeOffset expiresAt) =>
+        response.Cookies.Append(
+            AuthCookieNames.TwoFactorChallenge,
+            value,
+            Create(AuthCookieNames.TwoFactorChallengePath, SameSiteMode.Strict, expiresAt - timeProvider.GetUtcNow()));
+
+    /// <summary>Removes the two-factor challenge cookie.</summary>
+    public void ClearTwoFactorChallenge(HttpResponse response) =>
+        response.Cookies.Delete(
+            AuthCookieNames.TwoFactorChallenge,
+            Create(AuthCookieNames.TwoFactorChallengePath, SameSiteMode.Strict, TimeSpan.Zero));
+
+    /// <summary>
     /// Removes both session cookies (same name, path, domain and attributes, already expired), so the
     /// browser deletes them.
     /// </summary>

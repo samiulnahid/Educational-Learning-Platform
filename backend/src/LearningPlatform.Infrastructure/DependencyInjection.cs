@@ -1,3 +1,6 @@
+using LearningPlatform.Application.Identity.TwoFactor;
+using LearningPlatform.Infrastructure.Identity.TwoFactor;
+using LearningPlatform.Application.Audit.AuditLogs;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Identity.Accounts;
@@ -7,6 +10,8 @@ using LearningPlatform.Infrastructure.Identity;
 using LearningPlatform.Infrastructure.Identity.Sessions;
 using LearningPlatform.Infrastructure.Identity.Users;
 using LearningPlatform.Application.Identity.Users;
+using LearningPlatform.Application.Identity.Roles;
+using LearningPlatform.Infrastructure.Identity.Authorization;
 using LearningPlatform.Application.Identity.Me.Sessions;
 using LearningPlatform.Application.Common.Localization;
 using LearningPlatform.Application.Platform.Localization;
@@ -66,7 +71,13 @@ public static class DependencyInjection
         services.AddScoped<ISessionReadQueries, SessionReadQueries>();
         services.AddScoped<ISessionValidator, SessionValidator>();
         services.AddScoped<IPasswordSignInService, PasswordSignInService>();
+        services.AddScoped<ITwoFactorChallengeStore, TwoFactorChallengeStore>();
+        services.AddScoped<ITwoFactorAccountService, TwoFactorAccountService>();
         services.AddScoped<ISessionRefreshService, SessionRefreshService>();
+        services.AddScoped<IRolePermissionRepository, RolePermissionRepository>();
+        services.AddScoped<IRoleReadQueries, RoleReadQueries>();
+        services.AddScoped<IAuditLogReadQueries, AuditLogReadQueries>();
+        services.AddScoped<IAuditCursorProtector, DataProtectionAuditCursorProtector>();
         SessionLifetimeOptions.Register(services, configuration);
         AccountTokenOptions.Register(services, configuration);
         services.AddEmail(configuration);
@@ -75,6 +86,17 @@ public static class DependencyInjection
         services.AddLocalizationSettings(configuration);
         services.AddPlatformDataProtection(configuration);
 
+        return services;
+    }
+
+    /// <summary>
+    /// The startup check that the code permission catalog matches <c>identity.permissions</c> (S2.1b, R5). Only the
+    /// API registers it: it authorizes requests, the Worker does not. Not run in the bootstrap command mode or by
+    /// the EF tools, which never start hosted services.
+    /// </summary>
+    public static IServiceCollection AddPermissionCatalogStartupCheck(this IServiceCollection services)
+    {
+        services.AddHostedService<Identity.Authorization.PermissionCatalogStartupCheck>();
         return services;
     }
 

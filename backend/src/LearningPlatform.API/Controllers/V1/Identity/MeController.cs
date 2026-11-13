@@ -12,6 +12,7 @@ using LearningPlatform.Application.Identity.Me.Sessions;
 using LearningPlatform.Application.Identity.Me.UpdateLanguage;
 using LearningPlatform.Contracts.Common;
 using LearningPlatform.Contracts.Identity;
+using LearningPlatform.Domain.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -197,7 +198,8 @@ public sealed class MeController : ApiControllerBase
 
         // Issued after the transaction committed, so the new session it names exists.
         var changed = result.Value;
-        var accessToken = tokenIssuer.Issue(new AccessTokenSubject(changed.UserId, changed.SessionId, changed.Role, LoginHandler.AuthenticationMethod));
+        var accessToken = tokenIssuer.Issue(new AccessTokenSubject(
+            changed.UserId, changed.SessionId, changed.Role, AuthenticationMethods.For(TwoFactorPolicy.IsRequiredFor(changed.Role))));
         cookies.WriteSession(Response, accessToken, changed.RefreshToken, changed.RefreshTokenExpiresAt);
         return NoContent();
     }

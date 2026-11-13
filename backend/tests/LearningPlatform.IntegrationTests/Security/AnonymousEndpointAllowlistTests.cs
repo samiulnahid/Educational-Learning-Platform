@@ -20,6 +20,10 @@ public sealed class AnonymousEndpointAllowlistTests(ApiFactory factory) : IClass
         "* health/live",
         "* health/ready",
         "GET api/v{version:apiVersion}/auth/csrf",
+        // S2.5-3: no session exists before the second factor; these accept only the purpose-bound lp_2fa challenge.
+        "POST api/v{version:apiVersion}/auth/2fa/verify",
+        "POST api/v{version:apiVersion}/me/2fa/enable",
+        "POST api/v{version:apiVersion}/me/2fa/setup",
         "POST api/v{version:apiVersion}/auth/accept-invitation",
         "POST api/v{version:apiVersion}/auth/forgot-password",
         "POST api/v{version:apiVersion}/auth/login",

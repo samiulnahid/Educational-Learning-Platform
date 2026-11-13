@@ -1,5 +1,6 @@
 using System.Text;
 using LearningPlatform.Application.Common.Privacy;
+using LearningPlatform.Application.Identity.TwoFactor;
 
 namespace LearningPlatform.Application.Identity.Authentication.Login;
 
@@ -31,4 +32,15 @@ public sealed record LoginSucceeded(SignedInUser User, Guid SessionId, string Re
             .Append(", RefreshToken = [redacted]");
         return true;
     }
+}
+
+/// <summary>
+/// The result of a correct password: a session (every role but SuperAdmin), or, for SuperAdmin, an intermediate
+/// two-factor challenge and no session (S2.5-3).
+/// </summary>
+public sealed record LoginResult(LoginSucceeded? Session, IssuedTwoFactorChallenge? Challenge)
+{
+    public static LoginResult Signed(LoginSucceeded session) => new(session, null);
+
+    public static LoginResult ChallengeRequired(IssuedTwoFactorChallenge challenge) => new(null, challenge);
 }

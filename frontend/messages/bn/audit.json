@@ -1,0 +1,123 @@
+{
+  "page": {
+    "metaTitle": "অডিট লগ",
+    "title": "অডিট লগ",
+    "description": "নিরাপত্তা-সংক্রান্ত কার্যক্রমের শুধু-পঠনযোগ্য রেকর্ড, সবচেয়ে নতুনটি আগে। সময় UTC অনুযায়ী।"
+  },
+  "filters": {
+    "title": "ফিল্টার",
+    "formLabel": "অডিট ঘটনা ফিল্টার করুন",
+    "action": "কার্যক্রম",
+    "actionAll": "সব কার্যক্রম",
+    "outcome": "ফলাফল",
+    "outcomeAll": "সব ফলাফল",
+    "actor": "ব্যবহারকারীর আইডি",
+    "actorDescription": "যে ব্যবহারকারী কাজটি করেছেন তার আইডি, যেমন কোনো ঘটনার বিস্তারিত থেকে।",
+    "entityType": "প্রভাবিত বিষয়",
+    "entityTypeAll": "সব বিষয়",
+    "entityId": "বিষয়ের আইডি",
+    "entityIdDescription": "আগে প্রভাবিত বিষয়ের ধরন বেছে নিতে হবে।",
+    "from": "শুরু (UTC তারিখ)",
+    "to": "শেষ (UTC তারিখ)",
+    "dateDescription": "UTC অনুযায়ী পুরো দিন, উভয় দিনসহ।",
+    "apply": "ফিল্টার প্রয়োগ করুন",
+    "clear": "ফিল্টার মুছুন"
+  },
+  "validation": {
+    "actorInvalid": "একটি সঠিক ব্যবহারকারী আইডি লিখুন: অক্ষর, অঙ্ক ও হাইফেন মিলিয়ে 36টি চিহ্ন।",
+    "entityIdTooLong": "বিষয়ের আইডি সর্বোচ্চ 100 অক্ষরের হতে পারে।",
+    "entityIdNeedsType": "আগে প্রভাবিত বিষয়ের ধরন বেছে নিন।",
+    "dateInvalid": "একটি সঠিক তারিখ লিখুন।",
+    "toBeforeFrom": "শেষের তারিখ শুরুর তারিখের আগে হতে পারে না।"
+  },
+  "list": {
+    "heading": "ঘটনাসমূহ",
+    "tableLabel": "অডিট ঘটনা, সবচেয়ে নতুনটি আগে",
+    "summary": "{count, plural, =0 {{page, number, integer} নম্বর পৃষ্ঠায় কোনো ঘটনা নেই} one {{page, number, integer} নম্বর পৃষ্ঠায় {count, number, integer}টি ঘটনা} other {{page, number, integer} নম্বর পৃষ্ঠায় {count, number, integer}টি ঘটনা}}",
+    "columns": {
+      "time": "সময় (UTC)",
+      "action": "কার্যক্রম",
+      "outcome": "ফলাফল",
+      "actor": "ব্যবহারকারী",
+      "entity": "প্রভাবিত বিষয়",
+      "details": "বিস্তারিত"
+    },
+    "viewDetails": "বিস্তারিত",
+    "viewDetailsLabel": "বিস্তারিত: {action}, {time}",
+    "noActor": "লগ ইন করা কোনো ব্যবহারকারী নেই",
+    "noEntity": "নেই",
+    "utc": "UTC"
+  },
+  "paging": {
+    "label": "অডিট লগের পৃষ্ঠা",
+    "previous": "আগের পৃষ্ঠা",
+    "next": "পরের পৃষ্ঠা",
+    "page": "পৃষ্ঠা {page, number, integer}",
+    "pageSize": "প্রতি পৃষ্ঠায় ঘটনা"
+  },
+  "states": {
+    "loading": "অডিট ঘটনা লোড হচ্ছে…",
+    "loadErrorTitle": "অডিট ঘটনা লোড করা যায়নি",
+    "emptyTitle": "এখনো কোনো অডিট ঘটনা নেই",
+    "emptyDescription": "নিরাপত্তা-সংক্রান্ত কোনো কার্যক্রম ঘটলে তা এখানে দেখা যাবে।",
+    "emptyFilteredTitle": "এই ফিল্টারের সাথে কোনো ঘটনা মেলেনি",
+    "emptyFilteredDescription": "আরও ঘটনা দেখতে ফিল্টার বদলান বা মুছে দিন।",
+    "cursorInvalidTitle": "এই পৃষ্ঠাটি আর পাওয়া যাচ্ছে না",
+    "cursorInvalidDescription": "পৃষ্ঠার লিংক কিছু সময় পরে মেয়াদোত্তীর্ণ হয়। প্রথম পৃষ্ঠা থেকে আবার শুরু করুন।",
+    "firstPage": "প্রথম পৃষ্ঠায় যান"
+  },
+  "detail": {
+    "title": "ঘটনার বিস্তারিত",
+    "description": "এই ঘটনার জন্য যা কিছু রেকর্ড করা হয়েছে। ইমেইল ঠিকানাগুলো আংশিক লুকানো।",
+    "loading": "ঘটনার বিস্তারিত লোড হচ্ছে…",
+    "errorTitle": "ঘটনার বিস্তারিত লোড করা যায়নি",
+    "notFoundTitle": "ঘটনাটি পাওয়া যায়নি",
+    "notFoundDescription": "এই অডিট ঘটনাটির অস্তিত্ব নেই।",
+    "notRecorded": "রেকর্ড করা হয়নি",
+    "fields": {
+      "id": "ঘটনার আইডি",
+      "occurredAt": "সময় (UTC)",
+      "action": "কার্যক্রম",
+      "outcome": "ফলাফল",
+      "actorRole": "ব্যবহারকারীর ভূমিকা",
+      "actorId": "ব্যবহারকারীর আইডি",
+      "entityType": "প্রভাবিত বিষয়",
+      "entityId": "বিষয়ের আইডি",
+      "ipAddress": "আইপি ঠিকানা",
+      "userAgent": "ব্রাউজার (ইউজার এজেন্ট)",
+      "correlationId": "কোরিলেশন আইডি",
+      "changes": "পরিবর্তন",
+      "metadata": "অতিরিক্ত তথ্য"
+    }
+  },
+  "actions": {
+    "auth_lockout": "ব্যর্থ লগ ইনের পর অ্যাকাউন্ট লক হয়েছে",
+    "auth_other_sessions_revoked": "অন্যান্য সেশন বন্ধ করা হয়েছে",
+    "auth_password_changed": "পাসওয়ার্ড পরিবর্তন করা হয়েছে",
+    "auth_password_reset_completed": "পাসওয়ার্ড রিসেট সম্পন্ন হয়েছে",
+    "auth_password_reset_failed": "পাসওয়ার্ড রিসেট ব্যর্থ হয়েছে",
+    "auth_password_reset_requested": "পাসওয়ার্ড রিসেটের অনুরোধ করা হয়েছে",
+    "auth_refresh_token_reused": "পুনর্ব্যবহৃত সেশন টোকেন শনাক্ত হয়েছে",
+    "auth_session_revoked": "সেশন বন্ধ করা হয়েছে",
+    "auth_sign_in": "লগ ইন করেছেন",
+    "auth_sign_in_failed": "লগ ইন ব্যর্থ হয়েছে",
+    "auth_sign_out": "লগ আউট করেছেন",
+    "identity_invitation_accept_failed": "আমন্ত্রণ গ্রহণ ব্যর্থ হয়েছে",
+    "identity_invitation_accepted": "আমন্ত্রণ গ্রহণ করা হয়েছে",
+    "identity_invitation_created": "আমন্ত্রণ তৈরি করা হয়েছে",
+    "identity_invitation_resent": "আমন্ত্রণ আবার পাঠানো হয়েছে",
+    "identity_role_permissions_changed": "ভূমিকার অনুমতি পরিবর্তন করা হয়েছে",
+    "identity_superadmin_bootstrap_refused": "সুপার অ্যাডমিন সেটআপ প্রত্যাখ্যাত হয়েছে",
+    "identity_superadmin_bootstrapped": "সেটআপের সময় সুপার অ্যাডমিন তৈরি হয়েছে",
+    "identity_user_sessions_revoked": "ব্যবহারকারীর সেশন বন্ধ করা হয়েছে",
+    "identity_user_status_changed": "অ্যাকাউন্টের অবস্থা পরিবর্তন করা হয়েছে"
+  },
+  "outcomes": {
+    "Success": "সফল",
+    "Failure": "ব্যর্থ"
+  },
+  "entityTypes": {
+    "user": "ব্যবহারকারী অ্যাকাউন্ট",
+    "role": "ভূমিকা"
+  }
+}

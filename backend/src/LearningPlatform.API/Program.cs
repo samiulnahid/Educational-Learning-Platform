@@ -13,9 +13,14 @@ Log.Logger = new LoggerConfiguration()
 
 try
 {
-    // One-shot command mode (S1-D): only when the first argument is exactly "bootstrap-superadmin".
+    // One-shot command modes (S1-D): only when the first argument is exactly "bootstrap-superadmin", or
+    // "reset-superadmin-2fa" (the local break-glass of S2.5-11). The web server never starts in either.
     var bootstrapSuperAdmin = BootstrapSuperAdminCli.IsRequested(args);
-    var builder = WebApplication.CreateBuilder(bootstrapSuperAdmin ? args[1..] : args);
+    var resetTwoFactor = ResetSuperAdminTwoFactorCli.IsRequested(args);
+    var commandMode = bootstrapSuperAdmin || resetTwoFactor;
+
+    // The break-glass arguments are read from the command line by the command itself, never as configuration.
+    var builder = WebApplication.CreateBuilder(bootstrapSuperAdmin ? args[1..] : resetTwoFactor ? [] : args);
 
     builder.Services.AddSerilog((services, logger) => logger
         .ReadFrom.Configuration(builder.Configuration)
@@ -27,9 +32,10 @@ try
         .AddInfrastructure(builder.Configuration)
         .AddApiServices(builder.Configuration);
 
-    if (bootstrapSuperAdmin)
+    if (commandMode)
     {
-        builder.Services.Replace(ServiceDescriptor.Singleton(BootstrapSuperAdminCli.CreateRequestContext()));
+        builder.Services.Replace(ServiceDescriptor.Singleton(BootstrapSuperAdminCli.CreateRequestContext(
+            resetTwoFactor ? ResetSuperAdminTwoFactorCli.CommandName : BootstrapSuperAdminCli.CommandName)));
     }
 
     var app = builder.Build();
@@ -41,6 +47,16 @@ try
         {
             var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LearningPlatform.API.Bootstrap");
             return await BootstrapSuperAdminCli.RunAsync(app.Services, app.Configuration, logger);
+        }
+    }
+
+    if (resetTwoFactor)
+    {
+        // The web server and the hosted services are never started in command mode.
+        await using (app)
+        {
+            var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("LearningPlatform.API.BreakGlass");
+            return await ResetSuperAdminTwoFactorCli.RunAsync(app.Services, args, logger);
         }
     }
 

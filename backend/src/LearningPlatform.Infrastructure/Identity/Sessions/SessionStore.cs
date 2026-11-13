@@ -30,7 +30,8 @@ internal sealed class SessionStore(AppDbContext db, TimeProvider timeProvider) :
             timeProvider.GetUtcNow(),
             session.ExpiresAt,
             session.IpAddress,
-            session.UserAgent);
+            session.UserAgent,
+            session.MfaVerified);
         db.Set<Session>().Add(entity);
         return entity.Id;
     }

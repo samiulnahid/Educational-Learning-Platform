@@ -3,6 +3,7 @@ using LearningPlatform.Infrastructure.Platform.Localization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Testcontainers.PostgreSql;
 using Testcontainers.Redis;
@@ -42,10 +43,9 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             _postgres.StartAsync(),
             _redis?.StartAsync() ?? Task.CompletedTask);
 
-        await using (var scope = Services.CreateAsyncScope())
-        {
-            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
-        }
+        // Migrate before the host starts (Services starts it): the API never migrates by itself, and its startup
+        // check (S2.1b, R5) refuses to start against a database whose permission catalog is missing.
+        await MigrateAsync(_postgres.GetConnectionString());
 
         // Seed the default-language setting and load the settings now, instead of waiting for the background refresh.
         await Services.GetRequiredService<LocalizationSettingsStore>().RefreshAsync();
@@ -63,6 +63,21 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
 
     /// <summary>The container's connection string, for tests that open their own connections.</summary>
     public string PostgresConnectionString => _postgres.GetConnectionString();
+
+    /// <summary>
+    /// Applies every migration to <paramref name="connectionString"/> without starting the API host, with the same
+    /// provider settings as Infrastructure (history table <c>public.__ef_migrations_history</c>, snake_case names).
+    /// <paramref name="target"/> limits the migrations (for example, to test a database before the permission tables).
+    /// </summary>
+    public static async Task MigrateAsync(string connectionString, string? target = null)
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", "public"))
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        await using var db = new AppDbContext(options);
+        await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(target);
+    }
 
     async Task IAsyncLifetime.DisposeAsync()
     {

@@ -22,6 +22,8 @@
     "admin": "অ্যাডমিন",
     "marketing": "মার্কেটিং",
     "dashboard": "ড্যাশবোর্ড",
+    "roles": "ভূমিকা ও অনুমতি",
+    "audit": "অডিট লগ",
     "security": "নিরাপত্তা",
     "navigationLabel": "{panel} নেভিগেশন",
     "navigationDescription": "প্যানেলের নেভিগেশন লিংক",

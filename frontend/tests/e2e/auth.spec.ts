@@ -12,6 +12,7 @@ import {
   signInAs,
   type Role,
 } from "./support/stub";
+import { nextCode } from "./support/totp";
 
 /**
  * Sign-in, silent session resume, panel guards, the user menu and sign-out (S1.7b), in both
@@ -149,9 +150,24 @@ test.describe("sign-in", () => {
   for (const role of ["Student", "AcademicAdmin", "SuperAdmin", "Marketing"] satisfies Role[]) {
     test(`${role} lands on their own panel, with the user menu`, async ({ page, context }) => {
       const errors = trackBrowserErrors(page);
-      const user = await createUser({ role, preferredLanguage: "bn", fullName: `পরীক্ষা ${role}` });
+      const user = await createUser({
+        role,
+        preferredLanguage: "bn",
+        fullName: `পরীক্ষা ${role}`,
+        twoFactor: role === "SuperAdmin",
+      });
       await page.goto("/bn/login");
       await fillLogin(page, "bn", user.email, user.password);
+      if (role === "SuperAdmin") {
+        // S2.5: a SuperAdmin's password alone signs nobody in; the second step completes it
+        // (two-factor.spec.ts covers that step in depth).
+        const { twoFactor } = catalogs.bn.auth;
+        const step = page.getByRole("form", { name: twoFactor.formLabelCode });
+        await step
+          .getByLabel(twoFactor.verify.codeLabel)
+          .fill(await nextCode(user.twoFactor.secret!));
+        await step.getByRole("button", { name: twoFactor.verify.submit }).click();
+      }
 
       await expect(page).toHaveURL(new RegExp(`${HOME[role]}$`));
       await expect(page.locator("html")).toHaveAttribute("lang", "bn");

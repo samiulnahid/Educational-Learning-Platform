@@ -1,6 +1,6 @@
 import { expect, test, type APIRequest, type APIResponse } from "@playwright/test";
 
-import { createSession, createUser, type Role } from "./support/stub";
+import { createSession, createUser, STUB_API_URL, type Role } from "./support/stub";
 
 /**
  * Language routing in src/proxy.ts, tested at the HTTP level (no browser). Redirects are not followed,
@@ -427,9 +427,15 @@ test.describe("session redirect (S1.7b: a hint, never authorization)", () => {
   });
 });
 
-test.describe("security headers (S1.8: the same minimal set as the API)", () => {
+test.describe("frontend security headers (S1.8; enforced CSP since S2.7 step 3; not the API's set)", () => {
+  // The production build enforces ONE full policy (it includes frame-ancestors 'none'); no Report-Only header.
+  const ENFORCED_CSP =
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+    `img-src 'self'; font-src 'self'; connect-src 'self' ${new URL(STUB_API_URL).origin}; ` +
+    "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; " +
+    "manifest-src 'self'; worker-src 'none'";
   const EXPECTED: [string, string][] = [
-    ["content-security-policy", "frame-ancestors 'none'"],
+    ["content-security-policy", ENFORCED_CSP],
     ["x-frame-options", "DENY"],
     ["x-content-type-options", "nosniff"],
     ["referrer-policy", "strict-origin-when-cross-origin"],
@@ -441,6 +447,10 @@ test.describe("security headers (S1.8: the same minimal set as the API)", () => 
       const values = all.filter((h) => h.name.toLowerCase() === name).map((h) => h.value);
       expect(values, `${name} on ${label}`).toEqual([value]);
     }
+    const reportOnly = all.filter(
+      (h) => h.name.toLowerCase() === "content-security-policy-report-only",
+    );
+    expect(reportOnly, `no Report-Only header on ${label}`).toEqual([]);
   }
 
   test("pages, redirects, errors and static files all carry them exactly once", async ({
