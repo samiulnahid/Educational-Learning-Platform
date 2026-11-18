@@ -1,0 +1,173 @@
+# Academic Structure (L1 / LZ-01)
+
+This document records the **binding decisions and rules** of the academic structure module. It is authoritative for
+every later phase (L1.3 frontend, S4 class scope, L2–L9 learning content, student browsing). If an implementation
+seems to need a different rule, stop and ask the owner; do not reinterpret these rules. Status and test evidence are
+in [PROJECT_STATUS.md](../../PROJECT_STATUS.md) ("L1: Academic Structure"); the endpoints are listed in
+[docs/api/README.md](../api/README.md). Sections 1–4 are the binding rules; sections 5–9 describe the implemented
+module (L1.1–L1.3) and its verification against the real API (L1.4).
+
+## 1. Hierarchy and identity
+
+- **Fixed levels:** Class (5–12, seeded with fixed ids) → Subject → Chapter → Topic → Subtopic (optional). Classes are
+  reference data: never created, renamed or deleted; their names are interface labels by grade.
+- **Stable ids, no slugs.** An item's parent (and a subject's class and edition) never changes.
+- **Curriculum edition:** only subjects carry an edition; lower levels inherit it. The single seeded edition is the
+  **provisional** `NCTB-BN-INITIAL` ("NCTB Bangla Version — Initial Edition"; decision B1), primary language `bn`. Only the
+  NCTB Bangla Version exists; no NCTB English Version, no international curricula.
+- **Subject groups** (decision B2): `subject_groups` join table, only for Classes 9–12; no group means common to every
+  group of the class.
+- **No academic sessions** in L1; academic duration belongs to subscriptions (P1).
+
+## 2. Lifecycle
+
+- `Draft → Published → Archived`; `Archived → Draft` (restore); `Published → Draft` (unpublish). Archived items are
+  read-only except restore. Nothing is ever hard-deleted; a soft delete is allowed only for a Draft that was never
+  published, has no non-deleted children and is not referenced by learning content.
+- **Status never cascades:** archiving or unpublishing an item leaves its descendants' statuses unchanged.
+- **Visibility** (for student views after S4): an item is `Visible` only when it and every ancestor are Published;
+  a Published item under a non-Published (Draft or Archived) ancestor is `HiddenByAncestor`; otherwise `NotPublished`.
+
+### Rule A — Archived ancestors (owner decision, 2026-11-13, L1.2b.1)
+
+A chapter, topic or subtopic **must not be created, published or restored if ANY ancestor in its full parent chain is
+Archived** (recursive, not only the immediate parent). Examples:
+
+- Archived subject → creating a chapter is refused.
+- Draft chapter under an Archived subject → creating a topic is refused.
+- Draft topic under an Archived subject → creating a subtopic is refused.
+- Publishing or restoring any descendant below an Archived ancestor is refused.
+
+Answer: `422 academic.node.parent_archived` (Bangla and English). A Draft or unpublished ancestor is **not** a
+restriction. Visibility is unchanged (`HiddenByAncestor` as above). Subjects have no item ancestors (a class has no
+status), so the rule never applies to them.
+
+### Rule B — Reordering under an Archived parent (owner decision, 2026-11-13, L1.2b.1)
+
+**Reordering the direct children of an Archived parent is refused** with `422 academic.node.parent_archived`. Only
+the **direct** parent counts: children of a non-Archived parent can be reordered even when a higher ancestor is
+Draft, unpublished or Archived. Subjects are ordered within their class, which has no status, so subject reordering is
+not affected.
+
+## 3. Translations and languages
+
+- Content text lives in translation tables keyed by item and language; English translations of Bangla Version content
+  are optional. Interface localization is separate.
+- **Publishing requires** the edition's primary language and the platform default language (today: Bangla only). A
+  required translation of a Published item cannot be removed.
+- **Fallback** (decision B3): requested language → platform default → the edition's primary language; never another
+  item or edition.
+
+## 4. Permissions, scope, concurrency and audit
+
+- Every admin endpoint requires `academic.manage`; publish and unpublish also `academic.publish`; archiving a
+  Published item also needs `academic.publish`. Both permissions are delegable; none is seeded to a role.
+- **Class scope:** every read and write resolves the item's class from the database and asks `IClassAccessService`
+  (owned by Security); out of scope is the level's 404. The development implementation (every authenticated session
+  sees every class) is replaced in S4.
+- **Concurrency:** one lock per class, `SELECT … FOR NO KEY UPDATE` on the class row, taken first in every academic
+  write transaction; every check on committed state follows it. Versions are PostgreSQL `xmin` as opaque strings.
+- **Audit:** the ten `academic.*` actions are written in the same transaction as the change; failures and no-ops write
+  nothing.
+- **No Redis cache** in L1 (decision B4); student browsing and its cache come after S4.
+
+## 5. Administration frontend (L1.3)
+
+The admin pages under `/admin/academic` apply these rules as presentation only; the API stays the authority. Under
+an Archived direct parent, Add and Change order are not offered (Rules A and B). Refusals because of a higher
+Archived ancestor come from the API (`academic.node.parent_archived`). Publish actions are offered only with
+`academic.publish`. Delete is offered only for a never-published Draft. The design, files and tests are in
+[frontend-architecture.md §5.9](../architecture/frontend-architecture.md#59-admin--academic-structure-l13).
+
+## 6. Implementation
+
+- **Backend (Clean Architecture, decision I3):** the module folder `Academic/` exists in Domain (`AcademicNode`,
+  `Subject`, `Chapter`, `Topic`, `Subtopic`, `Class`, `CurriculumEdition`, `AcademicTranslation`, enums), Application
+  (`Academic/Subjects/`, `Academic/Hierarchy/`, `Academic/Common/`, `AcademicErrors`, `AcademicAuditEvents`), Contracts
+  (`Academic/AcademicContracts.cs`), Infrastructure (`Academic/`: `AcademicNodeRepository`, `AcademicReadQueries`,
+  `AcademicHierarchyReadQueries`; EF configurations in `Persistence/Configurations/Academic/`) and API
+  (`Controllers/V1/Academic/`: `AcademicReferenceController`, `SubjectsController`, `AcademicHierarchyController`). Application uses only purpose-built interfaces: `IAcademicNodeRepository`, `IAcademicReadQueries` and
+  `IAcademicReferenceCheck` (no implementation is registered yet, so nothing counts as referenced until learning
+  content exists in L2). Class scope comes from Security's `IClassAccessService`; today the registered
+  `UnscopedClassAccessService` lets every authenticated session see every class, and S4 replaces it.
+- **Database:** schema `academic`, migration M3 `20261113091934_Academic_Initial`, 11 tables: `classes` (8 seeded rows,
+  fixed ids `00000000-0000-7000-8000-0000000010NN` for grade NN), `curriculum_editions` (the seeded `NCTB-BN-INITIAL`),
+  `subjects`, `subject_groups`, `chapters`, `topics`, `subtopics` and one `<level>_translations` table per level.
+  Versions are PostgreSQL `xmin`. M3 also adds the permissions `academic.manage` (`…0109`) and `academic.publish`
+  (`…0110`); no role mapping is seeded. **M2 and M3 are not applied to the owner's local `learning_platform`
+  database** (separate approval with verified backups); every verification so far used disposable databases.
+- **Errors:** 21 stable `academic.*` codes (bn/en), listed with their status codes in
+  [docs/api/README.md](../api/README.md). **Audit:** 10 `academic.*` actions; the entity types `subject`, `chapter`,
+  `topic`, `subtopic` and `class` (subject reordering).
+- **Frontend:** `frontend/src/features/academic/` and the routes under `app/[locale]/admin/academic/` (section 5).
+
+## 7. API surface
+
+47 endpoints under `/api/v1/academic/`, all requiring a session and `academic.manage` (writes also the anti-forgery
+token and an allowed `Origin`):
+
+- the editions and Classes 5–12 (read-only reference data);
+- per level: list children (paged, filters), create (a Draft at the end of its parent's list, at most 100 children),
+  detail with `ancestors`, translations add/replace/remove, publish/unpublish (also `academic.publish`),
+  archive/restore (archiving a Published item also needs `academic.publish`), soft delete, reorder (the complete sibling
+  list with versions);
+- subjects additionally: code and groups (`PUT /subjects/{id}`).
+
+The complete table with request bodies and error codes is in [docs/api/README.md](../api/README.md); it was
+cross-checked against the controllers and the real API in L1.4.
+
+## 8. Verification
+
+- **Backend (L1.1–L1.2b.1, plus the L1.3 Rule A test):** unit and integration tests on disposable Testcontainers
+  databases: the domain rules, every endpoint, Rules A and B on every level, permissions and class scope, versions and
+  concurrency (the class lock), audit events and their rollback with the change, validation error shapes.
+- **Frontend (L1.3):** unit tests and browser tests against the test-only stub API (desktop and mobile), including the
+  M1 regression tests.
+- **Real API (L1.4, 2026-11-18):** `frontend/tests/e2e/integration/real-api-academic.spec.ts` (14 tests) runs the L1.3
+  pages against the real API on DISPOSABLE infrastructure only (throwaway PostgreSQL and Redis containers, all six
+  migrations, a throwaway JWT key and Data Protection certificate, fake accounts through `LP_IT_ACCOUNTS`). It covers:
+  - the SuperAdmin's real second sign-in step;
+  - an AcademicAdmin without academic permissions (404 page, no menu entry, `403` from the API), with `academic.manage`
+    only (editing, no publishing; `403` for publish and for archiving a Published item) and with both permissions;
+  - the seeded edition and Classes 5–12 in English and Bangla;
+  - subjects in Classes 6 and 9: form validation; a taken code (its message in the dialog); groups; on the API,
+    `422 academic.subject.groups_not_allowed` and `400 validation.failed` with `errors.code`; a code change that keeps a
+    Class 9 subject's groups (checked on the API; review M1);
+  - the Subject → Chapter → Topic → Subtopic chain, the location trail and `HiddenByAncestor`;
+  - translations: add and remove (checked on the API); the required language of a Published item and a concurrent
+    change in a second tab (both through their messages in the interface);
+  - publish, unpublish, archive (read-only), restore and soft delete (a 404 on the API afterwards);
+    `422 academic.node.previously_published` (asserted on the API) and `has_children` (its message);
+  - Rule A: create, publish and restore below an archived ancestor are refused (through the refusal messages in the
+    interface). Rule B, asserted on the API: `422 academic.node.parent_archived` under an archived direct parent, `200`
+    under a Draft parent with an archived grandparent;
+  - reordering with the keyboard (the new order checked on the API) and a stale-version
+    `409 academic.node.version_conflict` (asserted on the API);
+  - `403 auth.csrf_invalid` and `403 auth.origin_invalid` on academic writes (asserted on the API), with nothing
+    changed;
+  - the audit actions: the API holds events for all 10 academic actions (filtered by action only, so events of earlier
+    runs also count); the Audit log page explicitly shows 2 English labels (`academic.node_created`,
+    `academic.children_reordered`) and the `subject` entity type. The other labels and the Bangla labels are covered
+    by the frontend unit tests, not by the real-API run;
+  - the Bangla interface and a Bangla error, and the fallback marker in both languages;
+  - zero CSP violations on every page.
+
+  Where only a message was checked, the message proves the API's error code; the HTTP statuses of those cases come from
+  the API contract ([docs/api/README.md](../api/README.md)) and the backend integration tests. The role permissions
+  the spec changes are restored afterwards, and each run creates its own uniquely named items. The API's sign-in limits
+  are fixed windows (5 per account per 5 minutes, 10 per IP per minute), so **a complete real-API run should start at
+  least 5 minutes after the previous run ended**.
+- **L1.4 review and closure:** the independent review was PASS WITH FOLLOW-UPS. L1.4 was accepted and **L1 was formally
+  closed on 2026-11-18**. The review's open findings (L1–L5, I1–I6) are recorded in
+  [PROJECT_STATUS.md](../../PROJECT_STATUS.md) ("L1.4" and "L1 closure").
+
+## 9. Out of scope and open follow-ups
+
+- **Not part of L1:** student browsing and its Redis tree cache (decision B4, after S4); class assignment (S4);
+  subscriptions; academic sessions; the NCTB English Version, Cambridge and Edexcel; learning content (L2–L9).
+- **Open follow-ups** (L1 is closed; these remain open): recorded in [PROJECT_STATUS.md](../../PROJECT_STATUS.md)
+  ("L1 closure"): the deferred L1.3 review findings (M2, L1–L8, I1, I3, N1–N6), the L1.4 review findings (L1–L5,
+  I1–I6), the Next.js security-upgrade decision, the decision on applying M2 and M3 locally, the Git commit of the L1
+  work, `IAcademicTreeReader` (with its first consumer), the
+  test-duration optimization, a native review of the Bangla class labels, and the S4 note (a composition test that the
+  registered `IClassAccessService` is no longer the unscoped development implementation).
