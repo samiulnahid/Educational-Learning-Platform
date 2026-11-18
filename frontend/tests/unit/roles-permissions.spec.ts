@@ -52,6 +52,8 @@ const CATALOG: PermissionResponse[] = [
   ["audit.read", "audit", false],
   ["marketing.manage", "marketing", true],
   ["settings.manage", "settings", false],
+  ["academic.manage", "academic", true],
+  ["academic.publish", "academic", true],
 ].map(([code, group, isDelegable], index) => ({
   id: `00000000-0000-7000-8000-${String(101 + index).padStart(12, "0")}`,
   code: code as string,
@@ -212,6 +214,7 @@ test.describe("groupPermissions", () => {
       ["audit", ["audit.read"]],
       ["marketing", ["marketing.manage"]],
       ["settings", ["settings.manage"]],
+      ["academic", ["academic.manage", "academic.publish"]],
     ]);
   });
 
@@ -228,13 +231,14 @@ test.describe("groupPermissions", () => {
 });
 
 test.describe("not effective yet (decision D2)", () => {
-  test("is exactly users.read, users.manage-status and marketing.manage", () => {
+  test("is exactly users.read, users.manage-status and marketing.manage (academic is effective since L1.3)", () => {
     expect([...NOT_EFFECTIVE_YET].toSorted()).toEqual([
       "marketing.manage",
       "users.manage-status",
       "users.read",
     ]);
     expect(isNotEffectiveYet("users.read")).toBe(true);
+    expect(isNotEffectiveYet("academic.manage")).toBe(false);
     expect(isNotEffectiveYet("audit.read")).toBe(false);
   });
 

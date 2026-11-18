@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { catalogs, LOCALES, type Locale } from "./support/i18n";
-import { card, expectCardsLoaded, label, openAsSuperAdmin, putPath } from "./support/roles";
+import { card, expectCardsLoaded, GROUPS, label, openAsSuperAdmin, putPath } from "./support/roles";
 import { injectFault, newWorld, setRolePermissions, type Role } from "./support/stub";
 
 /**
@@ -330,7 +330,9 @@ for (const locale of LOCALES) {
       await expect(button(page, locale, role, "save")).toHaveAccessibleDescription(
         roles.form.noChanges,
       );
-      await expect(card(page, locale, role).locator("fieldset > legend")).toHaveCount(6);
+      await expect(card(page, locale, role).locator("fieldset > legend")).toHaveCount(
+        GROUPS.length,
+      );
     }
   });
 }

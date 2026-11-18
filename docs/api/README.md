@@ -11,7 +11,7 @@ Local base URL: `http://localhost:15080`.
 
 - Versioned routes: `/api/v{n}/...`. JSON is camelCase, enums are strings, and dates are ISO 8601 UTC.
 - Success responses are returned unwrapped; lists use `PagedResponse<T>`.
-- Errors are `application/problem+json` (RFC 9457) with `code`, `traceId` and `correlationId`. Validation errors (400, `validation.failed`) also contain an `errors` map keyed by camelCase field name.
+- Errors are `application/problem+json` (RFC 9457) with `code`, `traceId` and `correlationId`. Validation errors (400, `validation.failed`) also contain an `errors` map keyed by camelCase field name. This also holds for values in the route and the query (for example `languageCode` of an academic translation route, `missingLanguage`, `version`): they are validated as request objects before the handler runs (L1.2b).
 - Every response carries `X-Correlation-Id` (sent by the client when safe, otherwise generated).
 - CORS: only explicitly configured origins, with credentials (development: `http://localhost:15300`, `http://localhost:15400`).
 - **Authentication (S1.3):** secure by default; only the endpoints marked anonymous below work without a session. The session is carried by `HttpOnly` cookies (`lp_at`, `lp_rt`) that JavaScript never reads; tokens never appear in a response body. Browsers call with `credentials: "include"`.
@@ -49,10 +49,51 @@ Local base URL: `http://localhost:15080`.
 | POST | `/api/v1/users/{id}/sessions/revoke` | session + `sessions.manage`, CSRF | `RevokedSessionsResponse` | Ends every session of the account; status, stamp and links unchanged. `404`, `422` (own account, SuperAdmin) |
 | GET | `/api/v1/roles` | session + `roles.manage` | `RoleResponse[]` | The four roles in fixed order with `isEditable` and the permissions each holds now (SuperAdmin all, not editable; Student none, not editable) |
 | GET | `/api/v1/permissions` | session + `roles.manage` | `PermissionResponse[]` | The permission catalog in catalog order: `id`, `code`, `group`, `isDelegable`. Labels come from the `bn`/`en` catalogs, keyed by `code` |
-| PUT | `/api/v1/roles/{id}/permissions` | session + `roles.manage`, CSRF | `RoleResponse` | Body `UpdateRolePermissionsRequest`; replaces the complete set of AcademicAdmin or Marketing. `400 validation.failed` (missing list, unknown code, duplicate, more than 8), `404 identity.role.not_found`, `422 identity.role.superadmin_protected` / `identity.role.not_editable` (Student) / `identity.role.permission_not_delegable`. No change: `200`, nothing written or audited |
+| PUT | `/api/v1/roles/{id}/permissions` | session + `roles.manage`, CSRF | `RoleResponse` | Body `UpdateRolePermissionsRequest`; replaces the complete set of AcademicAdmin or Marketing. `400 validation.failed` (missing list, unknown code, duplicate, more entries than the catalog has (10 since L1.1)), `404 identity.role.not_found`, `422 identity.role.superadmin_protected` / `identity.role.not_editable` (Student) / `identity.role.permission_not_delegable`. No change: `200`, nothing written or audited |
 | GET | `/api/v1/audit-logs` | session + `audit.read` (SuperAdmin only) | `AuditLogPageResponse` | Newest first (`occurred_at DESC, id DESC`), summary fields only. Filters (exact, AND): `action`, `outcome`, `actorUserId`, `entityType`, `entityId` (requires `entityType`), `from`/`to` (UTC, inclusive). `pageSize` 1–100 (default 20). **Cursor pagination** (the approved exception to `PagedResponse`): pass `nextCursor` with the same filters; integrity-protected, filter-bound, valid 24 h. `400 validation.failed`, `400 audit.cursor_invalid`, `403` |
 | GET | `/api/v1/audit-logs/{id}` | session + `audit.read` (SuperAdmin only) | `AuditLogDetailResponse` | Every field, including IP address, user agent, correlation id, `changes` and `metadata` (email addresses in those masked, `a***@example.com`). `404 audit.log.not_found`, `403` |
+| GET | `/api/v1/academic/editions` | session + `academic.manage` | `PagedResponse<CurriculumEditionResponse>` | L1.2a. The curriculum editions (one provisional NCTB Bangla Version edition, `NCTB-BN-INITIAL`), ordered by code |
+| GET | `/api/v1/academic/classes` | session + `academic.manage` | `PagedResponse<ClassSummaryResponse>` | L1.2a. Classes 5–12 in the caller's class scope, with non-deleted subject counts by status; optional `editionId` |
+| GET | `/api/v1/academic/classes/{classId}/subjects` | session + `academic.manage` | `PagedResponse<AcademicNodeSummaryResponse>` | L1.2a. In display order; filters `editionId`, `status`, `group`, `missingLanguage`; `page`, `pageSize` (1–100). `404 academic.class.not_found` |
+| POST | `/api/v1/academic/classes/{classId}/subjects` | session + `academic.manage`, CSRF | `201 AcademicNodeDetailResponse` | L1.2a. Body `CreateSubjectRequest`; a Draft at the end of the list. `400`, `404 academic.class.not_found` / `academic.edition.not_found`, `409 academic.subject.code_taken`, `422 academic.edition.not_active` / `academic.subject.groups_not_allowed` (below Class 9) / `academic.node.child_limit_reached` (100) |
+| PUT | `/api/v1/academic/classes/{classId}/subjects/order` | session + `academic.manage`, CSRF | `PagedResponse<AcademicNodeSummaryResponse>` | L1.2a. Body `ReorderSubjectsRequest`: every non-deleted subject of the edition (Archived included) with its version. `409 academic.reorder.siblings_mismatch` / `academic.node.version_conflict`. Same order: nothing written or audited |
+| GET | `/api/v1/academic/subjects/{id}` | session + `academic.manage` | `AcademicNodeDetailResponse` | L1.2a. `404 academic.subject.not_found` (unknown, deleted or out of class scope) |
+| PUT | `/api/v1/academic/subjects/{id}` | session + `academic.manage`, CSRF | `AcademicNodeDetailResponse` | L1.2a. Body `UpdateSubjectRequest` (code, groups, version; never the class or edition). `409` version or code, `422` archived or groups below Class 9 |
+| PUT | `/api/v1/academic/subjects/{id}/translations/{languageCode}` | session + `academic.manage`, CSRF | `AcademicNodeDetailResponse` | L1.2a. Body `SaveAcademicTranslationRequest`: add (no version) or replace (the translation's version); otherwise `409`. `400` language not enabled, `422` archived |
+| DELETE | `/api/v1/academic/subjects/{id}/translations/{languageCode}?version=` | session + `academic.manage`, CSRF | `AcademicNodeDetailResponse` | L1.2a. `404 academic.translation.not_found`, `409`, `422 academic.translation.required_language` (a required translation of a Published subject) |
+| POST | `/api/v1/academic/subjects/{id}/publish`, `/unpublish` | session + `academic.manage` **and** `academic.publish`, CSRF | `AcademicNodeDetailResponse` | L1.2a. Body `AcademicVersionRequest`. Publish needs the edition-primary and platform-default translations (`422 academic.node.translation_required`); `422 academic.node.invalid_transition` |
+| POST | `/api/v1/academic/subjects/{id}/archive`, `/restore` | session + `academic.manage`, CSRF | `AcademicNodeDetailResponse` | L1.2a. Archiving a Published subject also needs `academic.publish` (`403 auth.forbidden`); `422 academic.node.invalid_transition` |
+| DELETE | `/api/v1/academic/subjects/{id}?version=` | session + `academic.manage`, CSRF | `204` | L1.2a. Soft delete only: a never-published Draft without chapters and not referenced (`422 academic.node.previously_published` / `has_children` / `referenced`); never a hard delete |
+| GET, POST | `/api/v1/academic/subjects/{id}/chapters`, `/chapters/{id}/topics`, `/topics/{id}/subtopics` | session + `academic.manage` (POST: CSRF) | `PagedResponse<AcademicNodeSummaryResponse>`; POST `201 AcademicNodeDetailResponse` | L1.2b. The children of a parent in display order (filters `status`, `missingLanguage`; `page`, `pageSize` 1–100). POST body `CreateAcademicNodeRequest` (translations): a Draft at the end. `404` of the parent's level (`academic.subject.not_found`, `academic.chapter.not_found`, `academic.topic.not_found`; also out of class scope), `422 academic.node.parent_archived` (the parent or ANY ancestor is Archived, Rule A) / `academic.edition.not_active` / `academic.node.child_limit_reached` (100) |
+| PUT | `/api/v1/academic/subjects/{id}/chapters/order`, `/chapters/{id}/topics/order`, `/topics/{id}/subtopics/order` | session + `academic.manage`, CSRF | `PagedResponse<AcademicNodeSummaryResponse>` | L1.2b. Body `ReorderAcademicNodesRequest`: every non-deleted child (Archived included) with its version. `409 academic.reorder.siblings_mismatch` / `academic.node.version_conflict`; `422 academic.node.parent_archived` when the DIRECT parent is Archived (Rule B; a higher Archived ancestor does not prevent it). Same order: nothing written or audited |
+| GET | `/api/v1/academic/chapters/{id}`, `/topics/{id}`, `/subtopics/{id}` | session + `academic.manage` | `AcademicNodeDetailResponse` | L1.2b. With `ancestors` (subject first). `404` of the level |
+| PUT, DELETE | `/api/v1/academic/{chapters\|topics\|subtopics}/{id}/translations/{languageCode}` | session + `academic.manage`, CSRF | `AcademicNodeDetailResponse` | L1.2b. As for subjects: add (no version) or replace (its version), remove (`?version=`); `409`, `422 academic.node.archived_read_only` / `academic.translation.required_language` |
+| POST | `/api/v1/academic/{chapters\|topics\|subtopics}/{id}/publish`, `/unpublish`, `/archive`, `/restore` | as for subjects (publish and unpublish also `academic.publish`; archiving a Published item also needs it) | `AcademicNodeDetailResponse` | L1.2b. Publish needs the required translations; publish and restore are refused when the parent or ANY ancestor is Archived (`422 academic.node.parent_archived`, Rule A). A Published item under a non-Published ancestor has `visibility` `HiddenByAncestor` |
+| DELETE | `/api/v1/academic/{chapters\|topics\|subtopics}/{id}?version=` | session + `academic.manage`, CSRF | `204` | L1.2b. Soft delete of a never-published Draft without children and not referenced; never a hard delete |
 | PUT | `/api/v1/me/language` | session, CSRF (20/min) | `LanguagePreferenceResponse` | Body `UpdateLanguageRequest` (`bn`, `en` or `null`; enabled languages only) |
+
+**Academic endpoints, cross-checked in L1.4 (2026-11-18):** the rows above cover all 47 academic routes of
+`AcademicReferenceController`, `SubjectsController` and `AcademicHierarchyController`. The real API (disposable
+infrastructure) behaved as documented for every case exercised by
+`frontend/tests/e2e/integration/real-api-academic.spec.ts`.
+
+- **Status and code asserted on the API:**
+  - `403 auth.forbidden` without `academic.manage`, for publish without `academic.publish`, and for archiving a
+    Published item without it;
+  - `400 validation.failed` with `errors.code`;
+  - `422 academic.subject.groups_not_allowed`;
+  - `422 academic.node.previously_published`;
+  - `422 academic.node.parent_archived` for a reorder under an archived direct parent (Rule B), and `200` under a Draft
+    parent with an archived grandparent;
+  - `409 academic.node.version_conflict` for a stale reorder;
+  - `403 auth.csrf_invalid` and `403 auth.origin_invalid` on academic writes;
+  - `201` for every create.
+- **Checked only through the localized message in the interface** (that is, the error code; the statuses listed in the
+  table come from this contract and the backend integration tests): `academic.subject.code_taken`,
+  `academic.translation.required_language`, `academic.node.version_conflict` for a translation,
+  `academic.node.has_children`, and `academic.node.parent_archived` for create, publish and restore (Rule A).
+
+No contract change was needed.
 
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 

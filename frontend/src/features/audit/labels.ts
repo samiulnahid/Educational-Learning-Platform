@@ -5,8 +5,18 @@
  * is shown as itself, marked `translate="no"` and `lang="en"`.
  */
 
-/** The 20 action codes the backend writes today (PROJECT_STATUS.md, S2.3), sorted. */
+/** The 30 action codes the backend writes today (PROJECT_STATUS.md: S2.3, plus the 10 academic ones of L1.2), sorted. */
 export const AUDIT_ACTIONS = [
+  "academic.children_reordered",
+  "academic.node_archived",
+  "academic.node_created",
+  "academic.node_deleted",
+  "academic.node_published",
+  "academic.node_restored",
+  "academic.node_unpublished",
+  "academic.node_updated",
+  "academic.translation_removed",
+  "academic.translation_saved",
   "auth.lockout",
   "auth.other_sessions_revoked",
   "auth.password_changed",
@@ -37,7 +47,15 @@ export const AUDIT_OUTCOMES = ["Success", "Failure"] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
 
 /** The entity types the backend writes today. */
-export const AUDIT_ENTITY_TYPES = ["user", "role"] as const;
+export const AUDIT_ENTITY_TYPES = [
+  "user",
+  "role",
+  "subject",
+  "chapter",
+  "topic",
+  "subtopic",
+  "class",
+] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];
 

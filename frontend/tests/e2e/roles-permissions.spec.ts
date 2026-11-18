@@ -189,7 +189,7 @@ test.describe("presentation", () => {
       for (const role of ["AcademicAdmin", "Marketing"] as const) {
         const region = card(page, locale, role);
         const boxes = region.getByRole("checkbox");
-        await expect(boxes).toHaveCount(8);
+        await expect(boxes).toHaveCount(CATALOG.length);
         await expect(boxes).toHaveText(CATALOG.map(() => ""));
         expect(await accessibleNames(boxes)).toEqual(CATALOG.map(([code]) => label(locale, code)));
         for (const [code, , delegable] of CATALOG) {
@@ -222,7 +222,7 @@ test.describe("presentation", () => {
     const { roles } = catalogs.en;
     const region = card(page, "en", "SuperAdmin");
     const boxes = region.getByRole("checkbox");
-    await expect(boxes).toHaveCount(8);
+    await expect(boxes).toHaveCount(CATALOG.length);
     for (const box of await boxes.all()) {
       await expect(box).toBeChecked();
       await expect(box).toBeDisabled();
@@ -253,7 +253,7 @@ test.describe("presentation", () => {
         const region = card(page, locale, role);
         await expect(region.getByText(roles.badges.superAdminOnly, { exact: true })).toHaveCount(5);
         await expect(region.getByText(roles.badges.notEffectiveYet, { exact: true })).toHaveCount(
-          3,
+          NOT_EFFECTIVE_YET.length,
         );
         for (const [code, , delegable] of CATALOG) {
           const box = region.getByRole("checkbox", { name: label(locale, code), exact: true });

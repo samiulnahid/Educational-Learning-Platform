@@ -37,6 +37,7 @@ import { createServer } from "node:http";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import { DEFAULT_E2E_PORT, DEFAULT_STUB_API_PORT, resolvePort } from "../../../scripts/ports.mjs";
+import { createAcademicStub } from "./stub-academic.mjs";
 
 if (process.env.LP_STUB_API !== "test-only") {
   console.error(
@@ -87,6 +88,8 @@ const CATALOG = [
   ["audit.read", "audit", false],
   ["marketing.manage", "marketing", true],
   ["settings.manage", "settings", false],
+  ["academic.manage", "academic", true],
+  ["academic.publish", "academic", true],
 ].map(([code, group, isDelegable], index) => ({
   id: `00000000-0000-7000-8000-000000000${101 + index}`,
   code,
@@ -1196,6 +1199,17 @@ async function control(req, res, url) {
   problem(res, 404, "stub.not_found");
 }
 
+const academic = createAcademicStub({
+  worldOf,
+  users,
+  sessionFromAccess,
+  verifyStateChange,
+  permissionsOf,
+  send,
+  problem,
+  readJson,
+});
+
 async function handle(req, res) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   if (url.pathname.startsWith("/__stub/")) return control(req, res, url);
@@ -1247,8 +1261,11 @@ async function handle(req, res) {
   const fault = callerWorld ? takeFault(callerWorld, req.method, url.pathname) : undefined;
   const roleMatch = /^\/api\/v1\/roles\/([^/]+)\/permissions$/.exec(url.pathname);
   const auditMatch = /^\/api\/v1\/audit-logs(?:\/([^/]+))?$/.exec(url.pathname);
-  const route =
-    req.method === "PUT" && roleMatch
+  // L1.3: the academic administration API (stub-academic.mjs).
+  const academicPath = url.pathname.startsWith("/api/v1/academic/");
+  const route = academicPath
+    ? (target) => academic(req, target, cookies, url)
+    : req.method === "PUT" && roleMatch
       ? (target) => updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
       : req.method === "GET" && auditMatch
         ? (target) =>
@@ -1257,7 +1274,7 @@ async function handle(req, res) {
               : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
         : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
   if (fault && (await applyFault(fault, req, res, route))) return;
-  if ((req.method === "PUT" && roleMatch) || (req.method === "GET" && auditMatch)) {
+  if ((req.method === "PUT" && roleMatch) || (req.method === "GET" && auditMatch) || academicPath) {
     return route(res);
   }
 

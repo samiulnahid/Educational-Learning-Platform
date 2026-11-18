@@ -20,7 +20,6 @@ public sealed class TwoFactorSchemaApiFactory : ContainersApiFactory;
 public sealed class TwoFactorSchemaTests(TwoFactorSchemaApiFactory factory) : IClassFixture<TwoFactorSchemaApiFactory>
 {
     private const string RolePermissionsMigration = "20261111173147_Identity_RolePermissions";
-    private const string TwoFactorMigration = "20261112115626_Identity_TwoFactor";
     private static readonly string Hash = new('a', 64);   // 32 bytes as hex
     private static readonly string Short = new('a', 62);  // 31 bytes
 
@@ -41,7 +40,8 @@ public sealed class TwoFactorSchemaTests(TwoFactorSchemaApiFactory factory) : IC
             Assert.Equal(before, await Scalar($"SELECT email || '|' || security_stamp || '|' || role_id FROM identity.users WHERE id = '{account.Id}'"));
             Assert.Equal("1", await Scalar($"SELECT count(*) FROM identity.sessions WHERE id = '{session.SessionId}' AND revoked_at IS NULL"));
 
-            await migrator.MigrateAsync(TwoFactorMigration);
+            // Up through the latest migration (M2, then M3 Academic_Initial, which does not touch these rows).
+            await migrator.MigrateAsync();
         }
 
         // Existing rows are untouched by Up: no data is rewritten, and the new column starts empty.

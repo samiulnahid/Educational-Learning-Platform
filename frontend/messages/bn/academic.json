@@ -1,0 +1,226 @@
+{
+  "actions": {
+    "cancel": "বাতিল",
+    "close": "বন্ধ করুন"
+  },
+  "page": {
+    "metaTitle": "একাডেমিক কাঠামো",
+    "title": "একাডেমিক কাঠামো",
+    "description": "পাঠ্যক্রমের শ্রেণি, বিষয়, অধ্যায়, টপিক ও সাব-টপিক। প্রতিটি পরিবর্তন সার্ভার যাচাই করে।"
+  },
+  "overview": {
+    "editionTitle": "পাঠ্যক্রম সংস্করণ",
+    "classesTitle": "শ্রেণি",
+    "noClasses": "আপনার জন্য কোনো শ্রেণি নেই।",
+    "provisional": "অস্থায়ী",
+    "primaryLanguage": "বিষয়বস্তুর ভাষা: {language}",
+    "provisionalDescription": "এটি অভ্যন্তরীণ কাজের সংস্করণ; এনসিটিবির আনুষ্ঠানিক সংস্করণের তথ্য এখনো যোগ করা হয়নি।",
+    "scopeNote": "শুধু এনসিটিবি বাংলা ভার্সন।",
+    "counts": "খসড়া {draft, number, integer} · প্রকাশিত {published, number, integer} · আর্কাইভ {archived, number, integer}",
+    "groupsAvailable": "বিষয় বিজ্ঞান, ব্যবসায় শিক্ষা বা মানবিক বিভাগের হতে পারে।"
+  },
+  "class": {
+    "description": "এই শ্রেণির বিষয়গুলো, তাদের ক্রম অনুযায়ী।"
+  },
+  "editions": {
+    "NCTB-BN-INITIAL": "এনসিটিবি বাংলা ভার্সন — প্রাথমিক সংস্করণ"
+  },
+  "classes": {
+    "grade5": "পঞ্চম শ্রেণি",
+    "grade6": "ষষ্ঠ শ্রেণি",
+    "grade7": "সপ্তম শ্রেণি",
+    "grade8": "অষ্টম শ্রেণি",
+    "grade9": "নবম শ্রেণি",
+    "grade10": "দশম শ্রেণি",
+    "grade11": "একাদশ শ্রেণি",
+    "grade12": "দ্বাদশ শ্রেণি"
+  },
+  "kinds": {
+    "Subject": "বিষয়",
+    "Chapter": "অধ্যায়",
+    "Topic": "টপিক",
+    "Subtopic": "সাব-টপিক"
+  },
+  "kindsPlural": {
+    "Subject": "বিষয়সমূহ",
+    "Chapter": "অধ্যায়সমূহ",
+    "Topic": "টপিকসমূহ",
+    "Subtopic": "সাব-টপিকসমূহ"
+  },
+  "status": {
+    "Draft": "খসড়া",
+    "Published": "প্রকাশিত",
+    "Archived": "আর্কাইভ করা"
+  },
+  "visibility": {
+    "Visible": "শিক্ষার্থীরা দেখতে পাবে",
+    "HiddenByAncestor": "উপরের আইটেমের কারণে লুকানো",
+    "NotPublished": "শিক্ষার্থীরা দেখতে পাবে না",
+    "VisibleHelp": "এই আইটেম এবং এর উপরের সব আইটেম প্রকাশিত।",
+    "HiddenByAncestorHelp": "প্রকাশিত, কিন্তু উপরের একটি আইটেম প্রকাশিত নয়, তাই শিক্ষার্থীরা এটি দেখবে না।",
+    "NotPublishedHelp": "শুধু প্রকাশিত আইটেম শিক্ষার্থীরা দেখতে পারে।"
+  },
+  "groups": {
+    "Science": "বিজ্ঞান",
+    "BusinessStudies": "ব্যবসায় শিক্ষা",
+    "Humanities": "মানবিক"
+  },
+  "languages": {
+    "bn": "বাংলা",
+    "en": "ইংরেজি"
+  },
+  "states": {
+    "loading": "একাডেমিক কাঠামো লোড হচ্ছে…",
+    "loadErrorTitle": "একাডেমিক কাঠামো লোড করা যায়নি",
+    "notFoundTitle": "{kind} পাওয়া যায়নি",
+    "classNotFoundTitle": "শ্রেণি পাওয়া যায়নি",
+    "empty": "এখনো কোনো {kinds} নেই।",
+    "emptyFiltered": "ফিল্টারের সাথে কিছু মেলেনি।"
+  },
+  "list": {
+    "filters": "ফিল্টার",
+    "status": "অবস্থা",
+    "statusAll": "সব অবস্থা",
+    "group": "বিভাগ",
+    "groupAll": "সব বিভাগ",
+    "missingLanguage": "অনুবাদ",
+    "missingLanguageAll": "সব অনুবাদ",
+    "missingLanguageOption": "{language} নেই",
+    "untitled": "নামহীন",
+    "position": "ক্রম {position, number, integer}",
+    "shownIn": "{language} ভাষায় দেখানো হচ্ছে",
+    "groups": "বিভাগ: {groups}",
+    "commonToAllGroups": "সব বিভাগের জন্য সাধারণ",
+    "childCount": "{kind}: {count, number, integer}",
+    "total": "মোট {count, number, integer}টি আইটেম",
+    "pagination": "পৃষ্ঠা",
+    "previous": "আগের",
+    "next": "পরের",
+    "pageOf": "পৃষ্ঠা {page, number, integer} / {pages, number, integer} (মোট {count, number, integer}টি)",
+    "parentArchived": "এই আইটেম আর্কাইভ করা: এর নিচে কিছু যোগ করা যায় না এবং এর আইটেমগুলোর ক্রম বদলানো যায় না। আগে এটি পুনরুদ্ধার করুন।"
+  },
+  "reorder": {
+    "start": "ক্রম পরিবর্তন",
+    "saved": "নতুন ক্রম সংরক্ষণ করা হয়েছে।",
+    "description": "তীর বা ক্রম নম্বর দিয়ে আইটেম সরান, তারপর পুরো ক্রম সংরক্ষণ করুন।",
+    "moved": "{name} এখন {count, number, integer}টির মধ্যে {position, number, integer} নম্বরে।",
+    "listLabel": "নতুন ক্রম",
+    "moveUp": "{name} উপরে সরান",
+    "moveDown": "{name} নিচে সরান",
+    "position": "{name}-এর ক্রম",
+    "save": "ক্রম সংরক্ষণ করুন"
+  },
+  "create": {
+    "add": "{kind} যোগ করুন",
+    "title": "নতুন {kind}",
+    "description": "এটি তালিকার শেষে খসড়া হিসেবে তৈরি হবে। প্রকাশ করতে বাংলা নাম প্রয়োজন।",
+    "code": "বিষয়ের কোড",
+    "codeDescription": "সর্বোচ্চ ৩০টি অক্ষর, সংখ্যা বা হাইফেন, যেমন PHY বা 136। শ্রেণির মধ্যে অনন্য।",
+    "groups": "বিভাগ",
+    "groupsDescription": "বিষয়টি সব বিভাগের জন্য সাধারণ হলে কোনোটি নির্বাচন করবেন না।",
+    "bnName": "বাংলায় নাম",
+    "bnDescription": "বাংলায় বিবরণ",
+    "enName": "ইংরেজিতে নাম",
+    "enOptional": "ঐচ্ছিক।",
+    "enDescription": "ইংরেজিতে বিবরণ",
+    "submit": "তৈরি করুন",
+    "submitting": "তৈরি হচ্ছে…",
+    "created": "“{name}” খসড়া হিসেবে তৈরি হয়েছে।"
+  },
+  "node": {
+    "requiredMissing": "প্রকাশের জন্য প্রয়োজন: {languages}",
+    "missing": "অনুবাদ নেই: {languages}",
+    "complete": "সব অনুবাদ আছে",
+    "stateLabel": "অবস্থা",
+    "visibilityHelpTitle": "দৃশ্যমানতা",
+    "firstPublishedAt": "প্রথম প্রকাশ",
+    "never": "কখনো না"
+  },
+  "translations": {
+    "title": "অনুবাদ",
+    "description": "প্রতিটি ভাষায় আইটেমের নাম ও বিবরণ। প্রকাশের জন্য বাংলা প্রয়োজন; ইংরেজি ঐচ্ছিক।",
+    "saved": "{language} অনুবাদ সংরক্ষণ করা হয়েছে।",
+    "formLabel": "{language} অনুবাদ",
+    "required": "প্রকাশের জন্য প্রয়োজন",
+    "notAdded": "এখনো যোগ করা হয়নি",
+    "name": "নাম",
+    "descriptionLabel": "বিবরণ",
+    "archivedReadOnly": "আর্কাইভ করা আইটেম পরিবর্তন করা যায় না। আগে পুনরুদ্ধার করুন।",
+    "save": "{language} সংরক্ষণ করুন",
+    "add": "{language} যোগ করুন",
+    "remove": "{language} সরান",
+    "removeTitle": "{language} অনুবাদ সরাবেন?",
+    "removeDescription": "এই ভাষার নাম ও বিবরণ মুছে যাবে। পরে আবার যোগ করতে পারবেন।",
+    "removeConfirm": "সরান"
+  },
+  "lifecycle": {
+    "title": "অবস্থা",
+    "publish": "প্রকাশ করুন",
+    "unpublish": "অপ্রকাশিত করুন",
+    "archive": "আর্কাইভ করুন",
+    "restore": "পুনরুদ্ধার করুন",
+    "delete": "মুছে ফেলুন",
+    "done": {
+      "publish": "{kind} প্রকাশ করা হয়েছে।",
+      "unpublish": "{kind} আবার খসড়া হয়েছে।",
+      "archive": "{kind} আর্কাইভ করা হয়েছে।",
+      "restore": "{kind} খসড়া হিসেবে পুনরুদ্ধার করা হয়েছে।"
+    },
+    "explain": {
+      "Draft": "খসড়া শিক্ষার্থীদের দেখানো হয় না। প্রকাশ করতে বাংলা অনুবাদ প্রয়োজন।",
+      "Published": "প্রকাশিত। উপরের সব আইটেম প্রকাশিত হলে শিক্ষার্থীরা এটি দেখবে।",
+      "Archived": "আর্কাইভ করা আইটেম শুধু দেখা যায় এবং লুকানো থাকে। আবার পরিবর্তন করতে পুনরুদ্ধার করুন।"
+    },
+    "confirm": {
+      "unpublishTitle": "এই {kind} অপ্রকাশিত করবেন?",
+      "unpublishDescription": "এটি খসড়া হবে এবং আর শিক্ষার্থীদের দেখানো হবে না। এর নিচের আইটেমগুলো তাদের নিজের অবস্থায় থাকবে।",
+      "archiveTitle": "এই {kind} আর্কাইভ করবেন?",
+      "archiveDescription": "এটি শুধু দেখা যাবে ও লুকানো থাকবে; এর নিচে কিছু যোগ করা যাবে না। নিচের আইটেমগুলো তাদের নিজের অবস্থায় থাকবে। পরে পুনরুদ্ধার করতে পারবেন।",
+      "deleteTitle": "এই {kind} মুছে ফেলবেন?",
+      "deleteDescription": "শুধু কখনো প্রকাশিত হয়নি এবং নিচে কিছু নেই এমন খসড়া মুছে ফেলা যায়।"
+    },
+    "publishPermissionNeeded": "প্রকাশ, অপ্রকাশ এবং প্রকাশিত আইটেম আর্কাইভ করতে প্রকাশের অনুমতি প্রয়োজন।"
+  },
+  "settings": {
+    "title": "কোড ও বিভাগ",
+    "saved": "কোড ও বিভাগ সংরক্ষণ করা হয়েছে।",
+    "noGroups": "বিষয়ের বিভাগ শুধু নবম থেকে দ্বাদশ শ্রেণির জন্য।",
+    "classLoading": "শ্রেণির তথ্য লোড হচ্ছে। এই শ্রেণিতে বিভাগ আছে কি না জানা গেলে কোড ও বিভাগ সংরক্ষণ করা যাবে।",
+    "classLoadError": "শ্রেণির তথ্য লোড করা যায়নি, তাই এই বিষয়ের বিভাগ থাকতে পারে কি না জানা নেই। শ্রেণির তথ্য লোড না হওয়া পর্যন্ত সংরক্ষণ করা যাবে না।",
+    "classRetry": "শ্রেণির তথ্য আবার লোড করুন",
+    "save": "কোড ও বিভাগ সংরক্ষণ করুন"
+  },
+  "trail": {
+    "label": "একাডেমিক কাঠামোতে অবস্থান"
+  },
+  "validation": {
+    "nameRequired": "একটি নাম লিখুন।",
+    "nameTooLong": "সর্বোচ্চ ২০০ অক্ষর ব্যবহার করুন।",
+    "descriptionTooLong": "সর্বোচ্চ ২,০০০ অক্ষর ব্যবহার করুন।",
+    "codeRequired": "বিষয়ের কোড লিখুন।",
+    "codeInvalid": "সর্বোচ্চ ৩০টি অক্ষর, সংখ্যা বা হাইফেন ব্যবহার করুন; শুরুতে অক্ষর বা সংখ্যা।"
+  },
+  "errors": {
+    "academic_class_not_found": "এই শ্রেণি নেই বা আপনার জন্য উপলব্ধ নয়।",
+    "academic_edition_not_found": "পাঠ্যক্রম সংস্করণটি নেই।",
+    "academic_edition_not_active": "পাঠ্যক্রম সংস্করণটি অবসরপ্রাপ্ত, তাই এর কাঠামো আর পরিবর্তন করা যায় না।",
+    "academic_subject_not_found": "এই বিষয় নেই বা আপনার জন্য উপলব্ধ নয়।",
+    "academic_chapter_not_found": "এই অধ্যায় নেই বা আপনার জন্য উপলব্ধ নয়।",
+    "academic_topic_not_found": "এই টপিক নেই বা আপনার জন্য উপলব্ধ নয়।",
+    "academic_subtopic_not_found": "এই সাব-টপিক নেই বা আপনার জন্য উপলব্ধ নয়।",
+    "academic_node_parent_archived": "উপরের একটি আইটেম আর্কাইভ করা। আর্কাইভ করা আইটেমের নিচে কিছু তৈরি, প্রকাশ, পুনরুদ্ধার বা ক্রম পরিবর্তন করা যায় না; আগে সেটি পুনরুদ্ধার করুন।",
+    "academic_subject_code_taken": "এই শ্রেণির অন্য একটি বিষয়ে এই কোড আছে।",
+    "academic_subject_groups_not_allowed": "বিষয়ের বিভাগ শুধু নবম থেকে দ্বাদশ শ্রেণির জন্য দেওয়া যায়।",
+    "academic_node_version_conflict": "এর মধ্যে অন্য কেউ এটি পরিবর্তন করেছেন। সর্বশেষ সংস্করণ এখন দেখানো হচ্ছে; দেখে নিয়ে আবার চেষ্টা করুন।",
+    "academic_node_invalid_transition": "এই মুহূর্তে এই অবস্থা পরিবর্তন সম্ভব নয়।",
+    "academic_node_translation_required": "বাংলা অনুবাদ থাকলেই কেবল এটি প্রকাশ করা যায়।",
+    "academic_node_archived_read_only": "আর্কাইভ করা আইটেম পরিবর্তন করা যায় না। আগে পুনরুদ্ধার করুন।",
+    "academic_node_has_children": "এর নিচে এখনো আইটেম আছে, তাই মুছে ফেলা যায় না।",
+    "academic_node_previously_published": "একবার প্রকাশিত হয়েছে এমন আইটেম মুছে ফেলা যায় না। এর বদলে আর্কাইভ করুন।",
+    "academic_node_referenced": "শিক্ষণ বিষয়বস্তু এটি ব্যবহার করছে, তাই মুছে ফেলা যায় না।",
+    "academic_node_child_limit_reached": "এই তালিকায় সর্বোচ্চ ১০০টি আইটেম ইতিমধ্যে আছে।",
+    "academic_translation_not_found": "এই অনুবাদ আর নেই।",
+    "academic_translation_required_language": "আইটেম প্রকাশিত থাকা অবস্থায় বাংলা অনুবাদ প্রয়োজন।",
+    "academic_reorder_siblings_mismatch": "এর মধ্যে তালিকাটি বদলে গেছে। সর্বশেষ তালিকা এখন দেখানো হচ্ছে; আবার সাজান।"
+  }
+}

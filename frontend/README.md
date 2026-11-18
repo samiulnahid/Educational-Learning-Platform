@@ -107,7 +107,10 @@ the connection, an `invalid` non-JSON answer, a `delay`, or `commit-drop`: proce
 is lost). Helpers: `newWorld`, `setRolePermissions`, `rolePermissionsIn`, `injectFault`
 (`tests/e2e/support/stub.ts`) and `tests/e2e/support/roles.ts`. Audit events of a world are set
 with `PUT audit-logs` (`setAuditLogs`; helpers in `tests/e2e/support/audit.ts`), and the request log
-records each request's query string.
+records each request's query string. The academic endpoints (L1.3) are served per world by
+`tests/e2e/support/stub-academic.mjs`, an in-memory mirror of the academic contract (the provisional
+edition, Classes 5–12, the four levels, translations, the lifecycle with Rules A and B, versions and
+the `academic.*` errors); injected faults apply to them too.
 
 `npm run test:e2e:csp-rollback` (`playwright.csp-rollback.config.ts`, `tests/e2e-csp-rollback/`, S2.7 step 3) builds
 the app with the CSP rollback switch `FRONTEND_CSP_MODE=report-only` (its own ports 15410/15490 and stub API) and
@@ -129,6 +132,12 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   never a real or shared database or real people. Student and Marketing accounts cannot be invited yet (S3/S4), so
   disposable test data sets their role after an AcademicAdmin invitation. The local setup is cross-origin; it does
   not prove the production single-host layout.
+- L1.4: `real-api-academic.spec.ts` runs Admin › Academic structure against the real API (permissions, classes,
+  subjects, the hierarchy, translations, the lifecycle, Rules A and B, reordering, CSRF/Origin, audit labels, both
+  languages, CSP). It changes the AcademicAdmin role's stored permissions through the real Roles API and restores
+  them afterwards, and creates uniquely named items on every run. The API's sign-in limits are fixed windows (5
+  per account per 5 minutes, 10 per IP per minute; each complete run signs the AcademicAdmin in 4 times), so start a
+  complete `test:e2e:api` run at least 5 minutes after the previous run ended.
 
 Both e2e builds set `ENABLE_DEV_PAGES=true` and `LOCALE_FALLBACK=bn`. What each spec covers:
 [localization.md §8](../docs/architecture/localization.md#8-testing-and-verification).

@@ -107,8 +107,10 @@ public sealed class IdentityModelDriftTests(ContainersApiFactory factory) : ICla
             FROM pg_attribute a
             JOIN pg_class c ON c.oid = a.attrelid
             JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped
+            WHERE c.relkind = 'r' AND NOT a.attisdropped
               AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+              -- user columns, plus the system column xmin where the model maps it as a concurrency token (L1.1)
+              AND (a.attnum > 0 OR a.attname = 'xmin')
             """;
 
         await using var connection = new NpgsqlConnection(factory.PostgresConnectionString);

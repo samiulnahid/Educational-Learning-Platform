@@ -20,6 +20,7 @@ public sealed class PermissionCatalogStartupCheckTests(PermissionCatalogStartupC
     : IClassFixture<PermissionCatalogStartupCheckContainer>
 {
     private const string SessionStampMigration = "20261105062942_Identity_SessionSecurityStamp";
+    private const string TwoFactorMigration = "20261112115626_Identity_TwoFactor";
 
     [Fact]
     public async Task MatchingCatalog_Starts()
@@ -60,6 +61,23 @@ public sealed class PermissionCatalogStartupCheckTests(PermissionCatalogStartupC
 
         Assert.Contains("does not match the application's catalog", error.Message, StringComparison.Ordinal);
         Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+        AssertSafe(error, connectionString);
+    }
+
+    /// <summary>
+    /// L1.1: a database migrated only to M2 lacks the two academic permissions of M3, so the current build refuses to
+    /// start (the reverse case, an older 8-entry build against an M3 database, is the "not in the application's
+    /// catalog" case above).
+    /// </summary>
+    [Fact]
+    public async Task DatabaseWithoutM3_StopsStartup_AndNamesTheAcademicPermissions()
+    {
+        var connectionString = await NewDatabaseAsync(migrate: true, target: TwoFactorMigration);
+
+        var error = await StartupFailureAsync(connectionString);
+
+        Assert.Contains("academic.manage: missing", error.Message, StringComparison.Ordinal);
+        Assert.Contains("academic.publish: missing", error.Message, StringComparison.Ordinal);
         AssertSafe(error, connectionString);
     }
 

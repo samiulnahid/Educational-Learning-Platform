@@ -27,7 +27,6 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
 {
     private const string SessionStampMigration = "20261105062942_Identity_SessionSecurityStamp";
     private const string RolePermissionsMigration = "20261111173147_Identity_RolePermissions";
-    private const string TwoFactorMigration = "20261112115626_Identity_TwoFactor";
 
     /// <summary>PostgreSQL SQLSTATE <c>generated_always</c> (no named constant in Npgsql).</summary>
     private const string GeneratedAlways = "428C9";
@@ -57,7 +56,7 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
             "SELECT id::text || '|' || code || '|' || \"group\" || '|' || CASE WHEN is_delegable THEN 'True' ELSE 'False' END || '|' || description FROM identity.permissions");
 
         Assert.Equal(expected, actual.OrderBy(row => row, StringComparer.Ordinal).ToList());
-        Assert.Equal(new[] { Permissions.UsersManageStatus, Permissions.UsersRead, Permissions.MarketingManage }.Order(StringComparer.Ordinal),
+        Assert.Equal(new[] { Permissions.UsersManageStatus, Permissions.UsersRead, Permissions.MarketingManage, Permissions.AcademicManage, Permissions.AcademicPublish }.Order(StringComparer.Ordinal),
             (await ListAsync("SELECT code FROM identity.permissions WHERE is_delegable")).Order(StringComparer.Ordinal));
         Assert.Equal(["false"], await ListAsync($"SELECT is_delegable::text FROM identity.permissions WHERE code = '{Permissions.AuditRead}'"));
     }
@@ -170,7 +169,8 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
         Assert.Equal(["0"], await ListAsync("SELECT count(*)::text FROM identity.role_permissions"));
         Assert.Equal(before, await SchemaOutsideTheNewTablesAsync());
 
-        await MigrateAsync(TwoFactorMigration);
+        // Back to the latest migration (M3 Academic_Initial adds the academic permissions) for the other tests.
+        await MigrateAsync(null);
     }
 
     private static TheoryData<Guid, string> Grants(bool delegable)
@@ -207,7 +207,7 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
         ORDER BY 1
         """);
 
-    private async Task MigrateAsync(string target)
+    private async Task MigrateAsync(string? target)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>().MigrateAsync(target);

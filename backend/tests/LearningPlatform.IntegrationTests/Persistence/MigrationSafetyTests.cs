@@ -24,6 +24,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string SessionStampMigration = "20261105062942_Identity_SessionSecurityStamp";
     private const string RolePermissionsMigration = "20261111173147_Identity_RolePermissions";
     private const string TwoFactorMigration = "20261112115626_Identity_TwoFactor";
+    private const string AcademicInitialMigration = "20261113091934_Academic_Initial";
 
     [Fact]
     public async Task RollbackToF4_RemovesOnlyS1Objects_KeepsF4Data_AndCanBeReapplied()
@@ -36,12 +37,13 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
         Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'identity'"));
         Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'audit'"));
+        Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'academic'"));
         Assert.False(await ExistsAsync("SELECT 1 WHERE to_regclass('platform.data_protection_keys') IS NOT NULL"));
         Assert.False(await ExistsAsync("SELECT 1 FROM pg_proc WHERE proname = 'reject_audit_log_change'"));
         Assert.Equal(["bn", "en"], await ListAsync("SELECT code FROM platform.languages ORDER BY sort_order"));
@@ -54,6 +56,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_constraint WHERE conname = 'ck_sessions_security_stamp_hash_length'"));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_constraint WHERE conname = 'ck_two_factor_challenges_lifetime'"));
         Assert.Equal(["4"], await ListAsync("SELECT count(*)::text FROM identity.roles"));
+        Assert.Equal(["8"], await ListAsync("SELECT count(*)::text FROM academic.classes"));
         Assert.Equal(["\"en\""], await ListAsync("SELECT value::text FROM platform.settings WHERE key = 'localization.default_language'"));
     }
 
@@ -75,8 +78,10 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["5"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
-        Assert.Equal(["8"], await ListAsync("SELECT count(*)::text FROM identity.permissions", target));
+        Assert.Equal(["6"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["10"], await ListAsync("SELECT count(*)::text FROM identity.permissions", target));
+        Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'academic'", target));
+        Assert.Equal(["8|1"], await ListAsync("SELECT (SELECT count(*) FROM academic.classes) || '|' || (SELECT count(*) FROM academic.curriculum_editions)", target));
         Assert.Equal(["0"], await ListAsync("SELECT count(*)::text FROM identity.role_permissions", target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'sessions' AND column_name = 'security_stamp_hash' AND is_nullable = 'NO'",

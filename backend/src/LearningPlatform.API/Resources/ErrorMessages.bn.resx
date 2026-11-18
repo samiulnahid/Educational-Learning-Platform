@@ -205,4 +205,130 @@
   <data name="audit.log.not_found.detail" xml:space="preserve">
     <value>অডিট ঘটনাটি নেই।</value>
   </data>
+  <data name="academic.class.not_found.title" xml:space="preserve">
+    <value>পাওয়া যায়নি</value>
+  </data>
+  <data name="academic.class.not_found.detail" xml:space="preserve">
+    <value>শ্রেণিটি নেই।</value>
+  </data>
+  <data name="academic.edition.not_found.title" xml:space="preserve">
+    <value>পাওয়া যায়নি</value>
+  </data>
+  <data name="academic.edition.not_found.detail" xml:space="preserve">
+    <value>পাঠ্যক্রম সংস্করণটি নেই।</value>
+  </data>
+  <data name="academic.edition.not_active.title" xml:space="preserve">
+    <value>সংস্করণ অবসরপ্রাপ্ত</value>
+  </data>
+  <data name="academic.edition.not_active.detail" xml:space="preserve">
+    <value>পাঠ্যক্রম সংস্করণটি অবসরপ্রাপ্ত, তাই এর একাডেমিক কাঠামো আর পরিবর্তন করা যায় না।</value>
+  </data>
+  <data name="academic.subject.not_found.title" xml:space="preserve">
+    <value>পাওয়া যায়নি</value>
+  </data>
+  <data name="academic.subject.not_found.detail" xml:space="preserve">
+    <value>বিষয়টি নেই।</value>
+  </data>
+  <data name="academic.subject.code_taken.title" xml:space="preserve">
+    <value>কোড ইতিমধ্যে ব্যবহৃত</value>
+  </data>
+  <data name="academic.subject.code_taken.detail" xml:space="preserve">
+    <value>এই শ্রেণি ও সংস্করণের অন্য একটি বিষয়ে এই কোড আছে।</value>
+  </data>
+  <data name="academic.subject.groups_not_allowed.title" xml:space="preserve">
+    <value>বিভাগ দেওয়া যায় না</value>
+  </data>
+  <data name="academic.subject.groups_not_allowed.detail" xml:space="preserve">
+    <value>বিষয়ের বিভাগ শুধু নবম থেকে দ্বাদশ শ্রেণির জন্য দেওয়া যায়।</value>
+  </data>
+  <data name="academic.node.version_conflict.title" xml:space="preserve">
+    <value>অন্য কেউ পরিবর্তন করেছেন</value>
+  </data>
+  <data name="academic.node.version_conflict.detail" xml:space="preserve">
+    <value>আপনি লোড করার পর এটি পরিবর্তিত হয়েছে। আবার লোড করে চেষ্টা করুন।</value>
+  </data>
+  <data name="academic.node.invalid_transition.title" xml:space="preserve">
+    <value>অবস্থা পরিবর্তন করা যায় না</value>
+  </data>
+  <data name="academic.node.invalid_transition.detail" xml:space="preserve">
+    <value>বর্তমান অবস্থা থেকে এই পরিবর্তন করা যায় না।</value>
+  </data>
+  <data name="academic.node.translation_required.title" xml:space="preserve">
+    <value>অনুবাদ নেই</value>
+  </data>
+  <data name="academic.node.translation_required.detail" xml:space="preserve">
+    <value>প্রয়োজনীয় অনুবাদ থাকলেই কেবল এটি প্রকাশ করা যায়।</value>
+  </data>
+  <data name="academic.node.archived_read_only.title" xml:space="preserve">
+    <value>আর্কাইভ করা</value>
+  </data>
+  <data name="academic.node.archived_read_only.detail" xml:space="preserve">
+    <value>আর্কাইভ করা কিছু পরিবর্তন করা যায় না। আগে পুনরুদ্ধার করুন।</value>
+  </data>
+  <data name="academic.node.has_children.title" xml:space="preserve">
+    <value>খালি নয়</value>
+  </data>
+  <data name="academic.node.has_children.detail" xml:space="preserve">
+    <value>এর অধীনে এখনো অন্য আইটেম আছে, তাই মুছে ফেলা যায় না।</value>
+  </data>
+  <data name="academic.node.previously_published.title" xml:space="preserve">
+    <value>মুছে ফেলা যায় না</value>
+  </data>
+  <data name="academic.node.previously_published.detail" xml:space="preserve">
+    <value>একবার প্রকাশিত হয়েছে এমন কিছু মুছে ফেলা যায় না। এর বদলে আর্কাইভ করুন।</value>
+  </data>
+  <data name="academic.node.referenced.title" xml:space="preserve">
+    <value>ব্যবহৃত হচ্ছে</value>
+  </data>
+  <data name="academic.node.referenced.detail" xml:space="preserve">
+    <value>শিক্ষণ বিষয়বস্তু এটি ব্যবহার করছে, তাই মুছে ফেলা যায় না।</value>
+  </data>
+  <data name="academic.node.child_limit_reached.title" xml:space="preserve">
+    <value>সীমা পূর্ণ</value>
+  </data>
+  <data name="academic.node.child_limit_reached.detail" xml:space="preserve">
+    <value>এই তালিকায় সর্বোচ্চ ১০০টি আইটেম ইতিমধ্যে আছে।</value>
+  </data>
+  <data name="academic.translation.not_found.title" xml:space="preserve">
+    <value>পাওয়া যায়নি</value>
+  </data>
+  <data name="academic.translation.not_found.detail" xml:space="preserve">
+    <value>এই ভাষায় কোনো অনুবাদ নেই।</value>
+  </data>
+  <data name="academic.translation.required_language.title" xml:space="preserve">
+    <value>অনুবাদ প্রয়োজন</value>
+  </data>
+  <data name="academic.translation.required_language.detail" xml:space="preserve">
+    <value>প্রকাশিত থাকা অবস্থায় এই অনুবাদটি প্রয়োজন।</value>
+  </data>
+  <data name="academic.reorder.siblings_mismatch.title" xml:space="preserve">
+    <value>তালিকা বদলে গেছে</value>
+  </data>
+  <data name="academic.reorder.siblings_mismatch.detail" xml:space="preserve">
+    <value>ক্রম সাজানোর সময় তালিকাটি বদলে গেছে। আবার লোড করে সাজান।</value>
+  </data>
+  <data name="academic.chapter.not_found.title" xml:space="preserve">
+    <value>পাওয়া যায়নি</value>
+  </data>
+  <data name="academic.chapter.not_found.detail" xml:space="preserve">
+    <value>অধ্যায়টি নেই।</value>
+  </data>
+  <data name="academic.topic.not_found.title" xml:space="preserve">
+    <value>পাওয়া যায়নি</value>
+  </data>
+  <data name="academic.topic.not_found.detail" xml:space="preserve">
+    <value>টপিকটি নেই।</value>
+  </data>
+  <data name="academic.subtopic.not_found.title" xml:space="preserve">
+    <value>পাওয়া যায়নি</value>
+  </data>
+  <data name="academic.subtopic.not_found.detail" xml:space="preserve">
+    <value>সাব-টপিকটি নেই।</value>
+  </data>
+  <data name="academic.node.parent_archived.title" xml:space="preserve">
+    <value>উপরের আইটেম আর্কাইভ করা</value>
+  </data>
+  <data name="academic.node.parent_archived.detail" xml:space="preserve">
+    <value>এর উপরের আইটেমটি আর্কাইভ করা আছে। আগে সেটি পুনরুদ্ধার করুন।</value>
+  </data>
 </root>
