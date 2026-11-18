@@ -7,6 +7,8 @@
 export const PERMISSIONS = {
   rolesManage: "roles.manage",
   auditRead: "audit.read",
+  academicManage: "academic.manage",
+  academicPublish: "academic.publish",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

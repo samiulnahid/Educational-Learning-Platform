@@ -20,9 +20,19 @@ export const CATALOG = [
   ["audit.read", "audit", false],
   ["marketing.manage", "marketing", true],
   ["settings.manage", "settings", false],
+  ["academic.manage", "academic", true],
+  ["academic.publish", "academic", true],
 ] as const;
 
-export const GROUPS = ["users", "roles", "sessions", "audit", "marketing", "settings"] as const;
+export const GROUPS = [
+  "users",
+  "roles",
+  "sessions",
+  "audit",
+  "marketing",
+  "settings",
+  "academic",
+] as const;
 export const NOT_EFFECTIVE_YET = ["users.read", "users.manage-status", "marketing.manage"];
 
 export const ROLE_IDS: Record<Role, string> = {

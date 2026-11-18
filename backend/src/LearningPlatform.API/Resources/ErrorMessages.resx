@@ -205,4 +205,130 @@
   <data name="audit.log.not_found.detail" xml:space="preserve">
     <value>The audit event does not exist.</value>
   </data>
+  <data name="academic.class.not_found.title" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="academic.class.not_found.detail" xml:space="preserve">
+    <value>The class does not exist.</value>
+  </data>
+  <data name="academic.edition.not_found.title" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="academic.edition.not_found.detail" xml:space="preserve">
+    <value>The curriculum edition does not exist.</value>
+  </data>
+  <data name="academic.edition.not_active.title" xml:space="preserve">
+    <value>Edition retired</value>
+  </data>
+  <data name="academic.edition.not_active.detail" xml:space="preserve">
+    <value>The curriculum edition is retired, so its academic structure can no longer be changed.</value>
+  </data>
+  <data name="academic.subject.not_found.title" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="academic.subject.not_found.detail" xml:space="preserve">
+    <value>The subject does not exist.</value>
+  </data>
+  <data name="academic.subject.code_taken.title" xml:space="preserve">
+    <value>Code already used</value>
+  </data>
+  <data name="academic.subject.code_taken.detail" xml:space="preserve">
+    <value>Another subject of this class and edition already has this code.</value>
+  </data>
+  <data name="academic.subject.groups_not_allowed.title" xml:space="preserve">
+    <value>Groups not allowed</value>
+  </data>
+  <data name="academic.subject.groups_not_allowed.detail" xml:space="preserve">
+    <value>Subject groups can be set only for Classes 9 to 12.</value>
+  </data>
+  <data name="academic.node.version_conflict.title" xml:space="preserve">
+    <value>Changed by someone else</value>
+  </data>
+  <data name="academic.node.version_conflict.detail" xml:space="preserve">
+    <value>This item was changed after you loaded it. Reload it and try again.</value>
+  </data>
+  <data name="academic.node.invalid_transition.title" xml:space="preserve">
+    <value>Status change not allowed</value>
+  </data>
+  <data name="academic.node.invalid_transition.detail" xml:space="preserve">
+    <value>This status change is not allowed for the item's current status.</value>
+  </data>
+  <data name="academic.node.translation_required.title" xml:space="preserve">
+    <value>Translation missing</value>
+  </data>
+  <data name="academic.node.translation_required.detail" xml:space="preserve">
+    <value>The item can be published only when its required translations exist.</value>
+  </data>
+  <data name="academic.node.archived_read_only.title" xml:space="preserve">
+    <value>Item archived</value>
+  </data>
+  <data name="academic.node.archived_read_only.detail" xml:space="preserve">
+    <value>An archived item cannot be changed. Restore it first.</value>
+  </data>
+  <data name="academic.node.has_children.title" xml:space="preserve">
+    <value>Item not empty</value>
+  </data>
+  <data name="academic.node.has_children.detail" xml:space="preserve">
+    <value>The item still has items below it, so it cannot be deleted.</value>
+  </data>
+  <data name="academic.node.previously_published.title" xml:space="preserve">
+    <value>Cannot delete</value>
+  </data>
+  <data name="academic.node.previously_published.detail" xml:space="preserve">
+    <value>An item that was ever published cannot be deleted. Archive it instead.</value>
+  </data>
+  <data name="academic.node.referenced.title" xml:space="preserve">
+    <value>Item in use</value>
+  </data>
+  <data name="academic.node.referenced.detail" xml:space="preserve">
+    <value>Learning content refers to this item, so it cannot be deleted.</value>
+  </data>
+  <data name="academic.node.child_limit_reached.title" xml:space="preserve">
+    <value>Limit reached</value>
+  </data>
+  <data name="academic.node.child_limit_reached.detail" xml:space="preserve">
+    <value>This list already holds the maximum of 100 items.</value>
+  </data>
+  <data name="academic.translation.not_found.title" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="academic.translation.not_found.detail" xml:space="preserve">
+    <value>The item has no translation in this language.</value>
+  </data>
+  <data name="academic.translation.required_language.title" xml:space="preserve">
+    <value>Translation required</value>
+  </data>
+  <data name="academic.translation.required_language.detail" xml:space="preserve">
+    <value>This translation is required while the item is published.</value>
+  </data>
+  <data name="academic.reorder.siblings_mismatch.title" xml:space="preserve">
+    <value>List changed</value>
+  </data>
+  <data name="academic.reorder.siblings_mismatch.detail" xml:space="preserve">
+    <value>The list changed while you were reordering it. Reload it and reorder again.</value>
+  </data>
+  <data name="academic.chapter.not_found.title" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="academic.chapter.not_found.detail" xml:space="preserve">
+    <value>The chapter does not exist.</value>
+  </data>
+  <data name="academic.topic.not_found.title" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="academic.topic.not_found.detail" xml:space="preserve">
+    <value>The topic does not exist.</value>
+  </data>
+  <data name="academic.subtopic.not_found.title" xml:space="preserve">
+    <value>Not found</value>
+  </data>
+  <data name="academic.subtopic.not_found.detail" xml:space="preserve">
+    <value>The subtopic does not exist.</value>
+  </data>
+  <data name="academic.node.parent_archived.title" xml:space="preserve">
+    <value>Parent archived</value>
+  </data>
+  <data name="academic.node.parent_archived.detail" xml:space="preserve">
+    <value>The item above this one is archived. Restore it first.</value>
+  </data>
 </root>

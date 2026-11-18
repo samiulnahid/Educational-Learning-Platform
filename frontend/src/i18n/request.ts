@@ -31,6 +31,7 @@ const NAMESPACES = [
   "account",
   "roles",
   "audit",
+  "academic",
   "dev",
 ] as const;
 

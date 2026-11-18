@@ -43,7 +43,8 @@
     "roles": "Roles",
     "audit": "Audit",
     "marketing": "Marketing",
-    "settings": "Settings"
+    "settings": "Settings",
+    "academic": "Academic"
   },
   "permissions": {
     "users_read": {
@@ -77,6 +78,14 @@
     "settings_manage": {
       "label": "Manage platform settings",
       "description": "Change platform-wide settings such as the default language."
+    },
+    "academic_manage": {
+      "label": "Manage academic structure",
+      "description": "Create, edit, translate, reorder and archive the subjects, chapters, topics and subtopics of each class."
+    },
+    "academic_publish": {
+      "label": "Publish academic structure",
+      "description": "Publish or unpublish subjects, chapters, topics and subtopics for students. Also needs “Manage academic structure”."
     }
   },
   "badges": {

@@ -91,6 +91,16 @@
     }
   },
   "actions": {
+    "academic_children_reordered": "Academic items reordered",
+    "academic_node_archived": "Academic item archived",
+    "academic_node_created": "Academic item created",
+    "academic_node_deleted": "Academic item deleted",
+    "academic_node_published": "Academic item published",
+    "academic_node_restored": "Academic item restored",
+    "academic_node_unpublished": "Academic item unpublished",
+    "academic_node_updated": "Academic item changed",
+    "academic_translation_removed": "Translation removed",
+    "academic_translation_saved": "Translation saved",
     "auth_lockout": "Account locked after failed sign-ins",
     "auth_other_sessions_revoked": "Other sessions ended",
     "auth_password_changed": "Password changed",
@@ -118,6 +128,11 @@
   },
   "entityTypes": {
     "user": "User account",
-    "role": "Role"
+    "role": "Role",
+    "subject": "Subject",
+    "chapter": "Chapter",
+    "topic": "Topic",
+    "subtopic": "Subtopic",
+    "class": "Class"
   }
 }

@@ -1,0 +1,226 @@
+{
+  "actions": {
+    "cancel": "Cancel",
+    "close": "Close"
+  },
+  "page": {
+    "metaTitle": "Academic structure",
+    "title": "Academic structure",
+    "description": "Classes, subjects, chapters, topics and subtopics of the curriculum. The server checks every change."
+  },
+  "overview": {
+    "editionTitle": "Curriculum edition",
+    "classesTitle": "Classes",
+    "noClasses": "No classes are available to you.",
+    "provisional": "Provisional",
+    "primaryLanguage": "Content language: {language}",
+    "provisionalDescription": "An internal working edition; its official NCTB edition details are not recorded yet.",
+    "scopeNote": "NCTB Bangla Version only.",
+    "counts": "{draft, number, integer} draft · {published, number, integer} published · {archived, number, integer} archived",
+    "groupsAvailable": "Subjects can belong to the Science, Business Studies or Humanities group."
+  },
+  "class": {
+    "description": "The subjects of this class, in their order."
+  },
+  "editions": {
+    "NCTB-BN-INITIAL": "NCTB Bangla Version — initial edition"
+  },
+  "classes": {
+    "grade5": "Class 5",
+    "grade6": "Class 6",
+    "grade7": "Class 7",
+    "grade8": "Class 8",
+    "grade9": "Class 9",
+    "grade10": "Class 10",
+    "grade11": "Class 11",
+    "grade12": "Class 12"
+  },
+  "kinds": {
+    "Subject": "Subject",
+    "Chapter": "Chapter",
+    "Topic": "Topic",
+    "Subtopic": "Subtopic"
+  },
+  "kindsPlural": {
+    "Subject": "Subjects",
+    "Chapter": "Chapters",
+    "Topic": "Topics",
+    "Subtopic": "Subtopics"
+  },
+  "status": {
+    "Draft": "Draft",
+    "Published": "Published",
+    "Archived": "Archived"
+  },
+  "visibility": {
+    "Visible": "Visible to students",
+    "HiddenByAncestor": "Hidden by a higher item",
+    "NotPublished": "Not visible to students",
+    "VisibleHelp": "This item and every item above it are published.",
+    "HiddenByAncestorHelp": "Published, but an item above it is not published, so students will not see it.",
+    "NotPublishedHelp": "Only published items can be seen by students."
+  },
+  "groups": {
+    "Science": "Science",
+    "BusinessStudies": "Business Studies",
+    "Humanities": "Humanities"
+  },
+  "languages": {
+    "bn": "Bangla",
+    "en": "English"
+  },
+  "states": {
+    "loading": "Loading the academic structure…",
+    "loadErrorTitle": "The academic structure could not be loaded",
+    "notFoundTitle": "{kind} not found",
+    "classNotFoundTitle": "Class not found",
+    "empty": "No {kinds} yet.",
+    "emptyFiltered": "Nothing matches the filters."
+  },
+  "list": {
+    "filters": "Filters",
+    "status": "Status",
+    "statusAll": "All statuses",
+    "group": "Group",
+    "groupAll": "All groups",
+    "missingLanguage": "Translation",
+    "missingLanguageAll": "All translations",
+    "missingLanguageOption": "Missing {language}",
+    "untitled": "Untitled",
+    "position": "No. {position, number, integer}",
+    "shownIn": "Shown in {language}",
+    "groups": "Groups: {groups}",
+    "commonToAllGroups": "Common to all groups",
+    "childCount": "{kind}: {count, number, integer}",
+    "total": "{count, plural, one {{count, number, integer} item} other {{count, number, integer} items}}",
+    "pagination": "Pages",
+    "previous": "Previous",
+    "next": "Next",
+    "pageOf": "Page {page, number, integer} of {pages, number, integer} ({count, number, integer} items)",
+    "parentArchived": "This item is archived: nothing can be added below it and its items keep their order. Restore it first."
+  },
+  "reorder": {
+    "start": "Change order",
+    "saved": "The new order was saved.",
+    "description": "Move items with the arrows or choose a position, then save the whole order.",
+    "moved": "{name} moved to position {position, number, integer} of {count, number, integer}.",
+    "listLabel": "New order",
+    "moveUp": "Move {name} up",
+    "moveDown": "Move {name} down",
+    "position": "Position of {name}",
+    "save": "Save order"
+  },
+  "create": {
+    "add": "Add {kind}",
+    "title": "New {kind}",
+    "description": "It is created as a draft at the end of the list. The Bangla name is needed to publish it.",
+    "code": "Subject code",
+    "codeDescription": "Up to 30 letters, digits or hyphens, for example PHY or 136. Unique within the class.",
+    "groups": "Groups",
+    "groupsDescription": "Leave all unchecked if the subject is common to every group.",
+    "bnName": "Name in Bangla",
+    "bnDescription": "Description in Bangla",
+    "enName": "Name in English",
+    "enOptional": "Optional.",
+    "enDescription": "Description in English",
+    "submit": "Create",
+    "submitting": "Creating…",
+    "created": "“{name}” was created as a draft."
+  },
+  "node": {
+    "requiredMissing": "Needed to publish: {languages}",
+    "missing": "Missing translation: {languages}",
+    "complete": "All translations present",
+    "stateLabel": "Status",
+    "visibilityHelpTitle": "Visibility",
+    "firstPublishedAt": "First published",
+    "never": "Never"
+  },
+  "translations": {
+    "title": "Translations",
+    "description": "The item's name and description in each language. Bangla is needed to publish; English is optional.",
+    "saved": "The {language} translation was saved.",
+    "formLabel": "{language} translation",
+    "required": "Needed to publish",
+    "notAdded": "Not added yet",
+    "name": "Name",
+    "descriptionLabel": "Description",
+    "archivedReadOnly": "Archived items cannot be changed. Restore it first.",
+    "save": "Save {language}",
+    "add": "Add {language}",
+    "remove": "Remove {language}",
+    "removeTitle": "Remove the {language} translation?",
+    "removeDescription": "The name and description in this language are deleted. You can add them again later.",
+    "removeConfirm": "Remove"
+  },
+  "lifecycle": {
+    "title": "Status",
+    "publish": "Publish",
+    "unpublish": "Unpublish",
+    "archive": "Archive",
+    "restore": "Restore",
+    "delete": "Delete",
+    "done": {
+      "publish": "The {kind} was published.",
+      "unpublish": "The {kind} is a draft again.",
+      "archive": "The {kind} was archived.",
+      "restore": "The {kind} was restored as a draft."
+    },
+    "explain": {
+      "Draft": "A draft is not shown to students. Publishing needs the Bangla translation.",
+      "Published": "Published. Students will see it once every item above it is published too.",
+      "Archived": "Archived items are read-only and hidden. Restore it to change it again."
+    },
+    "confirm": {
+      "unpublishTitle": "Unpublish this {kind}?",
+      "unpublishDescription": "It becomes a draft and is no longer shown to students. The items below it keep their own status.",
+      "archiveTitle": "Archive this {kind}?",
+      "archiveDescription": "It becomes read-only and hidden; nothing can be added below it. The items below it keep their own status. You can restore it later.",
+      "deleteTitle": "Delete this {kind}?",
+      "deleteDescription": "Only a draft that was never published and has nothing below it can be deleted."
+    },
+    "publishPermissionNeeded": "Publishing, unpublishing and archiving published items need the publish permission."
+  },
+  "settings": {
+    "title": "Code and groups",
+    "saved": "The code and groups were saved.",
+    "noGroups": "Subject groups exist only for Classes 9 to 12.",
+    "classLoading": "Loading the class. The code and groups can be saved once it is known whether this class has groups.",
+    "classLoadError": "The class could not be loaded, so it is not known whether this subject can have groups. Saving is unavailable until the class has loaded.",
+    "classRetry": "Load the class again",
+    "save": "Save code and groups"
+  },
+  "trail": {
+    "label": "Location in the academic structure"
+  },
+  "validation": {
+    "nameRequired": "Enter a name.",
+    "nameTooLong": "Use at most 200 characters.",
+    "descriptionTooLong": "Use at most 2,000 characters.",
+    "codeRequired": "Enter a subject code.",
+    "codeInvalid": "Use up to 30 letters, digits or hyphens, starting with a letter or digit."
+  },
+  "errors": {
+    "academic_class_not_found": "This class does not exist or is not available to you.",
+    "academic_edition_not_found": "The curriculum edition does not exist.",
+    "academic_edition_not_active": "The curriculum edition is retired, so its structure can no longer be changed.",
+    "academic_subject_not_found": "This subject does not exist or is not available to you.",
+    "academic_chapter_not_found": "This chapter does not exist or is not available to you.",
+    "academic_topic_not_found": "This topic does not exist or is not available to you.",
+    "academic_subtopic_not_found": "This subtopic does not exist or is not available to you.",
+    "academic_node_parent_archived": "An item above is archived. Nothing can be created, published, restored or reordered below an archived item; restore it first.",
+    "academic_subject_code_taken": "Another subject of this class already uses this code.",
+    "academic_subject_groups_not_allowed": "Subject groups can be set only for Classes 9 to 12.",
+    "academic_node_version_conflict": "Someone else changed this in the meantime. The latest version is shown now; check it and try again.",
+    "academic_node_invalid_transition": "This status change is not possible right now.",
+    "academic_node_translation_required": "It can be published only when the Bangla translation exists.",
+    "academic_node_archived_read_only": "Archived items cannot be changed. Restore it first.",
+    "academic_node_has_children": "It still has items below it, so it cannot be deleted.",
+    "academic_node_previously_published": "An item that was ever published cannot be deleted. Archive it instead.",
+    "academic_node_referenced": "Learning content uses this item, so it cannot be deleted.",
+    "academic_node_child_limit_reached": "This list already holds the maximum of 100 items.",
+    "academic_translation_not_found": "This translation does not exist anymore.",
+    "academic_translation_required_language": "The Bangla translation is needed while the item is published.",
+    "academic_reorder_siblings_mismatch": "The list changed in the meantime. The latest list is shown now; arrange it again."
+  }
+}

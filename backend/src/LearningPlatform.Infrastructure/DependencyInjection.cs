@@ -1,3 +1,5 @@
+using LearningPlatform.Application.Academic;
+using LearningPlatform.Infrastructure.Academic;
 using LearningPlatform.Application.Identity.TwoFactor;
 using LearningPlatform.Infrastructure.Identity.TwoFactor;
 using LearningPlatform.Application.Audit.AuditLogs;
@@ -78,6 +80,11 @@ public static class DependencyInjection
         services.AddScoped<IRoleReadQueries, RoleReadQueries>();
         services.AddScoped<IAuditLogReadQueries, AuditLogReadQueries>();
         services.AddScoped<IAuditCursorProtector, DataProtectionAuditCursorProtector>();
+
+        // L1.2a: Academic structure persistence, and the development class scope until S4 (L1-B §11).
+        services.AddScoped<IAcademicNodeRepository, AcademicNodeRepository>();
+        services.AddScoped<IAcademicReadQueries, AcademicReadQueries>();
+        services.AddScoped<Application.Identity.Authorization.IClassAccessService, UnscopedClassAccessService>();
         SessionLifetimeOptions.Register(services, configuration);
         AccountTokenOptions.Register(services, configuration);
         services.AddEmail(configuration);

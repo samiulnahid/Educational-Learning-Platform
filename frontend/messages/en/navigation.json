@@ -24,6 +24,7 @@
     "dashboard": "Dashboard",
     "roles": "Roles & Permissions",
     "audit": "Audit log",
+    "academic": "Academic structure",
     "security": "Security",
     "navigationLabel": "{panel} navigation",
     "navigationDescription": "Panel navigation links",

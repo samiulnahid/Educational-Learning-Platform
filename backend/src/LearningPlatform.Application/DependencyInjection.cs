@@ -2,6 +2,9 @@ using LearningPlatform.Application.Identity.TwoFactor.Enrollment;
 using LearningPlatform.Application.Identity.TwoFactor.RecoveryCodes;
 using LearningPlatform.Application.Identity.TwoFactor.Verify;
 using FluentValidation;
+using LearningPlatform.Application.Academic.Common;
+using LearningPlatform.Application.Academic.Hierarchy;
+using LearningPlatform.Application.Academic.Subjects;
 using LearningPlatform.Application.Audit.AuditLogs;
 using LearningPlatform.Application.Identity.Authentication.Login;
 using LearningPlatform.Application.Identity.Authentication.Logout;
@@ -67,6 +70,30 @@ public static class DependencyInjection
         services.AddScoped<UpdateRolePermissionsHandler>();
         services.AddScoped<ListAuditLogsHandler>();
         services.AddScoped<GetAuditLogHandler>();
+
+        // L1.2a: Academic structure (subjects; chapters, topics and subtopics follow in L1.2b).
+        services.AddScoped<AcademicLanguageContextProvider>();
+        services.AddScoped<SubjectCommands>();
+        services.AddScoped<ListEditionsHandler>();
+        services.AddScoped<ListClassesHandler>();
+        services.AddScoped<ListSubjectsHandler>();
+        services.AddScoped<GetSubjectHandler>();
+        services.AddScoped<CreateSubjectHandler>();
+        services.AddScoped<UpdateSubjectHandler>();
+        services.AddScoped<SaveSubjectTranslationHandler>();
+        services.AddScoped<RemoveSubjectTranslationHandler>();
+        services.AddScoped<SubjectLifecycleHandler>();
+        services.AddScoped<ReorderSubjectsHandler>();
+
+        // L1.2b: chapters, topics and subtopics.
+        services.AddScoped<HierarchyCommands>();
+        services.AddScoped<ListNodesHandler>();
+        services.AddScoped<GetNodeHandler>();
+        services.AddScoped<CreateNodeHandler>();
+        services.AddScoped<SaveNodeTranslationHandler>();
+        services.AddScoped<RemoveNodeTranslationHandler>();
+        services.AddScoped<NodeLifecycleHandler>();
+        services.AddScoped<ReorderNodesHandler>();
 
         return services;
     }

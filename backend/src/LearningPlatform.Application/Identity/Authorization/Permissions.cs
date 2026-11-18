@@ -17,9 +17,16 @@ public static class Permissions
     public const string MarketingManage = "marketing.manage";
     public const string SettingsManage = "settings.manage";
 
+    /// <summary>Create, edit, translate, reorder, archive, restore and delete academic structure (L1).</summary>
+    public const string AcademicManage = "academic.manage";
+
+    /// <summary>Publish and unpublish academic structure, and archive published items (L1; with <see cref="AcademicManage"/>).</summary>
+    public const string AcademicPublish = "academic.publish";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersRead, UsersInvite, UsersManageStatus, RolesManage, SessionsManage, AuditRead, MarketingManage, SettingsManage,
+        AcademicManage, AcademicPublish,
     ];
 
     /// <summary>
@@ -49,6 +56,11 @@ public static class Permissions
             new Guid("00000000-0000-7000-8000-000000000107"), MarketingManage, PermissionGroups.Marketing, "Manage marketing profiles."),
         PermissionDefinition.SuperAdminOnly(
             new Guid("00000000-0000-7000-8000-000000000108"), SettingsManage, PermissionGroups.Settings, "Manage platform settings."),
+        // L1 (L1-B §7, owner decision 6): both delegable; no role mapping is seeded (SuperAdmin grants them).
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000109"), AcademicManage, PermissionGroups.Academic, "Manage the academic structure."),
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000110"), AcademicPublish, PermissionGroups.Academic, "Publish and unpublish academic structure items."),
     ];
 }
 
@@ -61,8 +73,9 @@ public static class PermissionGroups
     public const string Audit = "audit";
     public const string Marketing = "marketing";
     public const string Settings = "settings";
+    public const string Academic = "academic";
 
-    public static IReadOnlyList<string> All { get; } = [Users, Sessions, Roles, Audit, Marketing, Settings];
+    public static IReadOnlyList<string> All { get; } = [Users, Sessions, Roles, Audit, Marketing, Settings, Academic];
 }
 
 /// <summary>

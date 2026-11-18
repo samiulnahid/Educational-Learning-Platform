@@ -7,7 +7,8 @@ import type { PermissionResponse, RoleResponse } from "@/features/roles/api";
 
 /**
  * Delegable permissions that grant nothing visible yet (owner decision D2): only SuperAdmin sees
- * accounts until the scope rules arrive (S3/S4), and no marketing endpoint exists before S3.
+ * accounts until the scope rules arrive (S3/S4) and no marketing endpoint exists before S3. The
+ * academic permissions are effective since L1.3 (Admin › Academic structure).
  */
 export const NOT_EFFECTIVE_YET: readonly string[] = [
   "users.read",

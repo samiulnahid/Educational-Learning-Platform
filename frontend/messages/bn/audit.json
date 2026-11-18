@@ -91,6 +91,16 @@
     }
   },
   "actions": {
+    "academic_children_reordered": "একাডেমিক আইটেমের ক্রম পরিবর্তন করা হয়েছে",
+    "academic_node_archived": "একাডেমিক আইটেম আর্কাইভ করা হয়েছে",
+    "academic_node_created": "একাডেমিক আইটেম তৈরি করা হয়েছে",
+    "academic_node_deleted": "একাডেমিক আইটেম মুছে ফেলা হয়েছে",
+    "academic_node_published": "একাডেমিক আইটেম প্রকাশ করা হয়েছে",
+    "academic_node_restored": "একাডেমিক আইটেম পুনরুদ্ধার করা হয়েছে",
+    "academic_node_unpublished": "একাডেমিক আইটেম অপ্রকাশিত করা হয়েছে",
+    "academic_node_updated": "একাডেমিক আইটেম পরিবর্তন করা হয়েছে",
+    "academic_translation_removed": "অনুবাদ সরানো হয়েছে",
+    "academic_translation_saved": "অনুবাদ সংরক্ষণ করা হয়েছে",
     "auth_lockout": "ব্যর্থ লগ ইনের পর অ্যাকাউন্ট লক হয়েছে",
     "auth_other_sessions_revoked": "অন্যান্য সেশন বন্ধ করা হয়েছে",
     "auth_password_changed": "পাসওয়ার্ড পরিবর্তন করা হয়েছে",
@@ -118,6 +128,11 @@
   },
   "entityTypes": {
     "user": "ব্যবহারকারী অ্যাকাউন্ট",
-    "role": "ভূমিকা"
+    "role": "ভূমিকা",
+    "subject": "বিষয়",
+    "chapter": "অধ্যায়",
+    "topic": "টপিক",
+    "subtopic": "সাব-টপিক",
+    "class": "শ্রেণি"
   }
 }

@@ -16,10 +16,11 @@ public sealed class PermissionCatalogTests
     }
 
     [Fact]
-    public void All_IsUnchangedFromS1()
+    public void All_IsTheS1Catalog_PlusTheTwoL1AcademicPermissions()
     {
         Assert.Equal(
-            ["users.read", "users.invite", "users.manage-status", "roles.manage", "sessions.manage", "audit.read", "marketing.manage", "settings.manage"],
+            ["users.read", "users.invite", "users.manage-status", "roles.manage", "sessions.manage", "audit.read", "marketing.manage", "settings.manage",
+                "academic.manage", "academic.publish"],
             Permissions.All);
     }
 
@@ -36,6 +37,8 @@ public sealed class PermissionCatalogTests
             [Permissions.SettingsManage] = false,
             [Permissions.SessionsManage] = false,
             [Permissions.UsersInvite] = false,
+            [Permissions.AcademicManage] = true, // L1 (decision 6): delegable, no seeded mapping
+            [Permissions.AcademicPublish] = true,
         };
 
         Assert.Equal(expected, Permissions.Catalog.ToDictionary(entry => entry.Code, entry => entry.IsDelegable));
@@ -54,6 +57,8 @@ public sealed class PermissionCatalogTests
             [Permissions.AuditRead] = new("00000000-0000-7000-8000-000000000106"),
             [Permissions.MarketingManage] = new("00000000-0000-7000-8000-000000000107"),
             [Permissions.SettingsManage] = new("00000000-0000-7000-8000-000000000108"),
+            [Permissions.AcademicManage] = new("00000000-0000-7000-8000-000000000109"),
+            [Permissions.AcademicPublish] = new("00000000-0000-7000-8000-000000000110"),
         };
 
         Assert.Equal(expected, Permissions.Catalog.ToDictionary(entry => entry.Code, entry => entry.Id));
@@ -63,7 +68,7 @@ public sealed class PermissionCatalogTests
     [Fact]
     public void Catalog_Groups_AreTheApprovedGroups_AndMatchTheCodePrefix()
     {
-        Assert.Equal(["users", "sessions", "roles", "audit", "marketing", "settings"], PermissionGroups.All);
+        Assert.Equal(["users", "sessions", "roles", "audit", "marketing", "settings", "academic"], PermissionGroups.All);
         Assert.All(Permissions.Catalog, entry =>
         {
             Assert.Contains(entry.Group, PermissionGroups.All);
