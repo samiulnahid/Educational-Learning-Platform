@@ -22,8 +22,9 @@ The repository roadmap keeps its codes (S1–S3). The SZ codes number the Securi
 | SZ-03 | Role and Permission Management | S2 |
 | SZ-07 | Audit Log viewer and Security Monitoring | S2 |
 | SZ-08 | Advanced Security: SuperAdmin TOTP 2FA, rate limiting, security headers | S2 |
-| SZ-04 | Class and Data Scope Authorization | **S4** (separate milestone, approved 2026-11-04; after L1/LZ-01, using the canonical `academic.classes`; subscription-based access completed by P3) |
+| SZ-04 | Class and Data Scope Authorization | **S4** (separate milestone, approved 2026-11-04; after L1/LZ-01, using the canonical `academic.classes`; subscription-based access completed by P3). **S4.0 decisions approved 2026-11-19 (§2e); S4.1 not started** |
 | SZ-05 | Marketing Hierarchy and Referral Access | S3 (after SZ-04) |
+| SZ-09 (proposed 2026-11-19) | Open Student Registration, Verification and Guardian Protection (BV-1–BV-3) | Not scheduled; placement is decision OB-15 ([student-access-and-registration.md](../architecture/student-access-and-registration.md)) |
 
 SZ-01 and SZ-02 are delivered together in milestone S1, because user management cannot be used without authentication. Their code stays in separate feature folders (`Identity/Users`, `Identity/Authentication`).
 
@@ -43,14 +44,14 @@ SZ-01 and SZ-02 are delivered together in milestone S1, because user management 
 | D8 | SuperAdmin 2FA | Approved | Mandatory TOTP + recovery codes, in SZ-08 |
 | D9 | First SuperAdmin | Approved | One-time bootstrap command reading environment variables or user-secrets; refuses to run if any SuperAdmin exists; never logs credentials; no hard-coded account |
 | D10 | Test database cleanup | Approved | Respawn, in the integration-test project only. Not used so far (S1.8): every test class gets its own disposable container, so nothing needs cleaning |
-| D11 | Who creates accounts | Approved (corrected 2026-11-04) | Invitations only; no Student self-registration; SuperAdmin does not invite Students. See §3.3 |
+| D11 | Who creates accounts | Approved (corrected 2026-11-04); **superseded 2026-11-19 (BV-1)** | Invitations only; no Student self-registration; SuperAdmin does not invite Students. See §3.3. **Superseded:** public Student self-registration is allowed (email verification mandatory; Students only); invitations and Admin-created accounts remain ([student-access-and-registration.md](../architecture/student-access-and-registration.md), MASTER_INSTRUCTION Part 22) |
 | D12 | Roles | Approved | Exactly four fixed system roles; no custom role creation |
 | D13 | Class access | Approved (revised) | AcademicAdmin and Marketing need explicitly assigned classes; SuperAdmin has all classes; assignments are implemented in SZ-04 after L1 |
 | D14 | Rate limiting | Approved | Per-instance ASP.NET Core rate limiter + database-backed account lockout. Limitation documented (§8) |
 | D15 | Security defaults | Approved | Password length ≥ 10, no composition rules; lockout after 5 failures for 15 min; access token 15 min; refresh token 14 days; audit retention **pending** (configurable, no default deletion) |
 | D16 | Packages | Approved (revised) | Only what each phase needs (§11) |
 | D17 | `IAppDbContext` | Approved | Keep the name; correct its obsolete comment. Atomic multi-write operations get a purpose-built transaction abstraction |
-| D18 | Phone/SMS | Approved | Out of scope until a provider is chosen |
+| D18 | Phone/SMS | Approved; **partly superseded 2026-11-19 (BV-1)** | Out of scope until a provider is chosen. **Now:** mobile verification is supported where practical and required by the approved risk policy; it still needs a provider (decision OB-9). Phone login stays out of scope (D5) |
 
 Additional approved answers (Q-series, 2026-11-04):
 - Reset, verification and invitation tokens are stored hashed (§5.4).
@@ -67,7 +68,7 @@ Additional approved answers (Q-series, 2026-11-04):
 | S1-B | JWT signing | HMAC-SHA256, key of at least 256 random bits in `Jwt:SigningKey` (user secrets or environment variables only), validated `Jwt:Issuer` and `Jwt:Audience`. **Rotation:** tokens are signed with the current key (with a `kid`); keys listed in `Jwt:PreviousSigningKeys` are still accepted for an overlap of at least the access-token lifetime (15 min), then removed. Refresh tokens are opaque and unaffected (S1.3) |
 | S1-C | Data Protection certificate | §5.6; development procedure in [backend/README.md](../../backend/README.md#data-protection-certificate). Tests use temporary certificates generated in memory |
 | S1-D | First SuperAdmin | A one-shot command mode of the API that does not start the web server (S1.2) |
-| S1-E | `/register` | No public account creation: the links are removed and `/register` becomes a localized invitation-only page (S1.7) |
+| S1-E | `/register` | No public account creation: the links are removed and `/register` becomes a localized invitation-only page (S1.7). **Superseded 2026-11-19 (BV-1):** `/register` becomes the Student self-registration page in the registration milestone (OB-15); until then the implemented invitation-only page stays unchanged |
 | S1-F | `student_profiles` | Basic table in S1 (no `class_id`, no referral fields); class in S4, referral in S3 |
 | S1-G | Panel authentication | `proxy.ts` redirects when `lp_at` is absent (a hint, never proof of authentication); panel layouts check `GET /api/v1/me` at request time; the API stays authoritative; the F4.5 cookie rules are kept |
 | S1-H | Language preference | Applied after sign-in through a page load; explicit switches also call `PUT /api/v1/me/language`; background fetches never write `lp_locale` |
@@ -150,6 +151,77 @@ Additional approved answers (Q-series, 2026-11-04):
 
 **Outside S2.5–S2.8:** the minimal Zone 4 default-language settings page is scheduled separately, after S2 closure (owner decision 2026-11-12); it stays on the roadmap.
 
+### 2e. S4 decisions (SZ-04, class and data scope; approved 2026-11-19, design only)
+
+Approved by the owner on 2026-11-19 after the S4-A readiness assessment (verdict READY AFTER DECISIONS). S4.0 records them; nothing is implemented yet. They extend D4 and D13 and the S4 outline in §5.5, §6, §7, §10 and §12, which are updated to match.
+
+| # | Topic | Decision |
+|---|---|---|
+| S4-D1 | Admin UI | A dedicated page `/admin/class-access`. The full Admin › Users module is **not** brought forward. |
+| S4-D2 | Permission | A new **SuperAdmin-only, non-delegable** permission for managing class access, seeded by M4 and covered by the startup catalog check (R5). Proposed: code `users.manage-class-access`, group `users`, fixed id `00000000-0000-7000-8000-000000000111` (the catalog grows to 11). The code is confirmed in S4.1. |
+| S4-D3 | Student class (**superseded 2026-11-19 by S4-D3R below**) | SuperAdmin can assign or change a Student's class; S4 delivers the backend capability and the administrative workflow. In S3, the Marketing invitation flow uses the same assignment rules: the inviting marketer can assign only one of its own authorized classes. Student self-selection (`PUT /me/class`) is **deferred**. A Student without an assigned class has **no** class access. |
+| S4-D4 | Backward compatibility | **Default deny.** Existing AcademicAdmin accounts get no implicit class access; SuperAdmin assigns their classes explicitly. M4 backfills nothing. |
+| S4-D5 | Marketing scope | Marketing class assignments and their authorization are built in S4 and exercised with **test data** until S3 provides real Marketing invitations and accounts. Layer 1 does **not** manage Layer 2 class assignments in S4; any such delegation needs a separate future decision. |
+| S4-D6 | Errors | Out-of-scope academic resources keep L1's **level-specific 404s** (`academic.<level>.not_found`), not a generic `resource.not_found`. |
+| S4-D7 | Database integrity | A **database-level** constraint restricts `user_class_access` to AcademicAdmin and Marketing accounts: a composite foreign key or an equivalent enforceable constraint. It is not weakened to an application-only check without the owner's approval. Compatibility with PostgreSQL and EF Core must be verified before the design is final (see the design note below). |
+| S4-D8 | In-flight requests | **Next-request semantics**, as for permissions (S2.1b): a revocation applies from the user's next request. **Known limitation:** the scope check runs before a write's transaction, so a request already authorized and in flight may complete after a concurrent revocation. |
+| S4-D9 | Query frequency | **Request-scoped memoization** only: within one request the scope is read once. No cross-request cache and no Redis cache for class scope. |
+| S4-D10 | Concurrent updates | **Full-set replacement with a lock on the target user's row**, following S2.1c. A no-op update changes nothing and writes no audit event. |
+| S4-D11 | Inactive accounts | Assignments are **kept** when an account becomes Suspended, Blocked or Disabled. Such an account gets no access while inactive (it cannot hold a session, and the scope service also requires an active account); reactivation restores the retained assignments. A **deleted** account never gets access. |
+| S4-D12 | AcademicAdmin invitation | No classes are assigned as part of an AcademicAdmin invitation in S4; SuperAdmin assigns them separately after the account is provisioned. |
+| S4-D13 | `GET /me` (**superseded 2026-11-19 by S4-D13R below**) | The authenticated profile exposes the Student's `classId`, or `null` when none is assigned. |
+| S4-D14 | Migration | M4 is implemented and verified on **disposable infrastructure only**. The local `learning_platform` database is not migrated or modified; any future local migration needs a separate approval and a verified backup. |
+
+**Mandatory constraints (owner, 2026-11-19):**
+1. Reuse `academic.classes`; never introduce a duplicate Class entity (D4).
+2. ~~Invitation-only registration stays; there is no public Student registration (D11).~~ **Superseded 2026-11-19 by constraint 2R below.**
+3. One role per user stays (D3).
+4. SuperAdmin has every class **without** stored assignment rows.
+5. AcademicAdmin and Marketing have only their explicitly assigned classes.
+6. ~~A Student has only its single assigned class.~~ **Superseded 2026-11-19 by constraint 6R below.**
+7. Permissions and class scope are **independent** requirements: an operation needs both.
+8. Fail closed: anonymous requests, a missing user and Worker or other no-user contexts get **no** class.
+9. `IClassAccessService` stays in the Security/Application contract boundary.
+10. The real implementation **replaces** `UnscopedClassAccessService`.
+11. An S4 composition test covers the API and the Worker.
+12. The deferred L1 follow-ups stay visible; S4 is not expanded to unrelated work.
+13. The student-facing UI stays simple and age-appropriate.
+
+**Design note on S4-D7 (verified against the existing code, 2026-11-19; final confirmation in S4.1 schema tests):** the proven S2.1a pattern applies.
+- `role_permissions` references `permissions(id, is_delegable)` through an EF Core alternate key and a composite foreign key (`PermissionConfiguration`, `RolePermissionConfiguration`).
+- For S4, `user_class_access` would store `role_id` with `CHECK (role_id IN (<AcademicAdmin id>, <Marketing id>))` and a composite foreign key (`user_id`, `role_id`) → `identity.users (id, role_id)`. That target needs a unique alternate key on `users (id, role_id)`.
+- This is compatible with PostgreSQL and EF Core: `ApplicationUser.RoleId` is set only in its constructor and never changed today, and role changes are a deferred feature.
+- **Consequence:** while the alternate key exists, EF cannot change a user's `role_id`. A future role-change feature therefore needs a reviewed migration path, and assignments must be removed before a role leaves AcademicAdmin or Marketing (the composite key enforces this).
+- `IdentityModelDriftTests` and the schema tests will reflect the new key.
+
+**Design details settled in S4.1 within these decisions (no new policy):**
+- the exact permission code;
+- the error codes of the new endpoints (for example, an ineligible target role, an unknown class id);
+- ~~whether SuperAdmin may also clear a Student's class (`null`), which by S4-D3 leaves the Student without class access;~~ superseded by the revocation of approved class access (S4-D3R);
+- the behaviour when a Student account has no `student_profiles` row (Students are created only from S3; until then they exist only as test data).
+
+#### S4.0 revision for the Business Vision Expansion (2026-11-19; **re-approval required before S4.1**)
+
+The owner's business decisions BV-1–BV-6 of 2026-11-19 ([student-access-and-registration.md](../architecture/student-access-and-registration.md), MASTER_INSTRUCTION Part 22) change the Student side of S4. This revision is documentation only.
+
+- **Still valid, unchanged:** S4-D1, S4-D2, S4-D4, S4-D6, S4-D7, S4-D8, S4-D9, S4-D10, S4-D11, S4-D12, S4-D14, and constraints 1, 3, 4, 5 and 7–13.
+- **Still valid, with a clarification:** S4-D5. Marketing class assignments are unchanged, but Marketing never sets or changes a Student's approved class or entitlement (BV-3).
+- **Superseded:** S4-D3, S4-D13, and constraints 2 and 6. They are replaced as follows.
+
+| # | Revised decision (proposed; needs the owner's approval) |
+|---|---|
+| S4-D3R | **Student class access is *approved* class access** and may cover several classes. It is granted and revoked only by an authorized Admin (who exactly: OB-2), never by Marketing. The Student's **declared** class (registration or invitation) grants nothing. A Student without approved access has no class scope. Students request changes; an Admin reviews them (BV-3). If Marketing Student invitations remain (OB-13), the marketer may propose only one of its own classes as the declared class; approval stays with the Admin. Revocation keeps history (status and audit) and never deletes learning progress or results. |
+| S4-D13R | `GET /me` exposes, for Students, the **declared** class id (nullable) and the **approved** class ids (possibly empty), plus a primary/current class if OB-4 keeps one. Field names are settled in S4.1. Subscription entitlements are not part of `/me` in S4 (P3). |
+| S4-D15 | **Data model:** approved Student class access is stored separately (recommended OB-1 (a): `identity.student_class_access` with status, approver, approved/revoked times; several rows per Student possible). `student_profiles.declared_class_id` replaces the planned `class_id` and is never an access source. S4-D7's constraint on `user_class_access` (AcademicAdmin and Marketing only) stays as approved. |
+| S4-D16 | **Student scope rule:** `IClassAccessService` gives a Student exactly its approved classes, and only for an active, non-deleted account with a verified email. Everything else gets no class (fail closed). |
+| S4-D17 | **Entitlements are separate:** `IClassAccessService` never decides subscriptions. Premium content additionally needs an independent entitlement check of the Subscription module (P3; proposed `ISubscriptionEntitlementService`). |
+| S4-D18 | **S4's Student scope (OB-16, recommended (a)):** S4 builds approved Student class access, its Admin grant and revoke (API, audit, `/admin/class-access`), and the declared-class column. Registration, the declared-class capture and the change-request workflow come with the registration milestone (OB-15). |
+
+- **Constraint 2R:** public Student self-registration is allowed (BV-1), in the registration milestone, not in S4. It creates only Student accounts and needs email verification; invitations and Admin-created accounts remain.
+- **Constraint 6R:** a Student has only its **approved** classes, possibly several. The declared class grants nothing. Premium content also needs an active entitlement, checked independently (P3).
+- **Checked against the complete prompt (2026-11-19):** consistent with the invariants I-6, I-7, I-14 and I-15 and the module boundaries (business-modules.md). S4 keeps class scope separate from subscription entitlement, which belongs to the Subscription module (P3). The device and session extension (operations-governance.md §1) builds on SZ-06 and is not part of S4. S4 is milestone B in the proposed plan (roadmap §7).
+- **Re-approval:** the revised S4.0 needs the owner's re-approval of S4-D3R, S4-D13R and S4-D15–S4-D18, constraints 2R and 6R, and the open choices that S4.1 depends on: OB-1, OB-2, OB-4 and OB-16. OB-3 is also needed before Students can receive access other than by Admin approval. S4.1 does not start before that re-approval.
+
 ## 3. Roles, statuses and account rules
 
 ### 3.1 Roles
@@ -174,10 +246,10 @@ Exactly four seeded system roles, identified by stable names: `SuperAdmin`, `Aca
 | Inviter | May invite | Method |
 |---|---|---|
 | SuperAdmin | AcademicAdmin (from S1), Marketing Layer 1 (from S3, when Marketing profiles exist) | Email invitation |
-| Marketing Layer 1 | Marketing Layer 2 (attached to itself), Student | Email invitation |
+| Marketing Layer 1 | Marketing Layer 2 (attached to itself), Student | Email invitation. **2026-11-19 (BV-5):** Layer 2 creation stays under administrative permission control (no unlimited subordinates; decision OB-12); whether Marketing still invites Students is decision OB-13 |
 | Marketing Layer 2 | Student | Email invitation |
 | AcademicAdmin | none | – |
-| Public (anonymous) | none: **Student self-registration is not enabled** | – |
+| Public (anonymous) | ~~none: **Student self-registration is not enabled**~~ **Superseded 2026-11-19 (BV-1):** a Student account only, through self-registration with mandatory email verification (registration milestone; not implemented) | Public registration ([student-access-and-registration.md](../architecture/student-access-and-registration.md) §4) |
 
 - **Marketing Layer 2** cannot invite any Marketing account.
 - **SuperAdmin** has no Student-invitation permission at this stage. It can be added later only if an approved requirement asks for it.
@@ -256,7 +328,9 @@ Safe methods (GET, HEAD, OPTIONS) never change state.
 
 ### 5.5 Invitations (the only way accounts are created)
 
-- **Student self-registration is not enabled.** No public registration endpoint exists.
+*Superseded in part 2026-11-19 (BV-1): invitations are no longer the only way. Public Student self-registration is added (§5.5a); invitations and Admin-created accounts remain for every other account type. The heading is kept as history.*
+
+- ~~**Student self-registration is not enabled.** No public registration endpoint exists.~~ **Superseded 2026-11-19 (BV-1):** see §5.5a. (As implemented today, no public registration endpoint exists yet.)
 - **Flow:**
   1. An authorized inviter (§3.3) submits email, name, preferred language and the role/profile data their rule allows. The API derives the role from the inviter's rule; the client never chooses it freely.
   2. The user is created with status `Active`, no password and an unconfirmed email, and an invitation token is emailed.
@@ -266,8 +340,23 @@ Safe methods (GET, HEAD, OPTIONS) never change state.
 - **As implemented (S1.4e):** SuperAdmin → AcademicAdmin only; Marketing and Student invitations follow in S3/S4. Details in §5.8.
 - **Student invitations:**
   - They start in S3 (SZ-05), when Marketing profiles exist.
-  - The Student's class must be one of the inviting marketer's assigned classes (S4).
+  - The Student's class must be one of the inviting marketer's assigned classes (S4; the assignment rules are those of §2e S4-D3, which S3's invitation flow reuses).
   - The referring marketer is recorded at invitation time.
+
+### 5.5a Open Student registration (BV-1, BV-2; approved 2026-11-19; design only, not implemented)
+
+- **Who:** anyone can register, but only as a **Student**. The role is fixed by the endpoint, never taken from the client. Privileged roles are created only by invitation or the bootstrap command.
+- **Verification:** email verification is mandatory before normal authenticated access. It reuses the hashed, single-use, expiring `EmailVerification` account token (S1.4c). Mobile verification is supported where practical and required by the risk policy (OB-9; it needs an SMS provider).
+- **Abuse controls:**
+  - rate limits per IP and per identifier on registration, login, OTP sends and verification attempts (the existing fixed-window limiter, §8);
+  - risk-based CAPTCHA or an equivalent (OB-10);
+  - a unique normalized email, and a unique verified phone if phone is collected;
+  - duplicate and suspicious-account controls.
+- **Minors (BV-2):** data minimization, age-appropriate notices in bn and en, and guardian information and consent where required. **Gate LG-1:** the guardian-consent policy needs qualified Bangladeshi legal review before the guardian workflow is finalized and before production enablement. No compliance is claimed.
+- **Class:** a declared class may be chosen; it grants nothing (S4-D3R).
+- **Attribution:** registration never creates commission. Attribution follows the immutable policy (OB-11, S3).
+- **Production:** it depends on a configured email provider (D6).
+- **Details:** [student-access-and-registration.md](../architecture/student-access-and-registration.md) §4–§7.
 
 ### 5.6 Data Protection keys (D7)
 
@@ -505,10 +594,12 @@ All tables use UUID v7 primary keys (except fixed catalogs), `timestamptz`, snak
 | `identity.account_tokens` | `id`, `user_id` FK, `purpose` (`PasswordReset`, `EmailVerification`, `Invitation`), `token_hash`, `expires_at`, `consumed_at`, `created_at` | `ux_account_tokens_token_hash`; `ix_account_tokens_user_id_purpose` | SZ-02 |
 | `identity.sessions` | `id` (= `sid`), `user_id` FK, `created_at`, `last_seen_at`, `expires_at`, `revoked_at`, `revoked_reason`, `ip_address`, `user_agent`, `mfa_verified` | `ix_sessions_user_id` (partial on active) | SZ-02 |
 | `identity.refresh_tokens` | `id`, `session_id` FK, `token_hash`, `expires_at`, `consumed_at`, `replaced_by_id` | `ux_refresh_tokens_token_hash` | SZ-02 |
-| `identity.student_profiles` | `user_id` PK/FK, `created_by_user_id` FK, audit columns. **Added later:** `referred_by_marketing_profile_id` FK (SZ-05/S3, immutable once set), `class_id` FK → `academic.classes` (SZ-04/S4) | FK indexes | SZ-01 (basic table in S1.1; +SZ-04, SZ-05) |
+| `identity.student_profiles` | `user_id` PK/FK, `created_by_user_id` FK, audit columns. **Added later:** `referred_by_marketing_profile_id` FK (SZ-05/S3, immutable once set), ~~`class_id` FK → `academic.classes` (SZ-04/S4)~~ **revised 2026-11-19:** `declared_class_id` FK → `academic.classes` (nullable; never an access source; S4-D15) | FK indexes | SZ-01 (basic table in S1.1; +SZ-04, SZ-05) |
+| `identity.student_class_access` (proposed 2026-11-19, OB-1 (a); not approved yet) | `student_user_id` FK, `class_id` FK → `academic.classes`, `status` (approved/revoked), `approved_by`, `approved_at`, `revoked_by`, `revoked_at` | PK or unique (`student_user_id`, `class_id`); Students only (database-enforced, as S4-D7) | SZ-04 (S4, M4; pending re-approval) |
 | `identity.permissions` | `id`, `code` (`users.read`…), `group`, `is_delegable`, `description` | `ux_permissions_code`; unique (`id`, `is_delegable`); catalog defined in code and seeded with fixed ids (S2.1a) | SZ-03 |
-| `identity.role_permissions` | `role_id` FK, `permission_id`, generated `is_delegable` | PK (`role_id`, `permission_id`); check: AcademicAdmin or Marketing only; composite FK (`permission_id`, `is_delegable`) → delegable permissions only (S2.1a) | SZ-03 |
-| `identity.user_class_access` | `user_id` FK, `class_id` FK → `academic.classes`, `granted_by`, `granted_at` | PK (`user_id`, `class_id`) | SZ-04 |
+| `identity.role_permissions` | `role_id` FK, `permission_id`, generated `is_delegable` | PK (`role_id`, `permission_id`); check: AcademicAdmin or Marketing only; composite FK (`permission_id`, `is_delegable`) → delegable permissions only (S2.1a); **composite FK (`permission_id`, `role_id`) → `permission_role_eligibility` (OB-59): only grants the per-role policy allows** | SZ-03 |
+| `identity.permission_role_eligibility` (OB-59, 2026-11-19) | `permission_id` FK → `permissions`, `role_id` FK → `roles` | PK (`permission_id`, `role_id`); check: AcademicAdmin or Marketing only; seeded from the code catalog (5 rows) by migration `Identity_PermissionRoleEligibility`; checked at startup (R5) | SZ-03 |
+| `identity.user_class_access` | `user_id` FK, `role_id`, `class_id` FK → `academic.classes`, `granted_by`, `granted_at` | PK (`user_id`, `class_id`); index on `class_id`; database-level eligibility (§2e S4-D7): `CHECK (role_id` = AcademicAdmin or Marketing`)` and the composite FK (`user_id`, `role_id`) → `users (id, role_id)` (unique alternate key on `users`); no rows for SuperAdmin (implicit all classes) | SZ-04 (S4, migration M4; approved 2026-11-19, not implemented) |
 | `identity.marketing_profiles` | `id`, `user_id` FK, `layer` smallint, `parent_marketing_profile_id`, `parent_layer`, `referral_code`, `status`, audit columns | `ux_…_user_id`; `ux_…_referral_code`; `UNIQUE (id, layer)`; FK (`parent_marketing_profile_id`, `parent_layer`) → (`id`, `layer`) `ON UPDATE RESTRICT`; `CHECK (layer IN (1,2))`; `CHECK ((layer = 1 AND parent_marketing_profile_id IS NULL AND parent_layer IS NULL) OR (layer = 2 AND parent_marketing_profile_id IS NOT NULL AND parent_layer = 1))` | SZ-05 |
 | `identity.recovery_codes` | `id`, `user_id` FK, `code_hash`, `consumed_at` | | SZ-08 |
 | `audit.audit_logs` | `id`, `occurred_at`, `actor_user_id`, `actor_role`, `action`, `entity_type`, `entity_id`, `outcome`, `ip_address`, `user_agent`, `correlation_id`, `changes` jsonb, `metadata` jsonb | append-only trigger; indexes (`occurred_at` desc), (`actor_user_id`, `occurred_at`), (`entity_type`, `entity_id`), (`action`, `occurred_at`) | SZ-02 (write), SZ-07 (read) |
@@ -561,10 +652,23 @@ The application enforces the same rules with clear errors (`identity.marketing.i
   - **As implemented in S2.2 (frontend, Admin › Roles & Permissions, `/admin/roles`):** shown only with `roles.manage` (SuperAdmin; AcademicAdmin gets the localized 404 page and the page fetches nothing). SuperAdmin and Student are read-only; AcademicAdmin and Marketing have one form each, where only delegable permissions can be selected and Save sends the complete set. After every save the roles are reloaded; an uncertain outcome is decided by the reloaded set; with unsaved edits a change made elsewhere is shown as a warning and saving replaces it (last save wins). Changes apply on the role's next request. Details: [frontend-architecture.md](../architecture/frontend-architecture.md) §5.5.
   - SuperAdmin implicitly has every permission and its mapping cannot be edited.
   - AcademicAdmin and Marketing mappings are editable by SuperAdmin.
+  - **Per-role delegation policy (owner decision OB-59, approved and implemented 2026-11-19):** delegability is no longer one global flag. Every catalog entry names the exact roles it may be granted to (`PermissionDefinition.Delegable(…, roles)`): users.read, users.manage-status, academic.manage, academic.publish → AcademicAdmin only; marketing.manage → Marketing only; users.invite, roles.manage, sessions.manage, audit.read, settings.manage → SuperAdmin only. Future content author, review and publish permissions go to AcademicAdmin only (enforced for the `academic` group by a unit test). SuperAdmin's authority is unchanged.
+    - **Database:** `identity.permission_role_eligibility` holds the policy, and a composite foreign key from `role_permissions` (`permission_id`, `role_id`) refuses any other grant, also through direct SQL. The startup check (R5) compares the stored policy with the code catalog; a database without the table or with a different policy stops startup.
+    - **API:** `GET /permissions` returns `delegableTo` (the role names). `PUT /roles/{id}/permissions` refuses a delegable code for the wrong role with `422 identity.role.permission_not_delegable_to_role` (bn and en); `RolePermissions.Resolve` also ignores such stored codes.
+    - **Migration:** `20261119050312_Identity_PermissionRoleEligibility`. Approved behaviour for existing forbidden grants: the migration **fails and stops**, naming them; an administrator removes them through the audited Roles API first. It is verified on disposable databases only; it is **not applied** to the local `learning_platform` database (which also lacks M2 and M3).
+    - **Validation (2026-11-19):** backend 644 unit and 917 integration tests; frontend 306 unit tests; full e2e 817 passed (5 known skips); real API 31 passed on throwaway PostgreSQL and Redis, where the suite's role-permission changes all passed the policy. Implemented and validated, but **not committed** (branch `feature/ob59-role-delegation`, awaiting the owner's approval).
   - Initial catalog: `users.read`, `users.invite`, `users.manage-status`, `roles.manage`, `sessions.manage`, `audit.read`, `marketing.manage`, `settings.manage`. Later modules add their own: **L1.1 (2026-11-13)** added `academic.manage` (`…0109`) and `academic.publish` (`…0110`), both delegable, group `academic`, with no seeded role mapping (migration M3 `Academic_Initial`; the catalog has 10 entries).
 - **Resource and scope checks run in the handler, never trusting client-supplied ids:**
   - `/me/...` endpoints always use the session's user id.
   - `IClassAccessService` (SZ-04): SuperAdmin has every class; AcademicAdmin and Marketing only their `user_class_access` classes; Students only their own class and, after P3, an active subscription.
+    - **S4 rules (approved 2026-11-19, §2e):**
+      - The role and user come from the database-resolved profile of the request (`ICurrentUserProfile`), never from the token claim alone. The account must be active and not deleted.
+      - Anonymous, missing-user and no-user (Worker) contexts get no class.
+      - ~~A Student without a class gets no class.~~ **Revised 2026-11-19 (S4-D16):** a Student gets exactly its *approved* classes (active, non-deleted, email verified); the declared class grants nothing; without approved access, no class.
+      - **Premium content (from P3)** needs this class scope **and** an independent subscription entitlement (S4-D17); `IClassAccessService` never decides entitlements.
+      - The scope is read once per request (memoized), with no cross-request cache.
+      - Revocations apply from the next request; one already-authorized request in flight may complete.
+      - Out-of-scope academic resources keep the level-specific 404s.
   - `IMarketingScope` (SZ-05): Layer 1 sees itself and its Layer 2 profiles and their students; Layer 2 sees only itself and its own students.
   - Records outside the caller's scope return **404** (`resource.not_found`), not 403, so their existence is not revealed (IDOR protection).
 - **Privilege-escalation protection:**
@@ -648,7 +752,7 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 | SZ-03 | `GET /api/v1/roles`; `GET /api/v1/permissions`; `PUT /api/v1/roles/{id}/permissions` |
 | SZ-07 | `GET /api/v1/audit-logs` (cursor pagination, filters); `GET /api/v1/audit-logs/{id}` |
 | SZ-08 | `POST /api/v1/auth/2fa/verify`; `POST /api/v1/me/2fa/setup`, `/enable`; `POST /api/v1/me/2fa/recovery-codes` |
-| SZ-04 | `GET/PUT /api/v1/users/{id}/class-access`; `PUT /api/v1/me/class` (student, rules decided with SZ-04) |
+| SZ-04 | **Approved for S4 (2026-11-19, §2e; not implemented):** `GET/PUT /api/v1/users/{id}/class-access` (AcademicAdmin and Marketing targets; full-set replace; the new SuperAdmin-only permission); the SuperAdmin student-class assignment (the exact route is settled in S4.1); `GET /api/v1/me` adds the Student's `classId`. **Deferred:** `PUT /api/v1/me/class` (student self-selection, S4-D3). **Revised 2026-11-19 (re-approval pending):** Admin grant and revoke of *approved* Student class access (S4-D3R, S4-D18); `/me` exposes the declared class and the approved classes (S4-D13R). Registration, declared-class capture and class-change requests belong to the registration milestone |
 | SZ-05 | `GET /api/v1/marketing-profiles` (SuperAdmin); `GET /api/v1/me/marketing-profile`; `GET/POST /api/v1/me/sub-marketers` (Layer 1 invites Layer 2); `GET /api/v1/me/referred-students`; `POST /api/v1/me/students/invitations` (Layer 1 and Layer 2) |
 
 ## 11. Packages per phase (to be added only when that phase starts)
@@ -662,13 +766,14 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 
 | Module | Pages / components |
 |---|---|
-| SZ-02 | The existing `/login`, `/forgot-password`, `/reset-password` become functional (bilingual), plus `/accept-invitation`; sign-out in panel top bars; language switcher; `proxy.ts` coarse redirect; panel layouts verify the session server-side through `GET /api/v1/me`. The F2 `/register` page and the public "Create account" links stop offering sign-up (accounts are invitation-only). **S1.7b done:** login with silent session resume, the proxy redirect, the panel guards, sign-out in the user menu, the saved language preference, and `/register` as an invitation-only information page (the sign-up links are removed). **S1.7c done:** forgot password, reset password and invitation acceptance |
+| SZ-02 | The existing `/login`, `/forgot-password`, `/reset-password` become functional (bilingual), plus `/accept-invitation`; sign-out in panel top bars; language switcher; `proxy.ts` coarse redirect; panel layouts verify the session server-side through `GET /api/v1/me`. The F2 `/register` page and the public "Create account" links stop offering sign-up (accounts are invitation-only; *superseded 2026-11-19 (BV-1): `/register` becomes Student self-registration in SZ-09; the S1.7 implementation is unchanged until then*). **S1.7b done:** login with silent session resume, the proxy redirect, the panel guards, sign-out in the user menu, the saved language preference, and `/register` as an invitation-only information page (the sign-up links are removed). **S1.7c done:** forgot password, reset password and invitation acceptance |
 | SZ-01 | Admin › Users (list, detail, invite AcademicAdmin, change status; inviting Marketing Layer 1 is added in S3). Not built yet, on the S1.4–S1.5 APIs. **Excluded from S1.7** (approved 2026-11-06); scheduled separately |
 | SZ-06 | Profile › Security in each panel (sessions, change password), as panel-specific routes with shared components. **S1.7d done:** `/student/security`, `/admin/security`, `/marketing/security` with a read-only account summary, the session list (browser-only, current session marked, confirmed endings) and the password change; see [frontend-architecture.md §5.4](../architecture/frontend-architecture.md#54-profile--security-s17d) |
 | SZ-03 | Admin › Roles & Permissions (`/admin/roles`, S2.2a–S2.2e, real-API verified 2026-11-12) |
 | SZ-07 | Admin › Audit log (`/admin/audit-logs`, S2.4: filters, cursor paging, detail; stub-API verified; real-API verified 2026-11-12, D6) |
 | SZ-08 | 2FA setup (QR, recovery codes) and 2FA challenge pages. **S2.5c (completed and accepted 2026-11-13; verified against the stub API only):** the second sign-in step and the mandatory enrollment inside `/[locale]/login` (no separate route, nothing in the URL), recovery-code regeneration on `/admin/security` (SuperAdmin only); see [frontend-architecture.md §5.7](../architecture/frontend-architecture.md#57-superadmin-two-factor-authentication-s25c) |
-| SZ-04 | Admin › User › Class access; student class selection |
+| SZ-04 | **Approved for S4 (§2e S4-D1):** the dedicated page `/admin/class-access` (SuperAdmin: AcademicAdmin and Marketing class access, and the Students' class); a simple read-only "My class" for Students. **Not in S4:** the full Admin › Users module and student class selection (deferred). **Revised 2026-11-19:** the page grants and revokes Students' *approved* class access; "My class" shows the declared and approved classes (re-approval pending) |
+| Registration (proposed SZ-09, OB-15) | Student self-registration (`/register`), email (and, where required, mobile) verification, age-appropriate notices, the guardian step behind gate LG-1, class-change requests and the Admin review queue (BV-1–BV-3; not scheduled) |
 | SZ-05 | Admin › Marketing profiles (view); Marketing › Layer 2 management (Layer 1 only), My students, Invite student (Layer 1 and Layer 2), Referral information |
 
 ## 13. Tests (every module)
@@ -694,7 +799,7 @@ The application enforces the same rules with clear errors (`identity.marketing.i
 
 - Production cookie sharing between `www.` and `api.` depends on the final domain.
 - Every authenticated request queries PostgreSQL for its session (D-13); a database outage makes protected endpoints answer `503` (fail closed).
-- Email-dependent flows (password reset and invitations, which are the only way to create accounts) are unavailable in production until a provider is selected.
+- Email-dependent flows (password reset and invitations, which are the only way to create accounts; *from 2026-11-19 also open registration, whose email verification is mandatory (BV-1)*) are unavailable in production until a provider is selected. Open registration therefore also depends on the provider.
 - Per-instance rate limiting under horizontal scaling.
 - A session created by a sign-in that completes while revoke-others runs survives it (accepted in S1.6a: created after the operation).
 - No retry policy for database errors: an unexpected deadlock or serialization failure is a `500`, never silently retried (S1.8: every multi-session operation now locks in one order, so none is expected).

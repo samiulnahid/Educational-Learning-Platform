@@ -52,4 +52,7 @@ public static class IdentityErrorCodes
 
     /// <summary>A requested permission is SuperAdmin-only (422, S2.1c, R3, decision 3, R1).</summary>
     public const string RolePermissionNotDelegable = "identity.role.permission_not_delegable";
+
+    /// <summary>A delegable permission that the per-role delegation policy does not allow for this role (OB-59).</summary>
+    public const string RolePermissionNotDelegableToRole = "identity.role.permission_not_delegable_to_role";
 }

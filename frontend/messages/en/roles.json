@@ -18,7 +18,7 @@
     "permissionsLabel": "Permissions of {role}",
     "superAdminExplanation": "Super admin always holds every permission. This can't be changed.",
     "studentExplanation": "Students hold no administrative permissions. This can't be changed.",
-    "editableExplanation": "The permissions this role holds now. Super admin can grant every permission that is not marked “Super admin only”."
+    "editableExplanation": "The permissions this role holds now. Super admin can grant every permission that is not marked “Super admin only” or “Not for this role”."
   },
   "form": {
     "label": "Permissions of {role}",
@@ -90,10 +90,12 @@
   },
   "badges": {
     "superAdminOnly": "Super admin only",
+    "notForRole": "Not for this role",
     "notEffectiveYet": "Not effective yet"
   },
   "explanations": {
     "superAdminOnly": "Only super admin can hold this permission; it can't be granted to other roles.",
+    "notForRole": "This permission can't be granted to this role.",
     "notEffectiveYet": "Granting this has no effect yet: the features that use it for this role are not available yet."
   }
 }

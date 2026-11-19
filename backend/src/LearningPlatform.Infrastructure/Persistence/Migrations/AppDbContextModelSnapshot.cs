@@ -1067,6 +1067,55 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.PermissionRoleEligibility", b =>
+                {
+                    b.Property<Guid>("PermissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("permission_id");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("PermissionId", "RoleId")
+                        .HasName("pk_permission_role_eligibility");
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("ix_permission_role_eligibility_role_id");
+
+                    b.ToTable("permission_role_eligibility", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_permission_role_eligibility_role_id", "role_id IN ('00000000-0000-7000-8000-000000000002', '00000000-0000-7000-8000-000000000003')");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000101"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000103"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000107"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000003")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000109"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000110"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Identity.RecoveryCode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1232,6 +1281,9 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("PermissionId", "IsDelegable")
                         .HasDatabaseName("ix_role_permissions_permission_id_is_delegable");
+
+                    b.HasIndex("PermissionId", "RoleId")
+                        .HasDatabaseName("ix_role_permissions_permission_id_role_id");
 
                     b.ToTable("role_permissions", "identity", t =>
                         {
@@ -1893,6 +1945,23 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_account_tokens_users_user_id");
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.PermissionRoleEligibility", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Identity.Permission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_permission_role_eligibility_permissions_permission_id");
+
+                    b.HasOne("LearningPlatform.Domain.Identity.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_permission_role_eligibility_roles_role_id");
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Identity.RecoveryCode", b =>
                 {
                     b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
@@ -1934,6 +2003,13 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_role_permissions_permissions_delegable");
+
+                    b.HasOne("LearningPlatform.Domain.Identity.PermissionRoleEligibility", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionId", "RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_permissions_permission_role_eligibility");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Identity.Session", b =>

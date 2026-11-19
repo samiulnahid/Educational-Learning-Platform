@@ -163,6 +163,7 @@ cross-checked against the controllers and the real API in L1.4.
 
 ## 9. Out of scope and open follow-ups
 
+- **Business Vision Expansion (2026-11-19):** student access to learning content will need approved class access and, for premium content, an active subscription entitlement; explicitly designated public/free content is the exception. The free/premium designation belongs to the content modules (L2–L9), not to L1's structure ([student-access-and-registration.md](../architecture/student-access-and-registration.md) §3). The independent content approval workflow applies to L2–L9 content; whether L1 structure changes also need independent review is OB-37 ([content-governance.md](content-governance.md)).
 - **Not part of L1:** student browsing and its Redis tree cache (decision B4, after S4); class assignment (S4);
   subscriptions; academic sessions; the NCTB English Version, Cambridge and Edexcel; learning content (L2–L9).
 - **Open follow-ups** (L1 is closed; these remain open): recorded in [PROJECT_STATUS.md](../../PROJECT_STATUS.md)

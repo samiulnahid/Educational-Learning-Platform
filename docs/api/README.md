@@ -48,8 +48,8 @@ Local base URL: `http://localhost:15080`.
 | PUT | `/api/v1/me/password` | session, CSRF (5 per user per 15 min) | `204` | Body `ChangePasswordRequest`. Every session ends; a new one is issued with new `lp_at` / `lp_rt`. `400 auth.password_incorrect`, `400 validation.failed` (`newPassword`), `401 auth.session_invalid` |
 | POST | `/api/v1/users/{id}/sessions/revoke` | session + `sessions.manage`, CSRF | `RevokedSessionsResponse` | Ends every session of the account; status, stamp and links unchanged. `404`, `422` (own account, SuperAdmin) |
 | GET | `/api/v1/roles` | session + `roles.manage` | `RoleResponse[]` | The four roles in fixed order with `isEditable` and the permissions each holds now (SuperAdmin all, not editable; Student none, not editable) |
-| GET | `/api/v1/permissions` | session + `roles.manage` | `PermissionResponse[]` | The permission catalog in catalog order: `id`, `code`, `group`, `isDelegable`. Labels come from the `bn`/`en` catalogs, keyed by `code` |
-| PUT | `/api/v1/roles/{id}/permissions` | session + `roles.manage`, CSRF | `RoleResponse` | Body `UpdateRolePermissionsRequest`; replaces the complete set of AcademicAdmin or Marketing. `400 validation.failed` (missing list, unknown code, duplicate, more entries than the catalog has (10 since L1.1)), `404 identity.role.not_found`, `422 identity.role.superadmin_protected` / `identity.role.not_editable` (Student) / `identity.role.permission_not_delegable`. No change: `200`, nothing written or audited |
+| GET | `/api/v1/permissions` | session + `roles.manage` | `PermissionResponse[]` | The permission catalog in catalog order: `id`, `code`, `group`, `isDelegable`, and `delegableTo` (the role names it may be granted to under the per-role delegation policy, OB-59; empty for SuperAdmin-only permissions). Labels come from the `bn`/`en` catalogs, keyed by `code` |
+| PUT | `/api/v1/roles/{id}/permissions` | session + `roles.manage`, CSRF | `RoleResponse` | Body `UpdateRolePermissionsRequest`; replaces the complete set of AcademicAdmin or Marketing. `400 validation.failed` (missing list, unknown code, duplicate, more entries than the catalog has (10 since L1.1)), `404 identity.role.not_found`, `422 identity.role.superadmin_protected` / `identity.role.not_editable` (Student) / `identity.role.permission_not_delegable` (SuperAdmin-only) / `identity.role.permission_not_delegable_to_role` (OB-59: for example `academic.manage` or `users.read` for Marketing, `marketing.manage` for AcademicAdmin). No change: `200`, nothing written or audited |
 | GET | `/api/v1/audit-logs` | session + `audit.read` (SuperAdmin only) | `AuditLogPageResponse` | Newest first (`occurred_at DESC, id DESC`), summary fields only. Filters (exact, AND): `action`, `outcome`, `actorUserId`, `entityType`, `entityId` (requires `entityType`), `from`/`to` (UTC, inclusive). `pageSize` 1–100 (default 20). **Cursor pagination** (the approved exception to `PagedResponse`): pass `nextCursor` with the same filters; integrity-protected, filter-bound, valid 24 h. `400 validation.failed`, `400 audit.cursor_invalid`, `403` |
 | GET | `/api/v1/audit-logs/{id}` | session + `audit.read` (SuperAdmin only) | `AuditLogDetailResponse` | Every field, including IP address, user agent, correlation id, `changes` and `metadata` (email addresses in those masked, `a***@example.com`). `404 audit.log.not_found`, `403` |
 | GET | `/api/v1/academic/editions` | session + `academic.manage` | `PagedResponse<CurriculumEditionResponse>` | L1.2a. The curriculum editions (one provisional NCTB Bangla Version edition, `NCTB-BN-INITIAL`), ordered by code |
@@ -160,10 +160,11 @@ Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, ever
 ]
 
 // GET /api/v1/permissions
-[ { "id": "00000000-0000-7000-8000-000000000101", "code": "users.read", "group": "users", "isDelegable": true } ]
+[ { "id": "00000000-0000-7000-8000-000000000101", "code": "users.read", "group": "users", "isDelegable": true, "delegableTo": ["AcademicAdmin"] } ]
 
 // PUT /api/v1/roles/{id}/permissions  → 200 RoleResponse (the committed set, in catalog order)
-{ "permissions": ["users.read", "marketing.manage"] }
+// (AcademicAdmin; Marketing may receive only marketing.manage, OB-59)
+{ "permissions": ["users.read", "academic.manage"] }
 ```
 
 Behavior: [security-zone.md §7](../modules/security-zone.md#7-authorization-sz-03-sz-04-sz-05).

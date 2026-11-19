@@ -29,6 +29,14 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
     private const string AuditAction = "identity.role_permissions_changed";
 
     private static readonly string[] Delegable = Permissions.Catalog.Where(e => e.IsDelegable).Select(e => e.Code).ToArray();
+
+    // OB-59: the codes each editable role may receive (users.read, users.manage-status, academic.* for AcademicAdmin;
+    // marketing.manage for Marketing).
+    private static readonly string[] AcademicAdminDelegable =
+        Permissions.Catalog.Where(e => e.IsDelegableTo(SystemRoles.AcademicAdminId)).Select(e => e.Code).ToArray();
+
+    private static readonly string[] MarketingDelegable =
+        Permissions.Catalog.Where(e => e.IsDelegableTo(SystemRoles.MarketingId)).Select(e => e.Code).ToArray();
     private static readonly string[] SuperAdminOnly = Permissions.Catalog.Where(e => !e.IsDelegable).Select(e => e.Code).ToArray();
 
     private readonly TestDatabase _db = new(factory.PostgresConnectionString);
@@ -53,9 +61,13 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
     public async Task EveryEndpoint_ForAnyRoleButSuperAdmin_Is403_EvenWithEveryDelegablePermission(string role)
     {
         Reset();
-        foreach (var code in Delegable)
+        foreach (var code in AcademicAdminDelegable)
         {
             Grant(SystemRoles.AcademicAdminId, code);
+        }
+
+        foreach (var code in MarketingDelegable)
+        {
             Grant(SystemRoles.MarketingId, code);
         }
 
@@ -93,6 +105,14 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         Assert.Equal(
             Permissions.Catalog.Select(e => (e.Id, e.Code, e.Group, e.IsDelegable)),
             body.Select(p => (p.Id, p.Code, p.Group, p.IsDelegable)));
+
+        // OB-59: the roles each permission may be granted to, by stable role name, in fixed role order.
+        Assert.Equal(
+            Permissions.Catalog.Select(e => string.Join(",", e.DelegableTo.Select(id => SystemRoles.All.Single(role => role.Id == id).Name))),
+            body.Select(p => string.Join(",", p.DelegableTo)));
+        Assert.Equal([SystemRoles.AcademicAdmin], body.Single(p => p.Code == Permissions.AcademicManage).DelegableTo);
+        Assert.Equal([SystemRoles.Marketing], body.Single(p => p.Code == Permissions.MarketingManage).DelegableTo);
+        Assert.Empty(body.Single(p => p.Code == Permissions.AuditRead).DelegableTo);
         Assert.DoesNotContain("description", json, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -125,55 +145,55 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
     {
         Reset();
         var admin = await TestSessions.CreateAsync(factory);
-        var marketing = await TestSessions.CreateAsync(factory, SystemRoles.Marketing);
-        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(UsersPath, marketing)).StatusCode);
+        var academic = await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin);
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(UsersPath, academic)).StatusCode);
 
         // 1. Grant two (requested out of order; the response is in catalog order).
-        using (var response = await PutAsync(admin, SystemRoles.MarketingId, [Permissions.MarketingManage, Permissions.UsersRead]))
+        using (var response = await PutAsync(admin, SystemRoles.AcademicAdminId, [Permissions.AcademicManage, Permissions.UsersRead]))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
             var body = (await response.Content.ReadFromJsonAsync<RoleResponse>(JsonOptions))!;
-            Assert.Equal((SystemRoles.MarketingId, SystemRoles.Marketing, true), (body.Id, body.Name, body.IsEditable));
-            Assert.Equal([Permissions.UsersRead, Permissions.MarketingManage], body.Permissions);
+            Assert.Equal((SystemRoles.AcademicAdminId, SystemRoles.AcademicAdmin, true), (body.Id, body.Name, body.IsEditable));
+            Assert.Equal([Permissions.UsersRead, Permissions.AcademicManage], body.Permissions);
         }
 
-        Assert.Equal([Permissions.UsersRead, Permissions.MarketingManage], StoredCodes(SystemRoles.MarketingId));
-        Assert.Empty(StoredCodes(SystemRoles.AcademicAdminId));
+        Assert.Equal([Permissions.UsersRead, Permissions.AcademicManage], StoredCodes(SystemRoles.AcademicAdminId));
+        Assert.Empty(StoredCodes(SystemRoles.MarketingId));
         var first = Audits().Single();
         Assert.Equal(
-            ["Success", admin.UserId.ToString(), SystemRoles.SuperAdmin, "role", SystemRoles.MarketingId.ToString()],
+            ["Success", admin.UserId.ToString(), SystemRoles.SuperAdmin, "role", SystemRoles.AcademicAdminId.ToString()],
             first.Columns);
-        AssertDiff(first, new[] { Permissions.UsersRead, Permissions.MarketingManage }, Array.Empty<string>());
+        AssertDiff(first, new[] { Permissions.UsersRead, Permissions.AcademicManage }, Array.Empty<string>());
         Assert.Equal(["added", "removed"], first.ChangeKeys);
         using (var metadata = JsonDocument.Parse(first.Metadata))
         {
             // The role name, plus the trace id every audit event carries; nothing else.
             Assert.Equal(["role", "traceId"], metadata.RootElement.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
-            Assert.Equal(SystemRoles.Marketing, metadata.RootElement.GetProperty("role").GetString());
+            Assert.Equal(SystemRoles.AcademicAdmin, metadata.RootElement.GetProperty("role").GetString());
         }
 
         // Atomic: the mappings and the audit row were written by the same database transaction.
-        Assert.Equal([first.TransactionId], _db.Column($"SELECT DISTINCT xmin::text FROM identity.role_permissions WHERE role_id = '{SystemRoles.MarketingId}'"));
+        Assert.Equal([first.TransactionId], _db.Column($"SELECT DISTINCT xmin::text FROM identity.role_permissions WHERE role_id = '{SystemRoles.AcademicAdminId}'"));
 
-        // The grant applies on the Marketing session's next request.
-        Assert.Equal(HttpStatusCode.OK, (await GetAsync(UsersPath, marketing)).StatusCode);
+        // The grant applies on the AcademicAdmin session's next request.
+        Assert.Equal(HttpStatusCode.OK, (await GetAsync(UsersPath, academic)).StatusCode);
 
         // 2. Replace with a different set.
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.MarketingId, [Permissions.UsersManageStatus])).StatusCode);
-        Assert.Equal([Permissions.UsersManageStatus], StoredCodes(SystemRoles.MarketingId));
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.AcademicAdminId, [Permissions.UsersManageStatus])).StatusCode);
+        Assert.Equal([Permissions.UsersManageStatus], StoredCodes(SystemRoles.AcademicAdminId));
         var second = Audits()[1];
-        AssertDiff(second, new[] { Permissions.UsersManageStatus }, new[] { Permissions.UsersRead, Permissions.MarketingManage });
-        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(UsersPath, marketing)).StatusCode);
+        AssertDiff(second, new[] { Permissions.UsersManageStatus }, new[] { Permissions.UsersRead, Permissions.AcademicManage });
+        Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(UsersPath, academic)).StatusCode);
 
         // 3. An empty list removes everything.
-        using (var response = await PutAsync(admin, SystemRoles.MarketingId, []))
+        using (var response = await PutAsync(admin, SystemRoles.AcademicAdminId, []))
         {
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Empty((await response.Content.ReadFromJsonAsync<RoleResponse>(JsonOptions))!.Permissions);
         }
 
-        Assert.Empty(StoredCodes(SystemRoles.MarketingId));
+        Assert.Empty(StoredCodes(SystemRoles.AcademicAdminId));
         var third = Audits()[2];
         AssertDiff(third, Array.Empty<string>(), new[] { Permissions.UsersManageStatus });
         Assert.Equal(3, Audits().Count);
@@ -186,9 +206,9 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         Grant(SystemRoles.MarketingId, Permissions.MarketingManage);
         var admin = await TestSessions.CreateAsync(factory);
 
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.AcademicAdminId, [.. Delegable])).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.AcademicAdminId, [.. AcademicAdminDelegable])).StatusCode);
 
-        Assert.Equal(Delegable, StoredCodes(SystemRoles.AcademicAdminId));
+        Assert.Equal(AcademicAdminDelegable, StoredCodes(SystemRoles.AcademicAdminId));
         Assert.Equal([Permissions.MarketingManage], StoredCodes(SystemRoles.MarketingId));
         Assert.Equal(SystemRoles.AcademicAdminId.ToString(), Assert.Single(Audits()).Columns[4]);
     }
@@ -198,16 +218,16 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
     {
         Reset();
         var admin = await TestSessions.CreateAsync(factory);
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.MarketingId, [Permissions.UsersRead, Permissions.MarketingManage])).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.AcademicAdminId, [Permissions.UsersRead, Permissions.AcademicManage])).StatusCode);
         var rowsBefore = MappingRows();
         Assert.Single(Audits());
 
         // The same set in another order is no change (R4).
         factory.Commands.Reset();
-        using var response = await PutAsync(admin, SystemRoles.MarketingId, [Permissions.MarketingManage, Permissions.UsersRead]);
+        using var response = await PutAsync(admin, SystemRoles.AcademicAdminId, [Permissions.AcademicManage, Permissions.UsersRead]);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal([Permissions.UsersRead, Permissions.MarketingManage], (await response.Content.ReadFromJsonAsync<RoleResponse>(JsonOptions))!.Permissions);
+        Assert.Equal([Permissions.UsersRead, Permissions.AcademicManage], (await response.Content.ReadFromJsonAsync<RoleResponse>(JsonOptions))!.Permissions);
         Assert.Single(Audits());
         Assert.Equal(rowsBefore, MappingRows()); // same rows, same xmin: nothing was deleted, inserted or rewritten
         Assert.DoesNotContain(factory.Commands.Commands, command =>
@@ -216,7 +236,7 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
             || command.TrimStart().StartsWith("UPDATE", StringComparison.OrdinalIgnoreCase));
 
         // An empty set on empty mappings is no change either.
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.AcademicAdminId, [])).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.MarketingId, [])).StatusCode);
         Assert.Single(Audits());
     }
 
@@ -267,6 +287,16 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
             // Mixed with delegable codes: nothing at all is applied.
             data.Add(language, SystemRoles.AcademicAdminId.ToString(), [Permissions.UsersRead, Permissions.AuditRead], HttpStatusCode.UnprocessableEntity, "identity.role.permission_not_delegable");
             data.Add(language, SystemRoles.AcademicAdminId.ToString(), [.. Delegable, Permissions.RolesManage], HttpStatusCode.UnprocessableEntity, "identity.role.permission_not_delegable");
+
+            // OB-59: delegable, but not to this role (alone, or mixed with codes the role may hold).
+            foreach (var code in AcademicAdminDelegable)
+            {
+                data.Add(language, SystemRoles.MarketingId.ToString(), [code], HttpStatusCode.UnprocessableEntity, "identity.role.permission_not_delegable_to_role");
+            }
+
+            data.Add(language, SystemRoles.MarketingId.ToString(), [Permissions.MarketingManage, Permissions.AcademicManage], HttpStatusCode.UnprocessableEntity, "identity.role.permission_not_delegable_to_role");
+            data.Add(language, SystemRoles.AcademicAdminId.ToString(), [Permissions.MarketingManage], HttpStatusCode.UnprocessableEntity, "identity.role.permission_not_delegable_to_role");
+            data.Add(language, SystemRoles.AcademicAdminId.ToString(), [Permissions.UsersRead, Permissions.MarketingManage], HttpStatusCode.UnprocessableEntity, "identity.role.permission_not_delegable_to_role");
         }
 
         return data;
@@ -308,7 +338,7 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
             """);
         try
         {
-            using var response = await PutAsync(admin, SystemRoles.MarketingId, [Permissions.UsersRead, Permissions.UsersManageStatus]);
+            using var response = await PutAsync(admin, SystemRoles.AcademicAdminId, [Permissions.UsersRead, Permissions.UsersManageStatus]);
 
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
             Assert.DoesNotContain("audit write failed", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
@@ -322,8 +352,8 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         Assert.Equal("0", AuditCount());
 
         // Without the failure the same request succeeds.
-        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.MarketingId, [Permissions.UsersRead, Permissions.UsersManageStatus])).StatusCode);
-        Assert.Equal([Permissions.UsersRead, Permissions.UsersManageStatus], StoredCodes(SystemRoles.MarketingId));
+        Assert.Equal(HttpStatusCode.OK, (await PutAsync(admin, SystemRoles.AcademicAdminId, [Permissions.UsersRead, Permissions.UsersManageStatus])).StatusCode);
+        Assert.Equal([Permissions.UsersRead, Permissions.UsersManageStatus], StoredCodes(SystemRoles.AcademicAdminId));
     }
 
     // ---- Concurrency -------------------------------------------------------------------------------------------
@@ -337,21 +367,21 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         await using var blocker = new NpgsqlConnection(factory.PostgresConnectionString);
         await blocker.OpenAsync();
         await using var transaction = await blocker.BeginTransactionAsync();
-        await using (var lockRole = new NpgsqlCommand($"SELECT id FROM identity.roles WHERE id = '{SystemRoles.MarketingId}' FOR UPDATE", blocker, transaction))
+        await using (var lockRole = new NpgsqlCommand($"SELECT id FROM identity.roles WHERE id = '{SystemRoles.AcademicAdminId}' FOR UPDATE", blocker, transaction))
         {
             await lockRole.ExecuteScalarAsync();
         }
 
-        // Another writer holding the Marketing role lock grants users.read but has not committed yet.
-        await using (var grant = new NpgsqlCommand($"INSERT INTO identity.role_permissions (role_id, permission_id) VALUES ('{SystemRoles.MarketingId}', '{PermissionId(Permissions.UsersRead)}')", blocker, transaction))
+        // Another writer holding the AcademicAdmin role lock grants users.read but has not committed yet.
+        await using (var grant = new NpgsqlCommand($"INSERT INTO identity.role_permissions (role_id, permission_id) VALUES ('{SystemRoles.AcademicAdminId}', '{PermissionId(Permissions.UsersRead)}')", blocker, transaction))
         {
             await grant.ExecuteNonQueryAsync();
         }
 
-        var waiting = PutAsync(admin, SystemRoles.MarketingId, [Permissions.MarketingManage]);
+        var waiting = PutAsync(admin, SystemRoles.AcademicAdminId, [Permissions.AcademicManage]);
 
         // A different role has its own lock and is not blocked.
-        using (var other = await PutAsync(admin, SystemRoles.AcademicAdminId, [Permissions.UsersRead]).WaitAsync(TimeSpan.FromSeconds(30)))
+        using (var other = await PutAsync(admin, SystemRoles.MarketingId, [Permissions.MarketingManage]).WaitAsync(TimeSpan.FromSeconds(30)))
         {
             Assert.Equal(HttpStatusCode.OK, other.StatusCode);
         }
@@ -363,11 +393,11 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         using var response = await waiting.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal([Permissions.MarketingManage], StoredCodes(SystemRoles.MarketingId));
+        Assert.Equal([Permissions.AcademicManage], StoredCodes(SystemRoles.AcademicAdminId));
 
         // It read the state committed while it waited: users.read is reported as removed.
-        var audit = Audits().Single(a => a.Columns[4] == SystemRoles.MarketingId.ToString());
-        AssertDiff(audit, new[] { Permissions.MarketingManage }, new[] { Permissions.UsersRead });
+        var audit = Audits().Single(a => a.Columns[4] == SystemRoles.AcademicAdminId.ToString());
+        AssertDiff(audit, new[] { Permissions.AcademicManage }, new[] { Permissions.UsersRead });
     }
 
     [Fact]
@@ -378,16 +408,16 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         string[][] sets =
         [
             [Permissions.UsersRead],
-            [Permissions.UsersRead, Permissions.MarketingManage],
+            [Permissions.UsersRead, Permissions.AcademicManage],
             [],
             [Permissions.UsersManageStatus],
-            [.. Delegable],
-            [Permissions.MarketingManage],
+            [.. AcademicAdminDelegable],
+            [Permissions.AcademicPublish],
             [Permissions.UsersRead, Permissions.UsersManageStatus],
-            [Permissions.MarketingManage],
+            [Permissions.AcademicManage],
         ];
 
-        var responses = await Task.WhenAll(sets.Select(set => Task.Run(() => PutAsync(admin, SystemRoles.MarketingId, set))));
+        var responses = await Task.WhenAll(sets.Select(set => Task.Run(() => PutAsync(admin, SystemRoles.AcademicAdminId, set))));
 
         for (var i = 0; i < sets.Length; i++)
         {
@@ -410,7 +440,7 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
             state.UnionWith(audit.Added);
         }
 
-        Assert.Equal(Permissions.All.Where(state.Contains), StoredCodes(SystemRoles.MarketingId));
+        Assert.Equal(Permissions.All.Where(state.Contains), StoredCodes(SystemRoles.AcademicAdminId));
     }
 
     // ---- CSRF and Origin ---------------------------------------------------------------------------------------
@@ -420,7 +450,7 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
     {
         Reset();
         var admin = await TestSessions.CreateAsync(factory);
-        var path = $"{RolesPath}/{SystemRoles.MarketingId}/permissions";
+        var path = $"{RolesPath}/{SystemRoles.AcademicAdminId}/permissions";
         using var client = factory.CreateClient(new() { BaseAddress = TestFrontend.BaseAddress });
         var payload = new UpdateRolePermissionsRequest([Permissions.UsersRead]);
 
@@ -458,7 +488,7 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
             Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(valid)).StatusCode);
         }
 
-        Assert.Equal([Permissions.UsersRead], StoredCodes(SystemRoles.MarketingId));
+        Assert.Equal([Permissions.UsersRead], StoredCodes(SystemRoles.AcademicAdminId));
     }
 
     // ---- Helpers -----------------------------------------------------------------------------------------------
@@ -475,6 +505,8 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         [("identity.role.not_editable", "bn")] = "অনুমতি নেই",
         [("identity.role.permission_not_delegable", "en")] = "Not allowed",
         [("identity.role.permission_not_delegable", "bn")] = "অনুমতি নেই",
+        [("identity.role.permission_not_delegable_to_role", "en")] = "Not allowed",
+        [("identity.role.permission_not_delegable_to_role", "bn")] = "অনুমতি নেই",
     };
 
     private sealed record AuditRow(string[] Columns, string[] Added, string[] Removed, string[] ChangeKeys, string Metadata, string TransactionId);

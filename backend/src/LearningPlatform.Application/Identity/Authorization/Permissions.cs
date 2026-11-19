@@ -31,19 +31,25 @@ public static class Permissions
 
     /// <summary>
     /// The catalog as stored in <c>identity.permissions</c> (S2.1a, decisions N1, N2, R1, R2, R7): one entry per
-    /// code in <see cref="All"/>, in the same order, each with a fixed id and an explicit delegability. Delegable
-    /// permissions are the only ones SuperAdmin may grant to AcademicAdmin or Marketing; every other permission is
-    /// held by SuperAdmin alone (the default for new entries). The database enforces the same classification.
+    /// code in <see cref="All"/>, in the same order, each with a fixed id and an explicit delegation policy.
+    /// <para><b>Per-role delegation policy (owner decision OB-59, 2026-11-19):</b> every delegable entry names the
+    /// exact roles SuperAdmin may grant it to. The policy is seeded into <c>identity.permission_role_eligibility</c>
+    /// and enforced by the database. Academic structure permissions (and, later, the content author, review and
+    /// publish permissions) go only to AcademicAdmin. Marketing receives only its explicitly defined marketing
+    /// permissions. The user permissions go only to AcademicAdmin. Everything else is held by SuperAdmin alone (the
+    /// default for new entries). SuperAdmin's own authority is unchanged: it holds every permission implicitly.</para>
     /// Descriptions are technical English for the data; the interface shows translated labels keyed by code.
     /// </summary>
     public static IReadOnlyList<PermissionDefinition> Catalog { get; } =
     [
         PermissionDefinition.Delegable(
-            new Guid("00000000-0000-7000-8000-000000000101"), UsersRead, PermissionGroups.Users, "List and view user accounts."),
+            new Guid("00000000-0000-7000-8000-000000000101"), UsersRead, PermissionGroups.Users, "List and view user accounts.",
+            SystemRoles.AcademicAdminId),
         PermissionDefinition.SuperAdminOnly(
             new Guid("00000000-0000-7000-8000-000000000102"), UsersInvite, PermissionGroups.Users, "Invite user accounts."),
         PermissionDefinition.Delegable(
-            new Guid("00000000-0000-7000-8000-000000000103"), UsersManageStatus, PermissionGroups.Users, "Change the status of user accounts."),
+            new Guid("00000000-0000-7000-8000-000000000103"), UsersManageStatus, PermissionGroups.Users, "Change the status of user accounts.",
+            SystemRoles.AcademicAdminId),
         PermissionDefinition.SuperAdminOnly(
             new Guid("00000000-0000-7000-8000-000000000104"), RolesManage, PermissionGroups.Roles, "Manage role permissions."),
         PermissionDefinition.SuperAdminOnly(
@@ -53,14 +59,18 @@ public static class Permissions
         PermissionDefinition.SuperAdminOnly(
             new Guid("00000000-0000-7000-8000-000000000106"), AuditRead, PermissionGroups.Audit, "Read the audit log."),
         PermissionDefinition.Delegable(
-            new Guid("00000000-0000-7000-8000-000000000107"), MarketingManage, PermissionGroups.Marketing, "Manage marketing profiles."),
+            new Guid("00000000-0000-7000-8000-000000000107"), MarketingManage, PermissionGroups.Marketing, "Manage marketing profiles.",
+            SystemRoles.MarketingId),
         PermissionDefinition.SuperAdminOnly(
             new Guid("00000000-0000-7000-8000-000000000108"), SettingsManage, PermissionGroups.Settings, "Manage platform settings."),
         // L1 (L1-B §7, owner decision 6): both delegable; no role mapping is seeded (SuperAdmin grants them).
+        // OB-59: academic structure permissions go to AcademicAdmin only, never to Marketing.
         PermissionDefinition.Delegable(
-            new Guid("00000000-0000-7000-8000-000000000109"), AcademicManage, PermissionGroups.Academic, "Manage the academic structure."),
+            new Guid("00000000-0000-7000-8000-000000000109"), AcademicManage, PermissionGroups.Academic, "Manage the academic structure.",
+            SystemRoles.AcademicAdminId),
         PermissionDefinition.Delegable(
-            new Guid("00000000-0000-7000-8000-000000000110"), AcademicPublish, PermissionGroups.Academic, "Publish and unpublish academic structure items."),
+            new Guid("00000000-0000-7000-8000-000000000110"), AcademicPublish, PermissionGroups.Academic, "Publish and unpublish academic structure items.",
+            SystemRoles.AcademicAdminId),
     ];
 }
 
@@ -80,16 +90,16 @@ public static class PermissionGroups
 
 /// <summary>
 /// One catalog entry. It is created only through <see cref="Delegable"/> or <see cref="SuperAdminOnly"/>, so every
-/// entry declares its delegability explicitly (N2).
+/// entry declares its delegation policy explicitly (N2, OB-59): the exact roles it may be granted to, or none.
 /// </summary>
 public sealed record PermissionDefinition
 {
-    private PermissionDefinition(Guid id, string code, string group, bool isDelegable, string description)
+    private PermissionDefinition(Guid id, string code, string group, IReadOnlyList<Guid> delegableTo, string description)
     {
         Id = id;
         Code = code;
         Group = group;
-        IsDelegable = isDelegable;
+        DelegableTo = delegableTo;
         Description = description;
     }
 
@@ -101,29 +111,51 @@ public sealed record PermissionDefinition
 
     public string Group { get; }
 
-    /// <summary>Whether SuperAdmin may grant it to AcademicAdmin or Marketing.</summary>
-    public bool IsDelegable { get; }
+    /// <summary>
+    /// The roles SuperAdmin may grant it to (OB-59), in fixed role order; empty for a SuperAdmin-only permission.
+    /// Only AcademicAdmin and Marketing can appear.
+    /// </summary>
+    public IReadOnlyList<Guid> DelegableTo { get; }
+
+    /// <summary>Whether SuperAdmin may grant it to any role (derived from <see cref="DelegableTo"/>).</summary>
+    public bool IsDelegable => DelegableTo.Count > 0;
 
     /// <summary>Concise technical English description (R2).</summary>
     public string Description { get; }
 
-    public static PermissionDefinition Delegable(Guid id, string code, string group, string description) =>
-        new(id, code, group, isDelegable: true, description);
+    /// <summary>Whether SuperAdmin may grant it to the role with <paramref name="roleId"/>.</summary>
+    public bool IsDelegableTo(Guid roleId) => DelegableTo.Contains(roleId);
+
+    /// <summary>
+    /// A permission SuperAdmin may grant to exactly <paramref name="roles"/>: at least one, AcademicAdmin and/or
+    /// Marketing only, without duplicates.
+    /// </summary>
+    public static PermissionDefinition Delegable(Guid id, string code, string group, string description, params Guid[] roles)
+    {
+        ArgumentNullException.ThrowIfNull(roles);
+        if (roles.Length == 0 || roles.Distinct().Count() != roles.Length || !roles.All(RolePermission.IsAssignableRole))
+        {
+            throw new ArgumentException("A delegable permission names one or more distinct roles: AcademicAdmin and/or Marketing.", nameof(roles));
+        }
+
+        return new(id, code, group, roles.Order().ToArray(), description);
+    }
 
     public static PermissionDefinition SuperAdminOnly(Guid id, string code, string group, string description) =>
-        new(id, code, group, isDelegable: false, description);
+        new(id, code, group, [], description);
 }
 
 /// <summary>
 /// Which permissions a role holds (S2.1b). SuperAdmin implicitly holds every permission and has no stored
-/// mappings (decision 2). AcademicAdmin and Marketing hold exactly their stored mappings, read from PostgreSQL on
-/// every request without a cache (decision 5). Every other role holds none.
+/// mappings (decision 2). AcademicAdmin and Marketing hold exactly those stored mappings that the per-role
+/// delegation policy allows (OB-59), read from PostgreSQL on every request without a cache (decision 5). Every other
+/// role holds none.
 /// </summary>
 public static class RolePermissions
 {
     /// <summary>
-    /// The permissions of <paramref name="role"/>, given the codes stored for that role. Only delegable catalog
-    /// codes count, in catalog order; anything else is ignored (the database already rejects it, N1 and R6).
+    /// The permissions of <paramref name="role"/>, given the codes stored for that role. Only catalog codes delegable
+    /// to that role count, in catalog order; anything else is ignored (the database already rejects it: N1, R6, OB-59).
     /// </summary>
     public static IReadOnlyList<string> Resolve(string role, IEnumerable<string> storedCodes)
     {
@@ -133,15 +165,23 @@ public static class RolePermissions
             return Permissions.All;
         }
 
-        if (!string.Equals(role, SystemRoles.AcademicAdmin, StringComparison.Ordinal)
-            && !string.Equals(role, SystemRoles.Marketing, StringComparison.Ordinal))
+        Guid roleId;
+        if (string.Equals(role, SystemRoles.AcademicAdmin, StringComparison.Ordinal))
+        {
+            roleId = SystemRoles.AcademicAdminId;
+        }
+        else if (string.Equals(role, SystemRoles.Marketing, StringComparison.Ordinal))
+        {
+            roleId = SystemRoles.MarketingId;
+        }
+        else
         {
             return [];
         }
 
         var stored = storedCodes.ToHashSet(StringComparer.Ordinal);
         return Permissions.Catalog
-            .Where(entry => entry.IsDelegable && stored.Contains(entry.Code))
+            .Where(entry => entry.IsDelegableTo(roleId) && stored.Contains(entry.Code))
             .Select(entry => entry.Code)
             .ToArray();
     }

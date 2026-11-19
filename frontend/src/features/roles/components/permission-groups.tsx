@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import type { PermissionResponse } from "@/features/roles/api";
 import { permissionMessageKey } from "@/features/roles/labels";
+import { isDelegableTo } from "@/features/roles/schemas";
 import {
   isNotEffectiveYet,
   type PermissionGroup,
@@ -15,6 +16,8 @@ import {
 
 type PermissionGroupsProps = {
   roleId: string;
+  /** The role's stable name, for the per-role delegation policy (OB-59). */
+  roleName: string;
   kind: RoleKind;
   groups: PermissionGroup[];
   /** The checked permissions; `undefined` for SuperAdmin, who always holds every permission. */
@@ -27,13 +30,15 @@ type PermissionGroupsProps = {
 
 /**
  * The permission catalog of one role, one `<fieldset>` per group (S2.2b, S2.2c). SuperAdmin's
- * permissions are fixed (all checked, disabled). For AcademicAdmin and Marketing, only delegable
- * permissions can be toggled; SuperAdmin-only ones are always disabled and unchecked. Labels come
+ * permissions are fixed (all checked, disabled). For AcademicAdmin and Marketing, only permissions
+ * delegable to that role can be toggled (OB-59); SuperAdmin-only ones and those reserved for the
+ * other role are always disabled and unchecked. Labels come
  * from the catalogs, keyed by the stable code; the code itself is shown as a small technical
  * identifier (decision P4).
  */
 export function PermissionGroups({
   roleId,
+  roleName,
   kind,
   groups,
   held,
@@ -61,11 +66,16 @@ export function PermissionGroups({
                   roleId={roleId}
                   kind={kind}
                   permission={permission}
+                  grantable={isDelegableTo(permission, roleName)}
                   checked={
                     kind === "superAdmin" ||
-                    (permission.isDelegable && (held?.has(permission.code) ?? false))
+                    (isDelegableTo(permission, roleName) && (held?.has(permission.code) ?? false))
                   }
-                  onToggle={kind === "editable" && permission.isDelegable ? onToggle : undefined}
+                  onToggle={
+                    kind === "editable" && isDelegableTo(permission, roleName)
+                      ? onToggle
+                      : undefined
+                  }
                   describedBy={describedBy}
                 />
               </li>
@@ -81,6 +91,7 @@ function PermissionRow({
   roleId,
   kind,
   permission,
+  grantable,
   checked,
   onToggle,
   describedBy,
@@ -88,6 +99,8 @@ function PermissionRow({
   roleId: string;
   kind: RoleKind;
   permission: PermissionResponse;
+  /** Whether the permission may be granted to this role (OB-59). */
+  grantable: boolean;
   checked: boolean;
   /** Set only for a delegable permission of an editable role. */
   onToggle?: (code: string, checked: boolean) => void;
@@ -99,8 +112,8 @@ function PermissionRow({
   const id = `permission-${roleId}-${permissionMessageKey(permission.code)}`;
   const descriptionId = `${id}-description`;
   const superAdminOnly = kind === "editable" && !permission.isDelegable;
-  const notEffectiveYet =
-    kind === "editable" && permission.isDelegable && isNotEffectiveYet(permission.code);
+  const notForRole = kind === "editable" && permission.isDelegable && !grantable;
+  const notEffectiveYet = kind === "editable" && grantable && isNotEffectiveYet(permission.code);
 
   return (
     <div className="flex items-start gap-3">
@@ -132,11 +145,13 @@ function PermissionRow({
             </code>
           ) : null}
           {superAdminOnly ? <Badge variant="secondary">{t("badges.superAdminOnly")}</Badge> : null}
+          {notForRole ? <Badge variant="secondary">{t("badges.notForRole")}</Badge> : null}
           {notEffectiveYet ? <Badge variant="warning">{t("badges.notEffectiveYet")}</Badge> : null}
         </div>
         <div id={descriptionId} className="grid gap-1 text-sm text-muted-foreground">
           {known ? <p>{t(`${key}.description`)}</p> : null}
           {superAdminOnly ? <p>{t("explanations.superAdminOnly")}</p> : null}
+          {notForRole ? <p>{t("explanations.notForRole")}</p> : null}
           {notEffectiveYet ? <p>{t("explanations.notEffectiveYet")}</p> : null}
         </div>
       </div>

@@ -25,6 +25,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string RolePermissionsMigration = "20261111173147_Identity_RolePermissions";
     private const string TwoFactorMigration = "20261112115626_Identity_TwoFactor";
     private const string AcademicInitialMigration = "20261113091934_Academic_Initial";
+    private const string PermissionEligibilityMigration = "20261119050312_Identity_PermissionRoleEligibility";
 
     [Fact]
     public async Task RollbackToF4_RemovesOnlyS1Objects_KeepsF4Data_AndCanBeReapplied()
@@ -37,7 +38,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -78,8 +79,9 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["6"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["7"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
         Assert.Equal(["10"], await ListAsync("SELECT count(*)::text FROM identity.permissions", target));
+        Assert.Equal(["5"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility", target));
         Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'academic'", target));
         Assert.Equal(["8|1"], await ListAsync("SELECT (SELECT count(*) FROM academic.classes) || '|' || (SELECT count(*) FROM academic.curriculum_editions)", target));
         Assert.Equal(["0"], await ListAsync("SELECT count(*)::text FROM identity.role_permissions", target));

@@ -20,6 +20,7 @@ import {
 } from "@/features/roles/permission-set";
 import {
   createPermissionSetSchema,
+  isDelegableTo,
   parsePermissions,
   parseRole,
   parseRoles,
@@ -42,23 +43,29 @@ import bnRoles from "../../messages/bn/roles.json";
 import enRoles from "../../messages/en/roles.json";
 import { BASE_URL, setup } from "./support/fake-api";
 
-/** Test fixture mirroring the backend catalog (code, group, delegability, order); not production data. */
-const CATALOG: PermissionResponse[] = [
-  ["users.read", "users", true],
-  ["users.invite", "users", false],
-  ["users.manage-status", "users", true],
-  ["roles.manage", "roles", false],
-  ["sessions.manage", "sessions", false],
-  ["audit.read", "audit", false],
-  ["marketing.manage", "marketing", true],
-  ["settings.manage", "settings", false],
-  ["academic.manage", "academic", true],
-  ["academic.publish", "academic", true],
-].map(([code, group, isDelegable], index) => ({
+/**
+ * Test fixture mirroring the backend catalog (code, group, the roles it may be granted to under the
+ * per-role delegation policy OB-59, order); not production data.
+ */
+const CATALOG: PermissionResponse[] = (
+  [
+    ["users.read", "users", ["AcademicAdmin"]],
+    ["users.invite", "users", []],
+    ["users.manage-status", "users", ["AcademicAdmin"]],
+    ["roles.manage", "roles", []],
+    ["sessions.manage", "sessions", []],
+    ["audit.read", "audit", []],
+    ["marketing.manage", "marketing", ["Marketing"]],
+    ["settings.manage", "settings", []],
+    ["academic.manage", "academic", ["AcademicAdmin"]],
+    ["academic.publish", "academic", ["AcademicAdmin"]],
+  ] as const
+).map(([code, group, delegableTo], index) => ({
   id: `00000000-0000-7000-8000-${String(101 + index).padStart(12, "0")}`,
-  code: code as string,
-  group: group as string,
-  isDelegable: isDelegable as boolean,
+  code,
+  group,
+  isDelegable: delegableTo.length > 0,
+  delegableTo: [...delegableTo],
 }));
 
 const MARKETING_ID = "00000000-0000-7000-8000-000000000003";
@@ -159,14 +166,15 @@ test.describe("role query keys", () => {
 
 test.describe("buildPermissionSet", () => {
   test("returns catalog order whatever the selection order", () => {
-    expect(buildPermissionSet(["marketing.manage", "users.read"], CATALOG)).toEqual([
-      "users.read",
-      "marketing.manage",
-    ]);
+    expect(buildPermissionSet(["academic.manage", "users.read"], CATALOG, "AcademicAdmin")).toEqual(
+      ["users.read", "academic.manage"],
+    );
   });
 
   test("lists each code once", () => {
-    expect(buildPermissionSet(["users.read", "users.read"], CATALOG)).toEqual(["users.read"]);
+    expect(buildPermissionSet(["users.read", "users.read"], CATALOG, "AcademicAdmin")).toEqual([
+      "users.read",
+    ]);
   });
 
   test("leaves out unknown and SuperAdmin-only codes", () => {
@@ -174,13 +182,62 @@ test.describe("buildPermissionSet", () => {
       buildPermissionSet(
         ["users.unknown", "USERS.READ", "roles.manage", "audit.read", "users.invite", "users.read"],
         CATALOG,
+        "AcademicAdmin",
       ),
     ).toEqual(["users.read"]);
   });
 
+  test("leaves out codes delegable only to the other role (OB-59)", () => {
+    expect(
+      buildPermissionSet(["marketing.manage", "users.read"], CATALOG, "AcademicAdmin"),
+    ).toEqual(["users.read"]);
+    expect(
+      buildPermissionSet(
+        [
+          "users.read",
+          "users.manage-status",
+          "academic.manage",
+          "academic.publish",
+          "marketing.manage",
+        ],
+        CATALOG,
+        "Marketing",
+      ),
+    ).toEqual(["marketing.manage"]);
+  });
+
   test("allows the empty set", () => {
-    expect(buildPermissionSet([], CATALOG)).toEqual([]);
-    expect(buildPermissionSet(new Set<string>(), CATALOG)).toEqual([]);
+    expect(buildPermissionSet([], CATALOG, "AcademicAdmin")).toEqual([]);
+    expect(buildPermissionSet(new Set<string>(), CATALOG, "Marketing")).toEqual([]);
+  });
+});
+
+test.describe("isDelegableTo (per-role delegation policy, OB-59)", () => {
+  const byCode = (code: string) => CATALOG.find((p) => p.code === code)!;
+
+  test("academic and user permissions go to AcademicAdmin only", () => {
+    for (const code of [
+      "users.read",
+      "users.manage-status",
+      "academic.manage",
+      "academic.publish",
+    ]) {
+      expect(isDelegableTo(byCode(code), "AcademicAdmin"), code).toBe(true);
+      expect(isDelegableTo(byCode(code), "Marketing"), code).toBe(false);
+    }
+  });
+
+  test("marketing permissions go to Marketing only; SuperAdmin-only ones to nobody", () => {
+    expect(isDelegableTo(byCode("marketing.manage"), "Marketing")).toBe(true);
+    expect(isDelegableTo(byCode("marketing.manage"), "AcademicAdmin")).toBe(false);
+    expect(isDelegableTo(byCode("audit.read"), "AcademicAdmin")).toBe(false);
+    expect(isDelegableTo(byCode("audit.read"), "Marketing")).toBe(false);
+  });
+
+  test("a non-delegable entry is never delegable, whatever its role list says", () => {
+    expect(isDelegableTo({ isDelegable: false, delegableTo: ["Marketing"] }, "Marketing")).toBe(
+      false,
+    );
   });
 });
 
@@ -284,6 +341,9 @@ test.describe("response shape checks (decision P9)", () => {
     for (const data of [
       "text",
       [{ ...CATALOG[0], isDelegable: undefined }],
+      [{ ...CATALOG[0], delegableTo: undefined }],
+      [{ ...CATALOG[0], delegableTo: "AcademicAdmin" }],
+      [{ ...CATALOG[0], delegableTo: [""] }],
       [{ ...CATALOG[0], code: "" }],
       [CATALOG[0], CATALOG[0]],
     ]) {
@@ -364,13 +424,29 @@ test.describe("permission-based navigation (S2.2)", () => {
 const apiError = (status: number, code: string) => new ApiError({ status, code, title: code });
 
 test.describe("edit form schema (mirrors the API's request validation)", () => {
-  const schema = createPermissionSetSchema(CATALOG);
+  const schema = createPermissionSetSchema(CATALOG, "AcademicAdmin");
   const valid = (permissions: unknown) => schema.safeParse({ permissions }).success;
 
-  test("accepts any set of delegable codes, including the empty set", () => {
+  test("accepts any set of codes delegable to the role, including the empty set", () => {
     expect(valid([])).toBe(true);
     expect(valid(["users.read"])).toBe(true);
-    expect(valid(["marketing.manage", "users.read", "users.manage-status"])).toBe(true);
+    expect(valid(["academic.manage", "users.read", "users.manage-status"])).toBe(true);
+  });
+
+  test("rejects codes delegable only to the other role (OB-59)", () => {
+    expect(valid(["marketing.manage"])).toBe(false);
+    expect(valid(["users.read", "marketing.manage"])).toBe(false);
+
+    const marketing = createPermissionSetSchema(CATALOG, "Marketing");
+    expect(marketing.safeParse({ permissions: ["marketing.manage"] }).success).toBe(true);
+    for (const code of [
+      "users.read",
+      "users.manage-status",
+      "academic.manage",
+      "academic.publish",
+    ]) {
+      expect(marketing.safeParse({ permissions: [code] }).success, code).toBe(false);
+    }
   });
 
   test("rejects duplicates, unknown and SuperAdmin-only codes, and too many entries", () => {
@@ -391,7 +467,7 @@ test.describe("edit form schema (mirrors the API's request validation)", () => {
   });
 
   test("with an empty catalog nothing at all is valid but the empty set", () => {
-    const empty = createPermissionSetSchema([]);
+    const empty = createPermissionSetSchema([], "AcademicAdmin");
     expect(empty.safeParse({ permissions: [] }).success).toBe(true);
     expect(empty.safeParse({ permissions: ["users.read"] }).success).toBe(false);
   });

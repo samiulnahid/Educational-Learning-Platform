@@ -79,24 +79,30 @@ const ROLES = [
   { id: "00000000-0000-7000-8000-000000000003", name: "Marketing", isEditable: true },
   { id: "00000000-0000-7000-8000-000000000004", name: "Student", isEditable: false },
 ];
+// The catalog with the per-role delegation policy (OB-59): the roles each permission may be granted to.
 const CATALOG = [
-  ["users.read", "users", true],
-  ["users.invite", "users", false],
-  ["users.manage-status", "users", true],
-  ["roles.manage", "roles", false],
-  ["sessions.manage", "sessions", false],
-  ["audit.read", "audit", false],
-  ["marketing.manage", "marketing", true],
-  ["settings.manage", "settings", false],
-  ["academic.manage", "academic", true],
-  ["academic.publish", "academic", true],
-].map(([code, group, isDelegable], index) => ({
+  ["users.read", "users", ["AcademicAdmin"]],
+  ["users.invite", "users", []],
+  ["users.manage-status", "users", ["AcademicAdmin"]],
+  ["roles.manage", "roles", []],
+  ["sessions.manage", "sessions", []],
+  ["audit.read", "audit", []],
+  ["marketing.manage", "marketing", ["Marketing"]],
+  ["settings.manage", "settings", []],
+  ["academic.manage", "academic", ["AcademicAdmin"]],
+  ["academic.publish", "academic", ["AcademicAdmin"]],
+].map(([code, group, delegableTo], index) => ({
   id: `00000000-0000-7000-8000-000000000${101 + index}`,
   code,
   group,
-  isDelegable,
+  isDelegable: delegableTo.length > 0,
+  delegableTo,
 }));
 const DELEGABLE = new Set(CATALOG.filter((entry) => entry.isDelegable).map((entry) => entry.code));
+
+/** Whether the per-role policy lets `roleName` hold `code` (OB-59; the database enforces it in the API). */
+const delegableTo = (code, roleName) =>
+  CATALOG.some((entry) => entry.code === code && entry.delegableTo.includes(roleName));
 
 /** world -> { mappings: Map(role name -> Set(code)), faults: Fault[] } */
 /** @type {Map<string, {mappings: Map<string, Set<string>>, faults: any[]}>} */
@@ -123,7 +129,9 @@ function permissionsOf(roleName, worldName) {
   if (roleName === "SuperAdmin") return CATALOG.map((entry) => entry.code);
   const stored = worldOf(worldName).mappings.get(roleName);
   return stored
-    ? CATALOG.filter((e) => e.isDelegable && stored.has(e.code)).map((e) => e.code)
+    ? CATALOG.filter((e) => e.delegableTo.includes(roleName) && stored.has(e.code)).map(
+        (e) => e.code,
+      )
     : [];
 }
 
@@ -509,6 +517,9 @@ async function updateRolePermissions(req, res, cookies, roleId) {
   if (!role.isEditable) return problem(res, 422, "identity.role.not_editable");
   if (codes.some((code) => !DELEGABLE.has(code))) {
     return problem(res, 422, "identity.role.permission_not_delegable");
+  }
+  if (codes.some((code) => !delegableTo(code, role.name))) {
+    return problem(res, 422, "identity.role.permission_not_delegable_to_role");
   }
   worldOf(user.world).mappings.set(role.name, new Set(codes));
   send(res, 200, roleView(role, user.world));
@@ -1164,7 +1175,8 @@ async function control(req, res, url) {
     }
     if (req.method === "PUT" && what === "roles" && world.mappings.has(roleName)) {
       const codes = (await readJson(req))?.permissions;
-      if (!Array.isArray(codes) || codes.some((code) => !DELEGABLE.has(code))) {
+      // Test data must be storable in the real database too: only codes the policy allows for the role.
+      if (!Array.isArray(codes) || codes.some((code) => !delegableTo(code, roleName))) {
         return problem(res, 400, "stub.invalid");
       }
       world.mappings.set(roleName, new Set(codes));

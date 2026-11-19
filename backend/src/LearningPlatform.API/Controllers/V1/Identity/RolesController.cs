@@ -43,9 +43,11 @@ public sealed class RolesController : ApiControllerBase
     /// audited as <c>identity.role_permissions_changed</c> with the added and removed codes, in the same transaction,
     /// and applies on the role's next request. <c>400 validation.failed</c> for a missing list, an unknown code or a
     /// duplicate; <c>403</c> without <c>roles.manage</c>; <c>404 identity.role.not_found</c>;
-    /// <c>422 identity.role.superadmin_protected</c>, <c>identity.role.not_editable</c> (Student) or
-    /// <c>identity.role.permission_not_delegable</c> (a SuperAdmin-only permission). Requires a frontend Origin and a
-    /// CSRF token.
+    /// <c>422 identity.role.superadmin_protected</c>, <c>identity.role.not_editable</c> (Student),
+    /// <c>identity.role.permission_not_delegable</c> (a SuperAdmin-only permission) or
+    /// <c>identity.role.permission_not_delegable_to_role</c> (a permission the per-role delegation policy does not allow
+    /// for this role, OB-59: for example <c>academic.manage</c> for Marketing). Requires a frontend Origin and a CSRF
+    /// token.
     /// </summary>
     [HttpPut("{id:guid}/permissions")]
     [RequirePermission(Permissions.RolesManage)]

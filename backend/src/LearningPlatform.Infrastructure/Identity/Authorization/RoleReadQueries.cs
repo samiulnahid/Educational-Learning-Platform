@@ -34,10 +34,27 @@ internal sealed class RoleReadQueries(AppDbContext db) : IRoleReadQueries
         return rows.Select(row => RoleManagement.ToResponse(row.Id, row.Name, row.StoredCodes)).ToArray();
     }
 
-    public async Task<IReadOnlyList<PermissionResponse>> ListPermissionsAsync(CancellationToken cancellationToken = default) =>
-        await db.Set<Permission>()
+    public async Task<IReadOnlyList<PermissionResponse>> ListPermissionsAsync(CancellationToken cancellationToken = default)
+    {
+        // The stored catalog and the stored per-role policy (OB-59), in one statement; role ids are fixed and ordered.
+        var rows = await db.Set<Permission>()
             .AsNoTracking()
             .OrderBy(permission => permission.Id)
-            .Select(permission => new PermissionResponse(permission.Id, permission.Code, permission.Group, permission.IsDelegable))
+            .Select(permission => new
+            {
+                permission.Id,
+                permission.Code,
+                permission.Group,
+                permission.IsDelegable,
+                DelegableTo = (
+                        from eligibility in db.Set<PermissionRoleEligibility>()
+                        join role in db.Set<Role>() on eligibility.RoleId equals role.Id
+                        where eligibility.PermissionId == permission.Id
+                        orderby role.Id
+                        select role.Name)
+                    .ToList(),
+            })
             .ToListAsync(cancellationToken);
+        return rows.Select(row => new PermissionResponse(row.Id, row.Code, row.Group, row.IsDelegable, row.DelegableTo)).ToArray();
+    }
 }

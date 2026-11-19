@@ -296,6 +296,7 @@ Includes:
 - Marketing Hierarchy
 - Audit Logs
 - Advanced Security
+- Student Registration, Verification and Guardian Protection (added 2026-11-19; see Part 22)
 
 Security must be implemented properly across the entire application.
 
@@ -377,6 +378,8 @@ This zone must only be implemented after the Subscription and Payment Zone is co
 
 Do not implement the Commission Engine now.
 
+Added 2026-11-19 (Part 22.5): Student registration and Marketing Member recruitment never generate commission. Commission is based only on verified eligible Subscription Sales.
+
 However, preserve the required referral, coupon owner, payment and subscription transaction information for future integration.
 
 ## ZONE 8 – ANALYTICS & REPORTING ZONE
@@ -442,6 +445,7 @@ Implement proper backend authorization.
 - AcademicAdmin: Authorized academic and content management access.
 - Marketing: Access to authorized marketing features and assigned student information.
 - Student: Access to learning features based on their class and active subscription.
+  - Refined 2026-11-19 (Part 22): Premium Content requires BOTH authorized (approved) Class access AND an active, valid Subscription entitlement covering that Class/content. A declared Class is not an entitlement. Explicitly designated public/free content is available without a Subscription.
 
 Never depend only on frontend menu visibility for security.
 
@@ -932,3 +936,236 @@ The platform primarily targets students in Bangladesh. The entire platform must 
 - Class, Subject, Chapter, Topic and other academic entities are never duplicated to support two languages.
 
 The architecture and implementation sequence are documented in `docs/architecture/localization.md`.
+
+---
+
+# PART 22: BUSINESS VISION EXPANSION (approved 2026-11-19)
+
+These decisions were approved by the project owner on 2026-11-19, in the business decisions and the complete prompt "Educational Learning Platform — Business Vision Expansion & Master Plan Reconciliation". They **supersede** conflicting earlier decisions, which are kept as history and marked as superseded in the documents that record them: D11 and S1-E (invitation-only registration), the S4.0 decisions S4-D3 and S4-D13, S4 constraints 2 and 6, and D18 in part.
+
+**Mission:** a Bangladesh-focused EdTech platform for NCTB Bangla Version students in Classes 5–12. It offers open Student self-registration, controlled class and subscription access, invitation and admin-created accounts as an additional path, structured academic content with independent content approval, subscription-based revenue, referral-based marketing with a controlled two-level hierarchy, sale-based commission with refund adjustment and payout controls, and strong security, privacy, operational resilience and analytics.
+
+**Status labels (used in every related document):** Approved (owner decision), Proposed (recommendation awaiting approval), Open (an unresolved business decision, OB-n), Future (a later enhancement), Implemented (built and merged), Planned (approved but not built). **Implemented today:** F0–F4, S1, S2 and L1 (merged into `main`). Everything else in this Part is Planned or Proposed.
+
+**Where the detail lives:** this Part is authoritative for the business vision. Designs and open decisions live in:
+- `docs/architecture/business-modules.md`: module boundaries, invariants and the decision index;
+- `docs/architecture/student-access-and-registration.md`;
+- `docs/modules/subscription-payment.md`;
+- `docs/modules/marketing-commission.md`;
+- `docs/modules/content-governance.md`;
+- `docs/architecture/operations-governance.md`;
+- `docs/modules/security-zone.md`;
+- the milestone plan, `docs/modules/module-roadmap.md` §7.
+
+Those documents point back here and must not contradict this Part. Nothing in this Part claims legal compliance.
+
+## 22.1 Open registration and verification
+
+- Public Student self-registration is allowed.
+- Email verification is mandatory before the account receives normal authenticated access.
+- Mobile verification is supported where practical and required where the approved risk policy requires it.
+- Registration, login, OTP and verification attempts are rate-limited.
+- CAPTCHA or equivalent bot protection is risk-based, not an obstacle for every student.
+- Duplicate and suspicious accounts are prevented with appropriate verification and abuse controls.
+- Public registration creates only a Student account. It never creates a privileged role or a Marketing account.
+- The student journey: open the registration page, submit the required personal and contact information, verify the contact as the approved verification design requires (email verification is mandatory under 22.1; how a mobile number may substitute or add is decision OB-17), declare the intended Class, create the account and sign in, browse public/free content, and purchase an eligible subscription.
+- Registration never grants Premium Content access or unrestricted Class access by itself. Error messages are safe: no account enumeration.
+- **Implementation gates:** the guardian-consent policy needs qualified legal review (gate **LG-1**) before the guardian workflow is finalized and before open registration is enabled in production; a production email provider is required. Registration is the proposed milestone **SZ-09** (roadmap §7, decision OB-15).
+- Invitation-based and SuperAdmin/Admin-created accounts remain supported.
+
+## 22.2 Minors and guardian protection
+
+- The platform serves Classes 5–12, including children.
+- Collect only information genuinely required for education and account operation.
+- Registration and privacy notices are age-appropriate.
+- Guardian information and consent workflows are provided for minors where required.
+- Bangladesh-specific legal and regulatory requirements are identified for qualified legal review. Legal compliance is never claimed without professional review.
+- Registration as a whole is not blocked merely because the final guardian-consent policy still needs legal review. The policy and its implementation gate are marked explicitly.
+
+## 22.3 Student class selection and changes
+
+- Students may select their intended Class during registration.
+- A self-declared Class is not automatically a verified academic entitlement.
+- Three concepts stay distinct: the declared Class, verified/approved Class access, and the purchased Subscription entitlement.
+- Students may request a Class change. An authorized Admin reviews and approves it.
+- Marketing Members never independently change a Student's verified Class or Subscription entitlement.
+- Historical learning progress and results are preserved when a Class changes.
+- How old and new Class subscriptions are handled during a Class change is defined explicitly. Paid entitlements are never silently transferred or deleted.
+
+## 22.4 Multiple classes and subscription access
+
+- A Student may hold valid subscriptions for several Classes.
+- Each Subscription has explicit Class/package entitlements.
+- A single `student_profiles.class_id` field is not the source of truth for multi-Class subscription access. The design is normalized for several Class entitlements and may keep a simple primary/current Class.
+- Premium Content requires BOTH authorized Class access AND an active, valid Subscription entitlement covering that Class/content. These are independent authorization checks.
+- Expired, refunded, revoked or invalid entitlements never grant Premium Content access.
+- Unsubscribed or expired Students may access explicitly designated public/free content.
+- Accounts, purchase history, results and learning progress are retained according to the approved retention policy.
+- How free/demo content is identified and controlled is defined in the design.
+
+## 22.5 Marketing, referral and coupons
+
+- Marketing Members promote the platform using assigned Referral Links and Coupons.
+- Open Student registration never generates commission by itself.
+- Commission is never awarded for registration alone, account creation, recruiting or adding a Marketing Member, or merely generating a referral link or coupon. Pyramid-style or recruitment rewards are not allowed.
+- Marketing attribution is recorded at registration or at the first eligible purchase, according to a documented, immutable attribution policy. The policy defines direct organic registrations, coupon usage, existing accounts and conflicting referral codes.
+- A Student cannot replace an already locked referral attribution.
+- Marketing Member recruitment never generates commission.
+- Commission is based only on verified eligible Subscription Sales (Zone 7, after Zone 3; Part 7).
+- The two-level Marketing hierarchy (Part 8.1) stays under administrative permission control. Marketing Members cannot independently create unlimited subordinate members or change the hierarchy arbitrarily.
+
+## 22.6 Rules for these decisions
+
+- The Modular Monolith architecture is unchanged.
+- Prices, commission percentages, refund periods, payout schedules, device limits and legal-compliance claims are never invented. Open choices go to the project owner.
+
+## 22.7 Subscription and payment
+
+- **Plans:** subscription plans with configurable durations and package benefits, each with explicit permitted Class/content entitlements.
+- **Purchase:** payment initiation, verified payment confirmation, idempotent processing with duplicate-callback protection.
+- **Three separate states:** payment success, subscription activation and content authorization are distinct. A callback alone never grants access; only a verified payment activates a subscription, and only an active entitlement together with approved Class access authorizes Premium Content.
+- **Lifecycle:** activation, renewal, expiry, upgrade and cancellation; payment history and transaction reconciliation.
+- **Around the sale:** refund requests with review, approval, settlement and rejection; coupon and discount integration; renewal reminders and expiry notifications; administrative reports and audit records.
+- **Payment provider:** integrated behind a provider-neutral domain boundary. **No provider is selected** (decision OB-20).
+- **Design:** `docs/modules/subscription-payment.md` (roadmap P1–P5).
+
+## 22.8 Referral, commission and payout
+
+- **Attribution:** one authoritative referral attribution per Student/purchase under a documented policy; locked and immutable, with an audit history. Self-referral detection; duplicate and fraudulent account and payment detection.
+- **When commission exists:** only from a verified, eligible, successful Subscription Sale under the approved commission policy.
+- **Commission states:** pending; approved only after the refund/chargeback hold period and fraud checks; payable; paid; reversed; adjusted.
+- **Refunds:** a refund before payout reverses or recalculates the commission; a refund after payout is recovered through future payable balances or a documented receivable/recovery process.
+- **Payouts:** payout eligibility, approval, reconciliation and audit history.
+- **Integrity:** no silent manual balance edits; idempotency and concurrency protection for every payment, refund, commission and payout event.
+- **Two-level hierarchy:** Layer 1 and Layer 2 (8.1) under administrative control. The design defines who creates, invites, approves, suspends and assigns members, and protects against circular relationships, reassignment abuse and self-referral.
+- **Not decided here:** commission percentages and revenue-sharing ratios. They are owner decisions (OB-28).
+- **Module boundary:** Marketing & Referral and Commission & Payout are separate modules in the monolith (recommended, OB-35). Zone 7 still starts only after Zone 3 is completed and approved.
+- **Design:** `docs/modules/marketing-commission.md`.
+
+## 22.9 Academic content approval
+
+- **Workflow:** Draft → Submitted / Under Review → Approved & Published → Revision Requested → Archived, for all student-visible content: videos and lessons, notes and PDFs, MCQ and CQ questions with answers, quizzes and exams, and other resources.
+- **Independence:** an author never approves their own submission. Reviewer permissions are explicit and scoped, and AcademicAdmin authoring and publishing are distinguished.
+- **Versions:** approval and publication are audited; prior published versions are preserved; incorrect material is corrected through a new version without losing history.
+- **What students see:** only the current approved and published version.
+- **Emergency withdrawal:** possible for authorized users, and audited.
+- **Reviewer model (recommended, OB-36):** scoped permissions, plus a database-enforced reviewer ≠ author rule and optional reviewer assignment, instead of a new global role.
+- **Design:** `docs/modules/content-governance.md`. The L1 academic structure keeps its implemented lifecycle (OB-37).
+
+## 22.10 Further capabilities
+
+- **Refund management:** request, review, approval, settlement, rejection, audit, and commission adjustment (22.7, 22.8).
+- **Renewal reminders:** configurable before expiry; email, SMS and in-app per delivery policy and preferences; retries and delivery status.
+- **Device management:**
+  - registered and recent devices, and active sessions;
+  - a configurable concurrent-device/session policy;
+  - user-visible session management;
+  - admin revocation and suspicious-activity handling.
+
+  Account sharing cannot be fully prevented.
+- **Video security:**
+  - private delivery through the approved Cloudflare Stream direction;
+  - short-lived signed playback after authorization;
+  - watermarking or session-bound playback where appropriate;
+  - rate limits and suspicious-sharing detection.
+
+  Screen recording and all copying cannot be technically prevented.
+- **Question bank:**
+  - Class/subject/chapter/topic mapping;
+  - question types and difficulty;
+  - answers, explanations and review status;
+  - versioning and duplicate detection;
+  - exam reuse and randomization;
+  - question reporting and correction.
+- **Backup and disaster recovery:**
+  - encrypted database and critical-file backups, with access control;
+  - backups isolated from application credentials;
+  - a retention policy;
+  - RPO/RTO proposals (owner decision);
+  - restore drills with evidence;
+  - a disaster-recovery runbook.
+
+  Required before production data exists.
+- **Analytics:**
+  - engagement and progress; content and video usage; question performance and common mistakes;
+  - subscription conversion and renewal; referral and commission performance; revenue, refunds and payout reconciliation;
+  - role-scoped dashboards with privacy-aware aggregation.
+- **Terms, privacy and data governance:**
+  - Terms of Service, the Privacy Policy, and the refund and subscription policy, versioned in Bangla and English with acceptance records;
+  - minors and guardian considerations (22.2);
+  - purpose and minimization; retention and deletion; consent and communication preferences;
+  - data access control and audit;
+  - legal review for Bangladesh. No compliance claim without qualified review.
+- **Operations:** notifications (Zone 5), support tickets and complaint handling (Zone 9), fraud monitoring with review cases, and operational monitoring and alerting.
+- **Design:** `docs/architecture/operations-governance.md`.
+
+## 22.11 Module boundaries
+
+The Modular Monolith and Clean Architecture stay. There are no microservices; modules integrate through Application interfaces and transactional outbox events delivered by the Worker.
+
+| Module | Owns |
+|---|---|
+| Identity & Security | Accounts, roles, permissions, sessions and devices, registration and verification, class access, guardians and consent, audit |
+| Academic | The canonical class tree (L1; never duplicated) |
+| Learning & Content | Content, versions and approval, the question bank, quizzes and exams, progress and results |
+| Subscription & Payment | Plans, coupons, orders, payments, entitlements, refunds, invoices |
+| Marketing & Referral | Members and hierarchy, referral codes, attribution |
+| Commission & Payout | Ledger, commission states, recovery, payouts |
+| Notification & Communication | Delivery only |
+| Platform Operations & Governance | Settings, public pages, analytics read models, support, fraud and operational monitoring, backup and DR, data governance |
+
+**Independent authorization dimensions:** permissions, class scope and subscription entitlement are kept separate. Details: `docs/architecture/business-modules.md`.
+
+## 22.12 Security and business invariants
+
+1. Public registration creates only a Student account.
+2. No public endpoint can assign privileged roles.
+3. Registration alone never grants paid access.
+4. A payment callback alone never grants access until the payment is verified.
+5. Only valid subscription entitlements grant the corresponding Premium Content access.
+6. Class scope and subscription entitlement are independent checks.
+7. A user cannot access another user's private progress, payment or account data.
+8. A Marketing Member cannot arbitrarily modify referral attribution or hierarchy.
+9. Commission is sale-based, never recruitment-based.
+10. Refunds and chargebacks correctly reverse or recover commission.
+11. An author cannot approve their own content.
+12. Only approved and published content is student-visible.
+13. Every sensitive administrative action is auditable.
+14. Anonymous, missing-user, invalid-session and Worker contexts fail closed where user authorization is required.
+15. Expired, suspended, revoked or invalid access is denied.
+16. Retries, duplicate callbacks and concurrent requests never create duplicate payments, subscriptions, commissions or payouts.
+
+Enforcement points and test designs: `docs/architecture/business-modules.md` §4.
+
+## 22.13 Roadmap direction
+
+**Done:** F0–F4, S1, S2, L1.
+
+**Proposed sequence (decision OB-56):**
+1. A: this reconciliation.
+2. B: S4 Class Access, revised for open registration and entitlements.
+3. R: SZ-09 registration and verification.
+4. C: content governance and L2–L9, in slices.
+5. D: P1–P5 Subscription & Payment.
+6. E: S3 Marketing & Referral, before D's go-live if attribution locks at registration.
+7. F: Zone 7 Commission & Payout, after Zone 3 is approved.
+8. G: operational capabilities, partly in parallel (notification before R; backup/DR and monitoring before production data; privacy and terms with the legal review).
+9. H: end-to-end business testing and launch readiness.
+
+Every milestone has explicit approval gates (roadmap §7). The earlier order (S4 → S3 → remaining Learning → Subscription) is kept as history until OB-56 is decided.
+
+## 22.14 Decisions still required
+
+The open decisions are numbered OB-1 to OB-56 (index in `docs/architecture/business-modules.md` §6). Among them:
+- plans and prices; the payment provider;
+- refund, cancellation, upgrade and grace rules;
+- commission eligibility and rates; the hold period; the payout schedule and recovery policy;
+- the attribution policy; the hierarchy controls;
+- the reviewer model;
+- device and session limits;
+- RPO/RTO and retention; analytics thresholds;
+- SMS and CAPTCHA providers;
+- the Terms, Privacy and guardian policies (legal);
+- the milestone sequence.
+
+None of them is decided by this Part.

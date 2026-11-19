@@ -267,6 +267,9 @@ public sealed class AcademicSchemaTests(AcademicSchemaApiFactory factory) : ICla
     [Fact]
     public async Task DownUp_RemovesOnlyM3_IncludingAcademicRoleMappings_AndUpWorksAgain()
     {
+        // Measured at M3: later migrations (OB-59's Identity_PermissionRoleEligibility) are rolled back first and
+        // restored at the end for the other tests, so only M3's own objects are compared.
+        await MigrateAsync(AcademicInitialMigration);
         await ExecuteAsync(
             $"INSERT INTO identity.role_permissions (role_id, permission_id) VALUES ('{SystemRoles.AcademicAdminId}', '00000000-0000-7000-8000-000000000109'), " +
             $"('{SystemRoles.AcademicAdminId}', '00000000-0000-7000-8000-000000000101')");
@@ -281,7 +284,7 @@ public sealed class AcademicSchemaTests(AcademicSchemaApiFactory factory) : ICla
             $"SELECT permission_id::text FROM identity.role_permissions WHERE role_id = '{SystemRoles.AcademicAdminId}'")); // only the academic mapping went
         Assert.Equal(before, await SchemaOutsideAcademicAsync());
 
-        await MigrateAsync(null);
+        await MigrateAsync(AcademicInitialMigration);
 
         Assert.Equal(AcademicTables, await ListAsync(
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'academic' ORDER BY table_name"));
@@ -289,6 +292,9 @@ public sealed class AcademicSchemaTests(AcademicSchemaApiFactory factory) : ICla
         Assert.Equal(["8|1"], await ListAsync(
             "SELECT (SELECT count(*) FROM academic.classes) || '|' || (SELECT count(*) FROM academic.curriculum_editions)"));
         Assert.Equal(before, await SchemaOutsideAcademicAsync());
+
+        // Back to the latest migration for the other tests; the remaining users.read mapping is allowed (OB-59).
+        await MigrateAsync(null);
         await ExecuteAsync($"DELETE FROM identity.role_permissions WHERE role_id = '{SystemRoles.AcademicAdminId}'");
     }
 

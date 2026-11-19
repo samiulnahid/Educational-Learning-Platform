@@ -128,20 +128,20 @@ test.describe("saving", () => {
       page,
     }) => {
       const world = newWorld();
-      await setRolePermissions(world, "Marketing", ["users.read", "marketing.manage"]);
-      const bodies = capturePuts(page, "Marketing");
+      await setRolePermissions(world, "AcademicAdmin", ["users.read", "academic.manage"]);
+      const bodies = capturePuts(page, "AcademicAdmin");
       await openAsSuperAdmin(page, locale, world);
 
-      await box(page, locale, "Marketing", "marketing.manage").uncheck();
-      await box(page, locale, "Marketing", "users.manage-status").check();
-      const region = card(page, locale, "Marketing");
+      await box(page, locale, "AcademicAdmin", "academic.manage").uncheck();
+      await box(page, locale, "AcademicAdmin", "users.manage-status").check();
+      const region = card(page, locale, "AcademicAdmin");
       await expect(region.getByText(summary(locale, "added", 1))).toBeVisible();
       await expect(region.getByText(summary(locale, "removed", 1))).toBeVisible();
-      await button(page, locale, "Marketing", "save").click();
+      await button(page, locale, "AcademicAdmin", "save").click();
 
-      await expectSaved(page, locale, "Marketing");
+      await expectSaved(page, locale, "AcademicAdmin");
       expect(bodies).toEqual([{ permissions: ["users.read", "users.manage-status"] }]);
-      expect((await rolePermissionsIn(world)).Marketing).toEqual([
+      expect((await rolePermissionsIn(world)).AcademicAdmin).toEqual([
         "users.read",
         "users.manage-status",
       ]);
@@ -150,11 +150,11 @@ test.describe("saving", () => {
 
   test("the summary counts several changes", async ({ page }) => {
     const world = newWorld();
-    await setRolePermissions(world, "AcademicAdmin", ["marketing.manage"]);
+    await setRolePermissions(world, "AcademicAdmin", ["academic.manage"]);
     await openAsSuperAdmin(page, "en", world);
     await box(page, "en", "AcademicAdmin", "users.read").check();
     await box(page, "en", "AcademicAdmin", "users.manage-status").check();
-    await box(page, "en", "AcademicAdmin", "marketing.manage").uncheck();
+    await box(page, "en", "AcademicAdmin", "academic.manage").uncheck();
     const region = card(page, "en", "AcademicAdmin");
     await expect(region.getByText(summary("en", "added", 2))).toBeVisible();
     await expect(region.getByText(summary("en", "removed", 1))).toBeVisible();
@@ -165,18 +165,18 @@ test.describe("saving", () => {
 
   test("Reset restores the stored set without a request", async ({ page }) => {
     const world = newWorld();
-    await setRolePermissions(world, "Marketing", ["users.read"]);
+    await setRolePermissions(world, "AcademicAdmin", ["users.read"]);
     const { user } = await openAsSuperAdmin(page, "en", world);
-    await box(page, "en", "Marketing", "users.read").uncheck();
-    await box(page, "en", "Marketing", "marketing.manage").check();
+    await box(page, "en", "AcademicAdmin", "users.read").uncheck();
+    await box(page, "en", "AcademicAdmin", "academic.manage").check();
 
-    await button(page, "en", "Marketing", "reset").click();
+    await button(page, "en", "AcademicAdmin", "reset").click();
 
-    await expect(box(page, "en", "Marketing", "users.read")).toBeChecked();
-    await expect(box(page, "en", "Marketing", "marketing.manage")).not.toBeChecked();
-    await expect(button(page, "en", "Marketing", "save")).toBeDisabled();
-    await expect(button(page, "en", "Marketing", "reset")).toBeDisabled();
-    expect(await browserRequests(user.id, "PUT", putPath("Marketing"))).toBe(0);
+    await expect(box(page, "en", "AcademicAdmin", "users.read")).toBeChecked();
+    await expect(box(page, "en", "AcademicAdmin", "academic.manage")).not.toBeChecked();
+    await expect(button(page, "en", "AcademicAdmin", "save")).toBeDisabled();
+    await expect(button(page, "en", "AcademicAdmin", "reset")).toBeDisabled();
+    expect(await browserRequests(user.id, "PUT", putPath("AcademicAdmin"))).toBe(0);
   });
 
   test("no change: Save stays disabled and nothing is sent", async ({ page }) => {
@@ -264,6 +264,7 @@ const REFUSALS = [
   [422, "identity.role.superadmin_protected", true],
   [422, "identity.role.not_editable", true],
   [422, "identity.role.permission_not_delegable", true],
+  [422, "identity.role.permission_not_delegable_to_role", true],
 ] as const;
 
 for (const [status, code, reloadsCatalog] of REFUSALS) {
@@ -281,11 +282,11 @@ for (const [status, code, reloadsCatalog] of REFUSALS) {
         body: { status, title: code, code, detail },
       });
       const { user } = await openAsSuperAdmin(page, locale, world);
-      await box(page, locale, "Marketing", "users.read").check();
+      await box(page, locale, "Marketing", "marketing.manage").check();
       await button(page, locale, "Marketing", "save").click();
 
       await expect(errorAlert(page, locale, "Marketing")).toContainText(detail);
-      await expect(box(page, locale, "Marketing", "users.read")).toBeChecked();
+      await expect(box(page, locale, "Marketing", "marketing.manage")).toBeChecked();
       await expect(button(page, locale, "Marketing", "save")).toBeEnabled();
       expect((await rolePermissionsIn(world)).Marketing).toEqual([]);
       expect(await browserRequests(user.id, "PUT", putPath("Marketing"))).toBe(1);
@@ -376,12 +377,12 @@ test("committed but the answer was lost: the reload shows it was saved", async (
     times: 5,
   });
   const { user } = await openAsSuperAdmin(page, "en", world);
-  await box(page, "en", "Marketing", "users.read").check();
+  await box(page, "en", "Marketing", "marketing.manage").check();
   await button(page, "en", "Marketing", "save").click();
 
   await expectSaved(page, "en", "Marketing");
   await expect(uncertainAlert(page, "en", "Marketing")).toHaveCount(0);
-  expect((await rolePermissionsIn(world)).Marketing).toEqual(["users.read"]);
+  expect((await rolePermissionsIn(world)).Marketing).toEqual(["marketing.manage"]);
   expect(await browserRequests(user.id, "PUT", putPath("Marketing"))).toBeGreaterThanOrEqual(1);
 });
 
@@ -448,8 +449,8 @@ test("unsaved edits are protected on leaving; without edits nothing asks", async
     const page = await context.newPage();
     await openAsSuperAdmin(page, "en");
     await expectCardsLoaded(page, "en");
-    if (edit) await box(page, "en", "Marketing", "users.read").check();
-    else await box(page, "en", "Marketing", "users.read").focus();
+    if (edit) await box(page, "en", "Marketing", "marketing.manage").check();
+    else await box(page, "en", "Marketing", "marketing.manage").focus();
 
     const dialog = new Promise<string | undefined>((resolve) => {
       page.once("dialog", (opened) => {
@@ -478,8 +479,8 @@ test("a focus refetch adopts new server state, or keeps unsaved edits with a war
   await box(page, "en", "AcademicAdmin", "users.read").check(); // unsaved edit
 
   // Another SuperAdmin changes both roles.
-  await setRolePermissions(world, "AcademicAdmin", ["marketing.manage"]);
-  await setRolePermissions(world, "Marketing", ["users.read"]);
+  await setRolePermissions(world, "AcademicAdmin", ["academic.manage"]);
+  await setRolePermissions(world, "Marketing", ["marketing.manage"]);
   await page.clock.fastForward("00:31"); // the data is now stale (30 s)
   await page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
@@ -491,12 +492,12 @@ test("a focus refetch adopts new server state, or keeps unsaved edits with a war
     academic.getByRole("status").filter({ hasText: texts.changedElsewhereTitle }),
   ).toContainText(texts.changedElsewhereDescription);
   await expect(box(page, "en", "AcademicAdmin", "users.read")).toBeChecked();
-  await expect(box(page, "en", "AcademicAdmin", "marketing.manage")).not.toBeChecked();
+  await expect(box(page, "en", "AcademicAdmin", "academic.manage")).not.toBeChecked();
   await expect(academic.getByText(summary("en", "added", 1))).toBeVisible();
   await expect(academic.getByText(summary("en", "removed", 1))).toBeVisible();
 
   // No edits: the new state is adopted silently.
-  await expect(box(page, "en", "Marketing", "users.read")).toBeChecked();
+  await expect(box(page, "en", "Marketing", "marketing.manage")).toBeChecked();
   await expect(
     card(page, "en", "Marketing").getByText(texts.changedElsewhereTitle, { exact: true }),
   ).toHaveCount(0);
@@ -523,27 +524,28 @@ test("two SuperAdmins edit the same role: the warning appears, and the last save
   await expectCardsLoaded(a, "en");
   await expectCardsLoaded(b, "bn");
 
-  await box(a, "en", "Marketing", "users.read").check(); // A: unsaved
-  await box(b, "bn", "Marketing", "marketing.manage").check();
-  await button(b, "bn", "Marketing", "save").click(); // B saves first
-  await expectSaved(b, "bn", "Marketing");
+  // OB-59: the contested role is AcademicAdmin (it can hold several permissions).
+  await box(a, "en", "AcademicAdmin", "users.read").check(); // A: unsaved
+  await box(b, "bn", "AcademicAdmin", "academic.manage").check();
+  await button(b, "bn", "AcademicAdmin", "save").click(); // B saves first
+  await expectSaved(b, "bn", "AcademicAdmin");
 
   // A's next reload (here: after saving another role) brings B's change.
-  await box(a, "en", "AcademicAdmin", "users.manage-status").check();
-  await button(a, "en", "AcademicAdmin", "save").click();
-  await expectSaved(a, "en", "AcademicAdmin");
-  const { form: texts } = catalogs.en.roles;
-  await expect(
-    card(a, "en", "Marketing").getByText(texts.changedElsewhereTitle, { exact: true }),
-  ).toBeVisible();
-  await expect(box(a, "en", "Marketing", "users.read")).toBeChecked();
-  await expect(box(a, "en", "Marketing", "marketing.manage")).not.toBeChecked();
-
+  await box(a, "en", "Marketing", "marketing.manage").check();
   await button(a, "en", "Marketing", "save").click();
   await expectSaved(a, "en", "Marketing");
+  const { form: texts } = catalogs.en.roles;
+  await expect(
+    card(a, "en", "AcademicAdmin").getByText(texts.changedElsewhereTitle, { exact: true }),
+  ).toBeVisible();
+  await expect(box(a, "en", "AcademicAdmin", "users.read")).toBeChecked();
+  await expect(box(a, "en", "AcademicAdmin", "academic.manage")).not.toBeChecked();
+
+  await button(a, "en", "AcademicAdmin", "save").click();
+  await expectSaved(a, "en", "AcademicAdmin");
   expect(await rolePermissionsIn(world)).toEqual({
-    AcademicAdmin: ["users.manage-status"],
-    Marketing: ["users.read"],
+    AcademicAdmin: ["users.read"],
+    Marketing: ["marketing.manage"],
   });
   await contextA.close();
   await contextB.close();

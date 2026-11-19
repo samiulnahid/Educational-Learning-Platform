@@ -52,6 +52,9 @@ public sealed class PermissionCatalogStartupCheckTests(PermissionCatalogStartupC
     [InlineData("UPDATE identity.permissions SET code = 'users.renamed' WHERE code = 'users.invite'", "users.invite: code differ")]
     [InlineData("DELETE FROM identity.permissions WHERE code = 'settings.manage'", "settings.manage: missing")]
     [InlineData("INSERT INTO identity.permissions (id, code, \"group\", is_delegable, description) VALUES ('00000000-0000-7000-8000-000000000199', 'extra.code', 'extra', false, 'Extra.')", "extra.code: not in the application's catalog")]
+    // OB-59: the stored per-role policy must match the catalog.
+    [InlineData("INSERT INTO identity.permission_role_eligibility (permission_id, role_id) VALUES ('00000000-0000-7000-8000-000000000109', '00000000-0000-7000-8000-000000000003')", "academic.manage: delegation roles differ")]
+    [InlineData("DELETE FROM identity.permission_role_eligibility WHERE permission_id = '00000000-0000-7000-8000-000000000101'", "users.read: delegation roles differ")]
     public async Task DifferentCatalog_StopsStartup_AndNamesTheDifference(string change, string expected)
     {
         var connectionString = await NewDatabaseAsync(migrate: true);
@@ -78,6 +81,19 @@ public sealed class PermissionCatalogStartupCheckTests(PermissionCatalogStartupC
 
         Assert.Contains("academic.manage: missing", error.Message, StringComparison.Ordinal);
         Assert.Contains("academic.publish: missing", error.Message, StringComparison.Ordinal);
+        AssertSafe(error, connectionString);
+    }
+
+    /// <summary>OB-59: a database without the per-role policy table (before its migration) stops the current build.</summary>
+    [Fact]
+    public async Task DatabaseWithoutTheOb59Migration_StopsStartup_AndNamesTheMissingPolicy()
+    {
+        var connectionString = await NewDatabaseAsync(migrate: true, target: "20261113091934_Academic_Initial");
+
+        var error = await StartupFailureAsync(connectionString);
+
+        Assert.Contains("permission_role_eligibility: missing", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Identity_PermissionRoleEligibility", error.Message, StringComparison.Ordinal);
         AssertSafe(error, connectionString);
     }
 

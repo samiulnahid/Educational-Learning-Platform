@@ -19,6 +19,7 @@ import {
   browserRequests,
   card,
   CATALOG,
+  grantable,
   expectCardsLoaded,
   GROUPS,
   label,
@@ -177,14 +178,14 @@ test.describe("presentation", () => {
       page,
     }) => {
       const world = newWorld();
-      await setRolePermissions(world, "AcademicAdmin", ["users.read", "marketing.manage"]);
-      await setRolePermissions(world, "Marketing", ["users.manage-status"]);
+      await setRolePermissions(world, "AcademicAdmin", ["users.read", "academic.manage"]);
+      await setRolePermissions(world, "Marketing", ["marketing.manage"]);
       await openAsSuperAdmin(page, locale, world);
       const { roles } = catalogs[locale];
 
       const held: Record<"AcademicAdmin" | "Marketing", string[]> = {
-        AcademicAdmin: ["users.read", "marketing.manage"],
-        Marketing: ["users.manage-status"],
+        AcademicAdmin: ["users.read", "academic.manage"],
+        Marketing: ["marketing.manage"],
       };
       for (const role of ["AcademicAdmin", "Marketing"] as const) {
         const region = card(page, locale, role);
@@ -192,10 +193,11 @@ test.describe("presentation", () => {
         await expect(boxes).toHaveCount(CATALOG.length);
         await expect(boxes).toHaveText(CATALOG.map(() => ""));
         expect(await accessibleNames(boxes)).toEqual(CATALOG.map(([code]) => label(locale, code)));
-        for (const [code, , delegable] of CATALOG) {
+        for (const [code] of CATALOG) {
           const box = region.getByRole("checkbox", { name: label(locale, code), exact: true });
-          // S2.2c: only delegable permissions can be toggled; SuperAdmin-only ones stay disabled.
-          if (delegable) await expect(box).toBeEnabled();
+          // S2.2c, OB-59: only permissions delegable to this role can be toggled; SuperAdmin-only
+          // ones and those reserved for the other role stay disabled.
+          if (grantable(code, role)) await expect(box).toBeEnabled();
           else await expect(box).toBeDisabled();
           if (held[role].includes(code)) await expect(box).toBeChecked();
           else await expect(box).not.toBeChecked();
@@ -253,7 +255,12 @@ test.describe("presentation", () => {
         const region = card(page, locale, role);
         await expect(region.getByText(roles.badges.superAdminOnly, { exact: true })).toHaveCount(5);
         await expect(region.getByText(roles.badges.notEffectiveYet, { exact: true })).toHaveCount(
-          NOT_EFFECTIVE_YET.length,
+          NOT_EFFECTIVE_YET.filter((code) => grantable(code, role)).length,
+        );
+        // OB-59: delegable, but reserved for the other role (AcademicAdmin: marketing.manage;
+        // Marketing: the users and academic permissions).
+        await expect(region.getByText(roles.badges.notForRole, { exact: true })).toHaveCount(
+          role === "AcademicAdmin" ? 1 : 4,
         );
         for (const [code, , delegable] of CATALOG) {
           const box = region.getByRole("checkbox", { name: label(locale, code), exact: true });
@@ -263,8 +270,11 @@ test.describe("presentation", () => {
                 ?.textContent ?? "",
           );
           expect(description.includes(roles.explanations.superAdminOnly), code).toBe(!delegable);
+          expect(description.includes(roles.explanations.notForRole), code).toBe(
+            delegable && !grantable(code, role),
+          );
           expect(description.includes(roles.explanations.notEffectiveYet), code).toBe(
-            NOT_EFFECTIVE_YET.includes(code),
+            grantable(code, role) && NOT_EFFECTIVE_YET.includes(code),
           );
         }
       }
@@ -495,16 +505,18 @@ test.describe("stub contract: PUT /api/v1/roles/{id}/permissions", () => {
     const admin = await signIn("SuperAdmin");
     const academic = await signIn("AcademicAdmin");
 
-    const saved = await put(admin, "Marketing", {
-      permissions: ["marketing.manage", "users.read"],
+    const saved = await put(admin, "AcademicAdmin", {
+      permissions: ["academic.manage", "users.read"],
     });
     expect(saved.status()).toBe(200);
     expect(await saved.json()).toMatchObject({
-      name: "Marketing",
-      permissions: ["users.read", "marketing.manage"],
+      name: "AcademicAdmin",
+      permissions: ["users.read", "academic.manage"],
     });
     expect(
-      (await put(admin, "Marketing", { permissions: ["users.read", "marketing.manage"] })).status(),
+      (
+        await put(admin, "AcademicAdmin", { permissions: ["users.read", "academic.manage"] })
+      ).status(),
     ).toBe(200);
 
     expect(
@@ -541,11 +553,25 @@ test.describe("stub contract: PUT /api/v1/roles/{id}/permissions", () => {
       422,
       "identity.role.permission_not_delegable",
     ]);
+    // OB-59: delegable, but not to this role.
+    for (const permissions of [
+      ["academic.manage"],
+      ["users.read"],
+      ["marketing.manage", "academic.publish"],
+    ]) {
+      expect(await code(await put(admin, "Marketing", { permissions }))).toEqual([
+        422,
+        "identity.role.permission_not_delegable_to_role",
+      ]);
+    }
+    expect(
+      await code(await put(admin, "AcademicAdmin", { permissions: ["marketing.manage"] })),
+    ).toEqual([422, "identity.role.permission_not_delegable_to_role"]);
 
     // Every refusal left the committed set unchanged, and only this world changed.
     expect(await rolePermissionsIn(world)).toEqual({
-      AcademicAdmin: [],
-      Marketing: ["users.read", "marketing.manage"],
+      AcademicAdmin: ["users.read", "academic.manage"],
+      Marketing: [],
     });
     await api.dispose();
   });

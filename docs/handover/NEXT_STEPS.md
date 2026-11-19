@@ -1,4 +1,4 @@
-# Next Steps (updated 2026-11-18: S2 closed; L1 formally closed 2026-11-18; next S4, needs approval)
+# Next Steps (updated 2026-11-19: L1 merged; Business Vision Expansion reconciled; the revised S4.0 needs re-approval before S4.1)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
@@ -73,9 +73,31 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 
 ## 3. Future roadmap (do not start any of these without approval)
 
-**Current position (2026-11-18):** S2 was closed on 2026-11-13. L1 (LZ-01, Academic Structure) is implemented: L1.1–L1.2b.1 (domain, migration M3, the admin API with Rules A and B) were accepted on 2026-11-13, and L1.3 (Admin › Academic structure) was accepted and closed on 2026-11-18. L1.4 (real-API verification on disposable infrastructure and the module documentation) was accepted on 2026-11-18 (independent review PASS WITH FOLLOW-UPS, no product defect), and **L1 was formally closed on 2026-11-18**. Its open follow-ups (L1.3 review: M2, L1–L8, I1, I3, N1–N6; L1.4 review: L1–L5, I1–I6; and the items below) are carried forward in `PROJECT_STATUS.md` ("L1 closure"). Student browsing and the Redis tree cache are not part of L1 (decision B4: after S4). Each of these needs separate approval:
-- applying M2 and M3 to the local `learning_platform` database (with verified backups);
-- the Next.js security upgrade;
+**Current position (2026-11-19):** L1 was merged into `main` through PR #1 (`06ef573`). For S4 (SZ-04), the read-only readiness assessment was accepted and the 14 S4.0 decisions were approved and recorded in `docs/modules/security-zone.md` §2e. S4.1 (domain, persistence, migration M4 on disposable infrastructure only) is next and needs separate approval.
+
+**Business Vision Expansion (2026-11-19):**
+- **Approved:** BV-1–BV-6, recorded in Master Instruction Part 22 and `docs/architecture/student-access-and-registration.md`. They cover open Student registration with email verification; minors' protection behind legal gate LG-1; declared vs approved class vs entitlement; multi-class subscriptions with a two-check premium access rule; and immutable attribution with no commission for registration or recruitment.
+- **Effect on S4.0:** S4-D3, S4-D13 and constraints 2 and 6 are superseded by revised decisions, documented in security-zone.md §2e.
+- **Before S4.1:**
+  1. the owner re-approves the revised S4.0;
+  2. the owner decides OB-1, OB-2, OB-4 and OB-16.
+- **Before registration and P-modules:** the remaining open choices (OB-3, OB-5–OB-15), the email provider and gate LG-1.
+- **Complete prompt reconciled (2026-11-19):**
+  - Master Instruction §22.7–§22.14;
+  - new designs for modules and invariants, subscription and payment, marketing and commission, content governance, and operations;
+  - the proposed milestone plan in roadmap §7 (A–H; OB-56);
+  - open decisions OB-1–OB-56 (index: `docs/architecture/business-modules.md` §6).
+- **OB-59 and the Next.js 16.4.6 upgrade (2026-11-19):** implemented and validated on `feature/ob59-role-delegation`, **not committed, pushed or merged** (PROJECT_STATUS "OB-59"). Validation: backend 644 unit and 917 integration passed; frontend 306 unit; full e2e 817 passed, 0 failed, 5 known skips; real API 31 passed on throwaway PostgreSQL and Redis; production build and root `npm run check` passed. Migration `20261119050312_Identity_PermissionRoleEligibility` is **not applied** to the local database.
+- **Next owner steps:**
+  1. approve (or not) committing OB-59 and the Next.js upgrade;
+  2. review the reconciliation;
+  3. decide OB-56 (sequence) and OB-17;
+  4. re-approve the revised S4.0 with OB-1, OB-2, OB-4 and OB-16;
+  5. then authorize S4.1.
+
+**Position on 2026-11-18:** S2 was closed on 2026-11-13. L1 (LZ-01, Academic Structure) is implemented: L1.1–L1.2b.1 (domain, migration M3, the admin API with Rules A and B) were accepted on 2026-11-13, and L1.3 (Admin › Academic structure) was accepted and closed on 2026-11-18. L1.4 (real-API verification on disposable infrastructure and the module documentation) was accepted on 2026-11-18 (independent review PASS WITH FOLLOW-UPS, no product defect), and **L1 was formally closed on 2026-11-18**. Its open follow-ups (L1.3 review: M2, L1–L8, I1, I3, N1–N6; L1.4 review: L1–L5, I1–I6; and the items below) are carried forward in `PROJECT_STATUS.md` ("L1 closure"). Student browsing and the Redis tree cache are not part of L1 (decision B4: after S4). Each of these needs separate approval:
+- applying M2 and M3 (and now the OB-59 migration) to the local `learning_platform` database (with verified backups);
+- ~~the Next.js security upgrade~~: done 2026-11-19 (16.4.6, uncommitted with OB-59);
 - S4 (next by the approved order);
 - committing the uncommitted L1 work;
 - native review of the Bangla class labels, the test-duration optimization, `IAcademicTreeReader` and the S4 composition test (open follow-ups).
@@ -90,7 +112,7 @@ Deferred L1.3 follow-ups: `PROJECT_STATUS.md` ("L1.3"). Details: `PROJECT_STATUS
 |---|---|---|
 | **S2** | SZ-03 role and permission management (permission tables, editable AcademicAdmin/Marketing mappings), SZ-07 audit log viewer and monitoring, SZ-08 mandatory SuperAdmin TOTP 2FA with recovery codes, full CSP, rate limiting. Then, **scheduled separately after S2 closure** (owner decision 2026-11-12), a minimal Zone 4 default-language settings page | S1. **Production go-live requires S2** |
 | **L1** | LZ-01 Academic Structure: Class 5–12 → Subject → Chapter → Topic → Subtopic, bilingual translation tables, admin CRUD (student browsing and the Redis tree cache moved after S4 by decision B4); **formally closed 2026-11-18** | S2, F4 |
-| **S4** | SZ-04 class and data-scope authorization: real `IClassAccessService`, `identity.user_class_access` → canonical `academic.classes`, student class assignment, 404 outside scope | **L1** (needs `academic.classes`; no duplicate Class entity, D4) |
+| **S4** | SZ-04 class and data-scope authorization: real `IClassAccessService`, `identity.user_class_access` → canonical `academic.classes`, student class assignment, 404 outside scope. **S4.0 decisions approved 2026-11-19** (security-zone §2e); implementation not started | **L1** (needs `academic.classes`; no duplicate Class entity, D4) |
 | **S3** | SZ-05 marketing hierarchy: `MarketingProfile` Layer 1/2, referral codes, Marketing Layer 1 invitations, Layer 1 → Layer 2, Students invited into assigned classes, attribution | **S4** (marketers invite students only into assigned classes) |
 
 **Conflict with the order in the pause request:** the request listed "S2, S3 (SZ-05), SZ-04 class and data-scope foundation, L1". The approved documents put SZ-04 **after** L1 and S3 **after** SZ-04. A "class-scope foundation" before L1 is not in any approved document. **Recommendation:** keep the approved order. Any change needs an explicit decision by the project owner.

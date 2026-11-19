@@ -28,7 +28,7 @@ frontend/
 │   │   │   │   ├── page.tsx     # Home
 │   │   │   │   ├── about/ classes/ courses/ pricing/ demo-lessons/ contact/   (later, with their modules)
 │   │   │   │   └── layout.tsx   # Public header/footer
-│   │   │   ├── (auth)/          # login, forgot-password, reset-password; accept-invitation (S1). The F2 register page stops offering sign-up in S1 (invitation-only accounts)
+│   │   │   ├── (auth)/          # login, forgot-password, reset-password; accept-invitation (S1). The F2 register page stops offering sign-up in S1 (invitation-only accounts; superseded 2026-11-19, BV-1: Student self-registration in SZ-09)
 │   │   │   ├── student/         # Student panel   -> PanelShell area="student" (URL /student, no prefix)
 │   │   │   ├── admin/           # Admin panel     -> PanelShell area="admin"
 │   │   │   ├── marketing/       # Marketing panel -> PanelShell area="marketing"
@@ -198,7 +198,7 @@ The pages call the existing S1.4 endpoints through `services/auth.ts` and the br
   - **Reload:** after the fragment was removed, a reload shows "open the link from your email again", by design.
   - The page shells are static and contain no token. The token pages are `noindex`.
 - **Accessibility:** results receive focus and are announced (`role="status"` for confirmations, `role="alert"` for errors). Submitting is blocked while a request runs (a disabled fieldset, plus no second request).
-- **`/register`** stays the invitation-only information page; there is no public sign-up. The old "accounts are not available yet" notice (`AuthUnavailableNotice`) is deleted.
+- **`/register`** stays the invitation-only information page; there is no public sign-up. *(Superseded at the design level 2026-11-19 (BV-1): the page becomes Student self-registration in the registration milestone; the implementation is unchanged until then. See [student-access-and-registration.md](student-access-and-registration.md).)* The old "accounts are not available yet" notice (`AuthUnavailableNotice`) is deleted.
 
 ### 5.4 Profile › Security (S1.7d)
 
@@ -234,7 +234,7 @@ Design and approved decisions: [security-zone.md §7](../modules/security-zone.m
   - AcademicAdmin gets the normal localized 404 page, sees no menu item, and the page fetches nothing. Under the streamed panel layout the HTTP status is **200** with `noindex` (measured, decision P1).
   - Student and Marketing are sent to their own panels; visitors without a session to the login page.
 - **Data:** `features/roles/` (flat files: `api.ts`, `queries.ts`, `schemas.ts`, `permission-set.ts`, `labels.ts`, `components/`). `GET /roles` and `GET /permissions` are fetched in the browser (decision P2) and checked at runtime with Zod (P9); a malformed answer is `client.invalid_response` and shows the error state. The `PUT` answer is checked the same way.
-- **Presentation:** four cards in API order. SuperAdmin: every permission checked and disabled, with the reason (also each checkbox's description). Student: an explanation only. AcademicAdmin and Marketing: one `<fieldset>` per group; labels from the `roles` message catalog, the stable code as a small `translate="no"` identifier; SuperAdmin-only permissions disabled and unchecked with "Super admin only" and an explanation; "Not effective yet" on `users.read`, `users.manage-status` and `marketing.manage` (decision D2).
+- **Presentation:** four cards in API order. SuperAdmin: every permission checked and disabled, with the reason (also each checkbox's description). Student: an explanation only. AcademicAdmin and Marketing: one `<fieldset>` per group; labels from the `roles` message catalog, the stable code as a small `translate="no"` identifier; SuperAdmin-only permissions disabled and unchecked with "Super admin only" and an explanation; permissions delegable only to the other role (per-role delegation policy, OB-59, `delegableTo`) disabled and unchecked with "Not for this role" and an explanation (bn and en), and never sent; "Not effective yet" on `users.read`, `users.manage-status` and `marketing.manage` (decision D2).
 - **Editing** (`role-permissions-form.tsx`, decisions D5, P3, P6–P8): one independent React Hook Form + Zod form per editable role.
   - **Save** sends the **complete set** in catalog order (`PUT /roles/{id}/permissions`). It is enabled only when the latest roles and catalog loads succeeded, the selection differs from the server's set (order-insensitive) and the card isn't saving. Double submits are ignored; the card is `aria-busy` and says "Saving…". The summary beside Save counts added and removed permissions (ICU plurals). No confirmation dialog.
   - **Reset** restores the latest server state.

@@ -27,15 +27,21 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
 {
     private const string SessionStampMigration = "20261105062942_Identity_SessionSecurityStamp";
     private const string RolePermissionsMigration = "20261111173147_Identity_RolePermissions";
+    private const string AcademicInitialMigration = "20261113091934_Academic_Initial";
+    private const string EligibilityMigration = "20261119050312_Identity_PermissionRoleEligibility";
 
     /// <summary>PostgreSQL SQLSTATE <c>generated_always</c> (no named constant in Npgsql).</summary>
     private const string GeneratedAlways = "428C9";
 
     public static TheoryData<Guid> AssignableRoles => new() { SystemRoles.AcademicAdminId, SystemRoles.MarketingId };
 
-    public static TheoryData<Guid, string> DelegableGrants => Grants(delegable: true);
+    /// <summary>Delegable permissions for a role the per-role policy allows (OB-59).</summary>
+    public static TheoryData<Guid, string> DelegableGrants => Grants(entry => entry.IsDelegable, eligibleOnly: true);
 
-    public static TheoryData<Guid, string> NonDelegableGrants => Grants(delegable: false);
+    public static TheoryData<Guid, string> NonDelegableGrants => Grants(entry => !entry.IsDelegable, eligibleOnly: false);
+
+    /// <summary>Delegable permissions for a role the per-role policy does not allow (OB-59).</summary>
+    public static TheoryData<Guid, string> IneligibleGrants => Grants(entry => entry.IsDelegable, eligibleOnly: false, ineligibleOnly: true);
 
     public static TheoryData<Guid> RolesWithoutStoredPermissions => new()
     {
@@ -59,6 +65,56 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
         Assert.Equal(new[] { Permissions.UsersManageStatus, Permissions.UsersRead, Permissions.MarketingManage, Permissions.AcademicManage, Permissions.AcademicPublish }.Order(StringComparer.Ordinal),
             (await ListAsync("SELECT code FROM identity.permissions WHERE is_delegable")).Order(StringComparer.Ordinal));
         Assert.Equal(["false"], await ListAsync($"SELECT is_delegable::text FROM identity.permissions WHERE code = '{Permissions.AuditRead}'"));
+    }
+
+    [Fact]
+    public async Task EligibilitySeed_IsExactlyTheCatalogPolicy()
+    {
+        // OB-59: one row per delegable permission and eligible role, and nothing else.
+        var expected = Permissions.Catalog
+            .SelectMany(entry => entry.DelegableTo.Select(roleId => $"{entry.Id}|{roleId}"))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        var actual = await ListAsync("SELECT permission_id::text || '|' || role_id::text FROM identity.permission_role_eligibility");
+
+        Assert.Equal(expected, actual.Order(StringComparer.Ordinal).ToList());
+        Assert.Equal(["5"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility"));
+    }
+
+    [Theory]
+    [MemberData(nameof(IneligibleGrants))]
+    public async Task Mapping_ForARoleThePolicyDoesNotAllow_IsRejected(Guid roleId, string code)
+    {
+        // OB-59: for example academic.manage or users.read for Marketing, marketing.manage for AcademicAdmin.
+        var error = await FailsAsync(InsertMapping(roleId, code));
+
+        Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
+        Assert.Equal("fk_role_permissions_permission_role_eligibility", error.ConstraintName);
+    }
+
+    [Theory]
+    [InlineData("00000000-0000-7000-8000-000000000001")]
+    [InlineData("00000000-0000-7000-8000-000000000004")]
+    public async Task Eligibility_ForSuperAdminOrStudent_IsRejected(string roleId)
+    {
+        var error = await FailsAsync(
+            $"INSERT INTO identity.permission_role_eligibility (permission_id, role_id) VALUES ({PermissionId(Permissions.UsersRead)}, '{roleId}')");
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal("ck_permission_role_eligibility_role_id", error.ConstraintName);
+    }
+
+    [Fact]
+    public async Task UsedEligibility_CannotBeRemoved()
+    {
+        var mapping = InsertMapping(SystemRoles.AcademicAdminId, Permissions.AcademicManage);
+
+        var error = await FailsAsync(mapping,
+            $"DELETE FROM identity.permission_role_eligibility WHERE permission_id = {PermissionId(Permissions.AcademicManage)} AND role_id = '{SystemRoles.AcademicAdminId}'");
+
+        Assert.Equal(PostgresErrorCodes.RestrictViolation, error.SqlState);
+        Assert.Equal("fk_role_permissions_permission_role_eligibility", error.ConstraintName);
     }
 
     [Fact]
@@ -97,8 +153,9 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
     {
         var error = await FailsAsync(InsertMapping(roleId, code));
 
+        // Both composite foreign keys reject it (N1 and OB-59); which one PostgreSQL reports first is not specified.
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, error.SqlState);
-        Assert.Equal("fk_role_permissions_permissions_delegable", error.ConstraintName);
+        Assert.Contains(error.ConstraintName, new[] { "fk_role_permissions_permissions_delegable", "fk_role_permissions_permission_role_eligibility" });
     }
 
     [Fact]
@@ -140,9 +197,14 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
         var deleted = await FailsAsync(mapping, $"DELETE FROM identity.permissions WHERE code = '{Permissions.UsersRead}'");
         var reclassified = await FailsAsync(mapping, $"UPDATE identity.permissions SET is_delegable = false WHERE code = '{Permissions.UsersRead}'");
 
-        // ON DELETE RESTRICT reports restrict_violation; the update hits the composite foreign key (no action).
+        // ON DELETE RESTRICT reports restrict_violation (from the mapping's or the eligibility's foreign key; which one
+        // PostgreSQL reports first is not specified); the update hits the composite foreign key (no action).
         Assert.Equal(PostgresErrorCodes.RestrictViolation, deleted.SqlState);
-        Assert.Equal("fk_role_permissions_permissions_delegable", deleted.ConstraintName);
+        Assert.Contains(deleted.ConstraintName, new[]
+        {
+            "fk_role_permissions_permissions_delegable",
+            "fk_permission_role_eligibility_permissions_permission_id",
+        });
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, reclassified.SqlState);
         Assert.Equal("fk_role_permissions_permissions_delegable", reclassified.ConstraintName);
     }
@@ -173,18 +235,50 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
         await MigrateAsync(null);
     }
 
-    private static TheoryData<Guid, string> Grants(bool delegable)
+    private static TheoryData<Guid, string> Grants(Func<PermissionDefinition, bool> filter, bool eligibleOnly, bool ineligibleOnly = false)
     {
         var data = new TheoryData<Guid, string>();
         foreach (var roleId in RolePermission.AssignableRoleIds)
         {
-            foreach (var entry in Permissions.Catalog.Where(entry => entry.IsDelegable == delegable))
+            foreach (var entry in Permissions.Catalog.Where(filter))
             {
+                if ((eligibleOnly && !entry.IsDelegableTo(roleId)) || (ineligibleOnly && entry.IsDelegableTo(roleId)))
+                {
+                    continue;
+                }
+
                 data.Add(roleId, entry.Code);
             }
         }
 
         return data;
+    }
+
+    [Fact]
+    public async Task Ob59Migration_WithAStoredForbiddenGrant_FailsAndStops_NamingIt_AndAppliesNothing()
+    {
+        // Approved behaviour (OB-59): an existing grant the policy forbids stops the migration; nothing is removed.
+        await MigrateAsync(AcademicInitialMigration); // before the policy existed, Marketing could hold academic.manage
+        Assert.False(await ExistsAsync("SELECT 1 WHERE to_regclass('identity.permission_role_eligibility') IS NOT NULL"));
+        await ExecuteCommittedAsync(InsertMapping(SystemRoles.MarketingId, Permissions.AcademicManage));
+        await ExecuteCommittedAsync(InsertMapping(SystemRoles.AcademicAdminId, Permissions.UsersRead)); // allowed: must survive
+
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => MigrateAsync(null));
+
+        Assert.Contains("OB-59", error.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Marketing -> academic.manage", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("AcademicAdmin -> users.read", error.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(EligibilityMigration, await ListAsync("SELECT migration_id FROM public.__ef_migrations_history"));
+        Assert.False(await ExistsAsync("SELECT 1 WHERE to_regclass('identity.permission_role_eligibility') IS NOT NULL"));
+        Assert.Equal(["2"], await ListAsync("SELECT count(*)::text FROM identity.role_permissions"));
+
+        // After the administrator removes the forbidden grant, the migration applies.
+        await ExecuteCommittedAsync($"DELETE FROM identity.role_permissions WHERE role_id = '{SystemRoles.MarketingId}'");
+        await MigrateAsync(null);
+
+        Assert.Contains(EligibilityMigration, await ListAsync("SELECT migration_id FROM public.__ef_migrations_history"));
+        Assert.Equal(["1"], await ListAsync("SELECT count(*)::text FROM identity.role_permissions"));
+        await ExecuteCommittedAsync("DELETE FROM identity.role_permissions");
     }
 
     private static string PermissionId(string code) => $"'{Permissions.Catalog.Single(entry => entry.Code == code).Id}'";
@@ -235,6 +329,14 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
     }
 
     private async Task<bool> ExistsAsync(string sql) => (await ListAsync(sql)).Count > 0;
+
+    /// <summary>Runs <paramref name="sql"/> and commits it (only for the migration test, which needs committed data).</summary>
+    private async Task ExecuteCommittedAsync(string sql)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync();
+    }
 
     private async Task<List<string>> ListAsync(string sql)
     {

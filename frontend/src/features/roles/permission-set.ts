@@ -1,8 +1,10 @@
 import type { PermissionResponse, RoleResponse } from "@/features/roles/api";
+import { isDelegableTo } from "@/features/roles/schemas";
 
 /**
  * Pure helpers for editing a role's permission set (S2.2). The API stays the authority: it accepts
- * only delegable catalog codes for AcademicAdmin and Marketing and rejects everything else.
+ * only catalog codes delegable to the role (per-role delegation policy, OB-59) and rejects
+ * everything else.
  */
 
 /**
@@ -21,16 +23,17 @@ export function isNotEffectiveYet(code: string): boolean {
 }
 
 /**
- * The request body's permission list: the selected codes that are delegable catalog entries, once
- * each, in catalog order. Unknown and SuperAdmin-only codes are left out.
+ * The request body's permission list: the selected codes that are catalog entries delegable to the
+ * role, once each, in catalog order. Unknown, SuperAdmin-only and other roles' codes are left out.
  */
 export function buildPermissionSet(
   selected: Iterable<string>,
   catalog: readonly PermissionResponse[],
+  roleName: string,
 ): string[] {
   const chosen = new Set(selected);
   return catalog
-    .filter((permission) => permission.isDelegable && chosen.has(permission.code))
+    .filter((permission) => isDelegableTo(permission, roleName) && chosen.has(permission.code))
     .map((permission) => permission.code);
 }
 

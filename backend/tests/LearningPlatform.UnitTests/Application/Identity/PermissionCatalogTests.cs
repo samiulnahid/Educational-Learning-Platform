@@ -45,6 +45,55 @@ public sealed class PermissionCatalogTests
     }
 
     [Fact]
+    public void Catalog_DelegationPolicy_IsExactlyTheApprovedOb59Matrix()
+    {
+        // OB-59 (2026-11-19): users and academic permissions go to AcademicAdmin only, marketing permissions to
+        // Marketing only; every SuperAdmin-only permission goes to nobody.
+        var expected = new Dictionary<string, Guid[]>
+        {
+            [Permissions.UsersRead] = [SystemRoles.AcademicAdminId],
+            [Permissions.UsersInvite] = [],
+            [Permissions.UsersManageStatus] = [SystemRoles.AcademicAdminId],
+            [Permissions.RolesManage] = [],
+            [Permissions.SessionsManage] = [],
+            [Permissions.AuditRead] = [],
+            [Permissions.MarketingManage] = [SystemRoles.MarketingId],
+            [Permissions.SettingsManage] = [],
+            [Permissions.AcademicManage] = [SystemRoles.AcademicAdminId],
+            [Permissions.AcademicPublish] = [SystemRoles.AcademicAdminId],
+        };
+
+        Assert.Equal(expected.Keys, Permissions.Catalog.Select(entry => entry.Code));
+        foreach (var entry in Permissions.Catalog)
+        {
+            Assert.Equal(expected[entry.Code], entry.DelegableTo);
+            Assert.Equal(expected[entry.Code].Length > 0, entry.IsDelegable);
+        }
+    }
+
+    [Fact]
+    public void Catalog_AcademicPermissions_AreNeverDelegableToMarketing()
+    {
+        // OB-59: academic structure permissions (and future content author, review and publish permissions, which
+        // must join the academic group or this rule) go to AcademicAdmin only.
+        var academic = Permissions.Catalog.Where(entry => entry.Group == PermissionGroups.Academic).ToArray();
+
+        Assert.NotEmpty(academic);
+        Assert.All(academic, entry => Assert.False(entry.IsDelegableTo(SystemRoles.MarketingId), entry.Code));
+        Assert.All(academic, entry => Assert.True(entry.IsDelegableTo(SystemRoles.AcademicAdminId), entry.Code));
+    }
+
+    [Fact]
+    public void Catalog_Marketing_MayReceiveOnlyMarketingPermissions()
+    {
+        // OB-59: Marketing keeps only its explicitly defined marketing-related permissions.
+        var forMarketing = Permissions.Catalog.Where(entry => entry.IsDelegableTo(SystemRoles.MarketingId)).ToArray();
+
+        Assert.Equal([Permissions.MarketingManage], forMarketing.Select(entry => entry.Code));
+        Assert.All(forMarketing, entry => Assert.Equal(PermissionGroups.Marketing, entry.Group));
+    }
+
+    [Fact]
     public void Catalog_Ids_AreFixedAndUnique()
     {
         var expected = new Dictionary<string, Guid>
@@ -103,8 +152,25 @@ public sealed class PermissionCatalogTests
     {
         var id = Guid.NewGuid();
 
-        Assert.True(PermissionDefinition.Delegable(id, "x.y", "x", "X.").IsDelegable);
-        Assert.False(PermissionDefinition.SuperAdminOnly(id, "x.y", "x", "X.").IsDelegable);
+        var delegable = PermissionDefinition.Delegable(id, "x.y", "x", "X.", SystemRoles.MarketingId, SystemRoles.AcademicAdminId);
+        Assert.True(delegable.IsDelegable);
+        Assert.Equal([SystemRoles.AcademicAdminId, SystemRoles.MarketingId], delegable.DelegableTo); // fixed role order
+
+        var superAdminOnly = PermissionDefinition.SuperAdminOnly(id, "x.y", "x", "X.");
+        Assert.False(superAdminOnly.IsDelegable);
+        Assert.Empty(superAdminOnly.DelegableTo);
+    }
+
+    [Fact]
+    public void Delegable_NeedsDistinctAssignableRoles()
+    {
+        var id = Guid.NewGuid();
+
+        Assert.Throws<ArgumentException>(() => PermissionDefinition.Delegable(id, "x.y", "x", "X."));
+        Assert.Throws<ArgumentException>(() => PermissionDefinition.Delegable(id, "x.y", "x", "X.", SystemRoles.AcademicAdminId, SystemRoles.AcademicAdminId));
+        Assert.Throws<ArgumentException>(() => PermissionDefinition.Delegable(id, "x.y", "x", "X.", SystemRoles.SuperAdminId));
+        Assert.Throws<ArgumentException>(() => PermissionDefinition.Delegable(id, "x.y", "x", "X.", SystemRoles.StudentId));
+        Assert.Throws<ArgumentException>(() => PermissionDefinition.Delegable(id, "x.y", "x", "X.", Guid.NewGuid()));
     }
 
     // ---- S2.1b: RolePermissions.Resolve ----
@@ -124,29 +190,46 @@ public sealed class PermissionCatalogTests
         Assert.Empty(RolePermissions.Resolve(role, []));
     }
 
-    [Theory]
-    [InlineData(SystemRoles.AcademicAdmin)]
-    [InlineData(SystemRoles.Marketing)]
-    public void Resolve_StoredDelegableCodes_AreGranted_InCatalogOrder(string role)
+    [Fact]
+    public void Resolve_AcademicAdmin_StoredCodesDelegableToIt_AreGranted_InCatalogOrder()
     {
         Assert.Equal(
-            [Permissions.UsersRead, Permissions.UsersManageStatus, Permissions.MarketingManage],
-            RolePermissions.Resolve(role, [Permissions.MarketingManage, Permissions.UsersRead, Permissions.UsersManageStatus, Permissions.UsersRead]));
+            [Permissions.UsersRead, Permissions.UsersManageStatus, Permissions.AcademicPublish],
+            RolePermissions.Resolve(SystemRoles.AcademicAdmin,
+                [Permissions.AcademicPublish, Permissions.UsersRead, Permissions.UsersManageStatus, Permissions.UsersRead]));
+    }
+
+    [Fact]
+    public void Resolve_Marketing_StoredCodesDelegableToIt_AreGranted()
+    {
+        Assert.Equal([Permissions.MarketingManage], RolePermissions.Resolve(SystemRoles.Marketing, [Permissions.MarketingManage, Permissions.MarketingManage]));
     }
 
     [Theory]
-    [InlineData(SystemRoles.AcademicAdmin)]
-    [InlineData(SystemRoles.Marketing)]
-    public void Resolve_NonDelegableOrUnknownCodes_AreNeverGranted(string role)
+    [InlineData(SystemRoles.AcademicAdmin, Permissions.UsersRead)]
+    [InlineData(SystemRoles.Marketing, Permissions.MarketingManage)]
+    public void Resolve_NonDelegableOrUnknownCodes_AreNeverGranted(string role, string eligible)
     {
         // The database cannot store them (N1); the resolution ignores them as a second line of defence.
         var granted = RolePermissions.Resolve(role,
         [
             Permissions.RolesManage, Permissions.SettingsManage, Permissions.SessionsManage, Permissions.UsersInvite,
-            Permissions.AuditRead, "unknown.code", Permissions.UsersRead,
+            Permissions.AuditRead, "unknown.code", eligible,
         ]);
 
-        Assert.Equal([Permissions.UsersRead], granted);
+        Assert.Equal([eligible], granted);
+    }
+
+    [Theory]
+    [InlineData(SystemRoles.Marketing, Permissions.AcademicManage)]
+    [InlineData(SystemRoles.Marketing, Permissions.AcademicPublish)]
+    [InlineData(SystemRoles.Marketing, Permissions.UsersRead)]
+    [InlineData(SystemRoles.Marketing, Permissions.UsersManageStatus)]
+    [InlineData(SystemRoles.AcademicAdmin, Permissions.MarketingManage)]
+    public void Resolve_CodesNotDelegableToTheRole_AreNeverGranted(string role, string code)
+    {
+        // OB-59: the database cannot store them; the resolution ignores them as a second line of defence.
+        Assert.Empty(RolePermissions.Resolve(role, [code]));
     }
 
     [Theory]

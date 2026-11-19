@@ -3325,9 +3325,11 @@ export interface paths {
          *     audited as `identity.role_permissions_changed` with the added and removed codes, in the same transaction,
          *     and applies on the role's next request. `400 validation.failed` for a missing list, an unknown code or a
          *     duplicate; `403` without `roles.manage`; `404 identity.role.not_found`;
-         *     `422 identity.role.superadmin_protected`, `identity.role.not_editable` (Student) or
-         *     `identity.role.permission_not_delegable` (a SuperAdmin-only permission). Requires a frontend Origin and a
-         *     CSRF token.
+         *     `422 identity.role.superadmin_protected`, `identity.role.not_editable` (Student),
+         *     `identity.role.permission_not_delegable` (a SuperAdmin-only permission) or
+         *     `identity.role.permission_not_delegable_to_role` (a permission the per-role delegation policy does not allow
+         *     for this role, OB-59: for example `academic.manage` for Marketing). Requires a frontend Origin and a CSRF
+         *     token.
          */
         put: {
             parameters: {
@@ -5587,8 +5589,13 @@ export interface components {
             code: string;
             /** @description Stable group identifier, e.g. `users`. */
             group: string;
-            /** @description Whether SuperAdmin may grant it to AcademicAdmin or Marketing. */
+            /** @description Whether SuperAdmin may grant it to any role. */
             isDelegable: boolean;
+            /**
+             * @description The stable names of the roles SuperAdmin may grant it to (per-role delegation policy,
+             *                 OB-59), in fixed role order: for example `["AcademicAdmin"]`; empty for a SuperAdmin-only permission.
+             */
+            delegableTo: string[];
         };
         /**
          * @description The 10 one-time recovery codes, shown only in this answer (after enabling 2FA or regenerating them). Only their

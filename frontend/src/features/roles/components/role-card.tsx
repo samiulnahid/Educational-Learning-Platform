@@ -64,6 +64,7 @@ export function RoleCard({ role, groups, catalog, canSave }: RoleCardProps) {
         <CardContent>
           <PermissionGroups
             roleId={role.id}
+            roleName={role.name}
             kind="superAdmin"
             groups={groups}
             held={undefined}

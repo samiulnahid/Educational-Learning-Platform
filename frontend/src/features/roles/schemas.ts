@@ -22,6 +22,8 @@ const permissionSchema = z.object({
   code: z.string().min(1),
   group: z.string().min(1),
   isDelegable: z.boolean(),
+  /** The roles SuperAdmin may grant it to (per-role delegation policy, OB-59). */
+  delegableTo: z.array(z.string().min(1)),
 });
 
 const rolesSchema = z
@@ -50,11 +52,15 @@ export function parsePermissions(data: unknown): PermissionResponse[] {
 
 /**
  * The edit form's values (S2.2c, decision P3), mirroring the API's request validation for the given
- * catalog: at most one entry per catalog permission, no duplicates, and only delegable codes (which
- * are known codes). The API stays the authority; this keeps the UI from ever sending anything else.
+ * catalog and role: at most one entry per catalog permission, no duplicates, and only codes
+ * delegable to this role (OB-59; they are known codes). The API stays the authority; this keeps the
+ * UI from ever sending anything else.
  */
-export function createPermissionSetSchema(catalog: readonly PermissionResponse[]) {
-  const delegable = new Set(catalog.filter((p) => p.isDelegable).map((p) => p.code));
+export function createPermissionSetSchema(
+  catalog: readonly PermissionResponse[],
+  roleName: string,
+) {
+  const delegable = new Set(catalog.filter((p) => isDelegableTo(p, roleName)).map((p) => p.code));
   return z.object({
     permissions: z
       .array(z.string())
@@ -65,6 +71,14 @@ export function createPermissionSetSchema(catalog: readonly PermissionResponse[]
 }
 
 export type PermissionSetValues = z.infer<ReturnType<typeof createPermissionSetSchema>>;
+
+/** Whether SuperAdmin may grant the permission to the role named `roleName` (OB-59). */
+export function isDelegableTo(
+  permission: Pick<PermissionResponse, "isDelegable" | "delegableTo">,
+  roleName: string,
+): boolean {
+  return permission.isDelegable && permission.delegableTo.includes(roleName);
+}
 
 function parseOrThrow<T>(schema: z.ZodType<T>, data: unknown): T {
   const result = schema.safeParse(data);

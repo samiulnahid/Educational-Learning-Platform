@@ -39,6 +39,8 @@ Key points:
 
 ## 3. Platform Zones
 
+*Business Vision Expansion (2026-11-19): the business vision is Master Instruction Part 22. The proposed module boundaries across the zones are in [business-modules.md](business-modules.md).*
+
 | Zone | Name | Scope | Status |
 |---|---|---|---|
 | 1 | Learning | Academic structure, chapter content, video learning, notes, question bank, quiz, tests, results, revision, student tools, previous exams, learning dashboard | Planned |
@@ -82,17 +84,18 @@ Only two levels are supported in the first version. A Layer 2 marketer's parent 
 - Automatic sign-in lockout is separate from the status.
 - Every transition away from `Active` revokes the user's sessions immediately (as built in S1.5: `POST /api/v1/users/{id}/status`, which also invalidates every outstanding reset and invitation link; an expired suspension allows sign-in again while the status stays `Suspended`).
 
-**Who creates accounts (secure email invitations only; S1.4e implements SuperAdmin → AcademicAdmin, the rest follows with S3/S4):**
+**Who creates accounts (secure email invitations only; S1.4e implements SuperAdmin → AcademicAdmin, the rest follows with S3/S4; *superseded in part 2026-11-19 (BV-1): Students may also self-register*):**
 - SuperAdmin invites AcademicAdmin and Marketing Layer 1.
 - Marketing Layer 1 invites Layer 2.
 - Marketing Layer 1 and Layer 2 invite Students.
 - Layer 2 invites no Marketing accounts.
-- **No Student self-registration.**
+- ~~**No Student self-registration.**~~ **Superseded 2026-11-19 (BV-1):** public Student self-registration is allowed (Student role only, email verification mandatory, risk-based abuse controls, guardian step behind legal gate LG-1); invitations and Admin-created accounts remain. See [student-access-and-registration.md](student-access-and-registration.md).
 - SuperAdmin and AcademicAdmin do not invite Students at this stage.
 
 **Class access:**
 - SuperAdmin has every class.
 - AcademicAdmin and Marketing users only have explicitly assigned classes (after L1).
+- **Students (revised 2026-11-19):** only their *approved* classes (possibly several). A declared class grants nothing. Premium content additionally needs an active subscription entitlement for that class (P3), checked independently.
 
 **Language:**
 - Every experience is available in Bangla (`bn`) and English (`en`); see [localization.md](localization.md).

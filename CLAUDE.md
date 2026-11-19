@@ -93,6 +93,7 @@ Full details: `docs/architecture/backend-architecture.md`, `docs/architecture/da
 - **Roles:**
   - Exactly four fixed roles (SuperAdmin, AcademicAdmin, Marketing, Student) and one role per user (`users.role_id`). No custom roles.
   - Marketing Layer 1/2 is `MarketingProfile.Layer`, never a role.
+  - **Per-role delegation (OB-59, 2026-11-19):** each delegable permission names the roles it may go to, and the database enforces it. Academic (and future content) permissions go to AcademicAdmin only; Marketing gets only marketing permissions; never weaken this to a global flag.
 - **Account statuses:** `Active`, `Suspended`, `Blocked`, `Disabled`. Lockout is separate. Leaving `Active` revokes sessions immediately.
 - **Tokens:** refresh tokens and account tokens (reset, verification, invitation) are stored hashed, expire, are single-use, and are consumed atomically. Tokens never appear in API responses or logs.
 - **Cookie authentication** always uses anti-forgery tokens plus `Origin`/`Referer` validation. CORS is not CSRF protection.
@@ -100,6 +101,15 @@ Full details: `docs/architecture/backend-architecture.md`, `docs/architecture/da
 - **Scope checks:** use ids from the session, never trust ids from the client, and return 404 outside the caller's scope.
 - **The last active SuperAdmin is protected.** The SuperAdmin role is assigned only by the bootstrap command.
 - **Audit events** are written in the same transaction as the change, with secrets removed. Audit logs are append-only.
+- **Business Vision Expansion (approved 2026-11-19; Master Instruction Part 22; design in `docs/architecture/student-access-and-registration.md`):**
+  - Public Student self-registration is allowed. It supersedes D11/S1-E. It creates **Student accounts only**, requires email verification, and uses rate limits and risk-based bot protection. Invitations and Admin-created accounts remain.
+  - A **declared** class is never an entitlement. Students get only Admin-**approved** class access, possibly several classes. Marketing never changes a Student's approved class or entitlement.
+  - **Premium content needs BOTH** approved class access **and** an active subscription entitlement: two independent checks. Designated public/free content is the exception.
+  - Minors: data minimization and age-appropriate notices. The guardian-consent policy is behind legal gate LG-1. **Never claim legal compliance.**
+  - Registration and recruitment never generate commission; attribution is immutable once locked.
+  - Never invent prices, commission percentages, payment providers, refund periods, payout schedules, device limits, RPO/RTO targets or legal claims. Open business choices (OB-1…OB-56, index in `docs/architecture/business-modules.md` §6) go to the owner.
+  - The **16 security and business invariants** (Master Instruction §22.12; enforcement and tests in `business-modules.md` §4) apply to every module. Key ones: payment callbacks never grant access before verification; commission comes only from verified eligible sales and is reversed or recovered on refunds; authors never approve their own content; students see only approved, published versions; no duplicate payments, subscriptions, commissions or payouts under retries.
+  - Module boundaries: `business-modules.md` §2. Proposed milestone plan: `docs/modules/module-roadmap.md` §7 (decision OB-56).
 
 ## 4b. Localization Rules (Master Instruction Part 21; design in `docs/architecture/localization.md`)
 

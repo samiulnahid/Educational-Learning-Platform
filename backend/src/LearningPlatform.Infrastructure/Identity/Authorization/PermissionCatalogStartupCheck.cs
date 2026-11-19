@@ -11,7 +11,8 @@ namespace LearningPlatform.Infrastructure.Identity.Authorization;
 
 /// <summary>
 /// Startup check (S2.1b, approved R5): the code catalog (<see cref="Permissions.Catalog"/>) and
-/// <c>identity.permissions</c> must match in ids, codes, groups, descriptions and delegability.
+/// <c>identity.permissions</c> must match in ids, codes, groups, descriptions and delegability, and
+/// <c>identity.permission_role_eligibility</c> must hold exactly the catalog's per-role delegation policy (OB-59).
 /// <list type="bullet">
 /// <item>Database reachable but the table is missing or differs: startup fails with
 /// <see cref="PermissionCatalogMismatchException"/>. The message names permission codes and field names only.</item>
@@ -34,7 +35,8 @@ internal sealed partial class PermissionCatalogStartupCheck(
         {
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            differences = Compare(await db.Set<Permission>().AsNoTracking().ToListAsync(cancellationToken));
+            var permissions = await db.Set<Permission>().AsNoTracking().ToListAsync(cancellationToken);
+            differences = Compare(permissions, await ReadEligibilityAsync(db, cancellationToken));
         }
         catch (PostgresException ex) when (ex.SqlState == UndefinedTable)
         {
@@ -60,8 +62,30 @@ internal sealed partial class PermissionCatalogStartupCheck(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    /// <summary>The differences between the code catalog and the stored rows; empty when they match.</summary>
-    internal static IReadOnlyList<string> Compare(IReadOnlyCollection<Permission> stored)
+    /// <summary>
+    /// The stored per-role delegation policy (OB-59), or <c>null</c> when its table does not exist yet (a database
+    /// before migration Identity_PermissionRoleEligibility). A missing table is a reported difference, so the other
+    /// catalog differences are still named.
+    /// </summary>
+    private static async Task<IReadOnlyCollection<PermissionRoleEligibility>?> ReadEligibilityAsync(AppDbContext db, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await db.Set<PermissionRoleEligibility>().AsNoTracking().ToListAsync(cancellationToken);
+        }
+        catch (PostgresException ex) when (ex.SqlState == UndefinedTable)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The differences between the code catalog and the stored rows (permissions and their per-role eligibility);
+    /// empty when they match.
+    /// </summary>
+    internal static IReadOnlyList<string> Compare(
+        IReadOnlyCollection<Permission> stored,
+        IReadOnlyCollection<PermissionRoleEligibility>? storedEligibility)
     {
         var differences = new List<string>();
         var byId = stored.ToDictionary(permission => permission.Id);
@@ -94,6 +118,19 @@ internal sealed partial class PermissionCatalogStartupCheck(
                 fields.Add("delegability");
             }
 
+            if (storedEligibility is not null)
+            {
+                var storedRoles = storedEligibility
+                    .Where(eligibility => eligibility.PermissionId == entry.Id)
+                    .Select(eligibility => eligibility.RoleId)
+                    .Order()
+                    .ToArray();
+                if (!storedRoles.SequenceEqual(entry.DelegableTo))
+                {
+                    fields.Add("delegation roles");
+                }
+            }
+
             if (fields.Count > 0)
             {
                 differences.Add($"{entry.Code}: {string.Join(", ", fields)} differ");
@@ -101,6 +138,20 @@ internal sealed partial class PermissionCatalogStartupCheck(
         }
 
         differences.AddRange(byId.Values.OrderBy(row => row.Code, StringComparer.Ordinal).Select(row => $"{row.Code}: not in the application's catalog"));
+
+        if (storedEligibility is null)
+        {
+            differences.Add("permission_role_eligibility: missing (migration Identity_PermissionRoleEligibility)");
+        }
+        else
+        {
+            var catalogIds = Permissions.Catalog.Select(entry => entry.Id).ToHashSet();
+            if (storedEligibility.Any(eligibility => !catalogIds.Contains(eligibility.PermissionId)))
+            {
+                differences.Add("permission_role_eligibility: rows for permissions not in the application's catalog");
+            }
+        }
+
         return differences;
     }
 

@@ -108,6 +108,24 @@ public sealed class RolePermissionsHandlerTests
         f.AssertNoTransaction();
     }
 
+    [Theory]
+    [InlineData("00000000-0000-7000-8000-000000000003", Permissions.AcademicManage)]
+    [InlineData("00000000-0000-7000-8000-000000000003", Permissions.AcademicPublish)]
+    [InlineData("00000000-0000-7000-8000-000000000003", Permissions.UsersRead)]
+    [InlineData("00000000-0000-7000-8000-000000000003", Permissions.UsersManageStatus)]
+    [InlineData("00000000-0000-7000-8000-000000000002", Permissions.MarketingManage)]
+    public async Task ACodeNotDelegableToTheRole_IsRefused_WithoutATransaction(string roleId, string code)
+    {
+        // OB-59: per-role delegation policy (Marketing never gets academic or user permissions; AcademicAdmin never
+        // gets marketing permissions).
+        var f = new Fixture();
+
+        var result = await f.Update().HandleAsync(Guid.Parse(roleId), new UpdateRolePermissionsRequest([code]));
+
+        Assert.Equal((IdentityErrorCodes.RolePermissionNotDelegableToRole, ErrorType.BusinessRule), (result.Error!.Code, result.Error.Type));
+        f.AssertNoTransaction();
+    }
+
     // ---- Inside the transaction --------------------------------------------------------------------------------
 
     [Fact]
@@ -115,7 +133,7 @@ public sealed class RolePermissionsHandlerTests
     {
         var f = new Fixture { RoleExists = false };
 
-        var result = await f.Update().HandleAsync(SystemRoles.MarketingId, new UpdateRolePermissionsRequest([Permissions.UsersRead]));
+        var result = await f.Update().HandleAsync(SystemRoles.MarketingId, new UpdateRolePermissionsRequest([Permissions.MarketingManage]));
 
         Assert.Equal(IdentityErrorCodes.RoleNotFound, result.Error!.Code);
         Assert.Equal((1, 0, 1), (f.Transactions.Runs, f.Transactions.Commits, f.Transactions.Rollbacks));
@@ -126,11 +144,11 @@ public sealed class RolePermissionsHandlerTests
     public async Task NoChange_RollsBack_WithoutAWriteOrAudit_AndReturnsTheCurrentSet()
     {
         var f = new Fixture();
-        f.Mappings.Stored.UnionWith([Permissions.MarketingManage, Permissions.UsersRead]);
+        f.Mappings.Stored.UnionWith([Permissions.AcademicManage, Permissions.UsersRead]);
 
-        var result = await f.Update().HandleAsync(SystemRoles.MarketingId, new UpdateRolePermissionsRequest([Permissions.UsersRead, Permissions.MarketingManage]));
+        var result = await f.Update().HandleAsync(SystemRoles.AcademicAdminId, new UpdateRolePermissionsRequest([Permissions.UsersRead, Permissions.AcademicManage]));
 
-        Assert.Equal([Permissions.UsersRead, Permissions.MarketingManage], result.Value.Permissions);
+        Assert.Equal([Permissions.UsersRead, Permissions.AcademicManage], result.Value.Permissions);
         Assert.Equal((1, 0, 1), (f.Transactions.Runs, f.Transactions.Commits, f.Transactions.Rollbacks));
         Assert.Equal(0, f.Mappings.Writes);
         Assert.Empty(f.Audit.Committed);
@@ -143,21 +161,21 @@ public sealed class RolePermissionsHandlerTests
         var f = new Fixture();
         f.Mappings.Stored.UnionWith([Permissions.UsersRead, Permissions.UsersManageStatus]);
 
-        var result = await f.Update().HandleAsync(SystemRoles.MarketingId, new UpdateRolePermissionsRequest([Permissions.MarketingManage, Permissions.UsersRead]));
+        var result = await f.Update().HandleAsync(SystemRoles.AcademicAdminId, new UpdateRolePermissionsRequest([Permissions.AcademicManage, Permissions.UsersRead]));
 
-        Assert.Equal((SystemRoles.MarketingId, SystemRoles.Marketing, true), (result.Value.Id, result.Value.Name, result.Value.IsEditable));
-        Assert.Equal([Permissions.UsersRead, Permissions.MarketingManage], result.Value.Permissions);
+        Assert.Equal((SystemRoles.AcademicAdminId, SystemRoles.AcademicAdmin, true), (result.Value.Id, result.Value.Name, result.Value.IsEditable));
+        Assert.Equal([Permissions.UsersRead, Permissions.AcademicManage], result.Value.Permissions);
         Assert.Equal((1, 1, 0), (f.Transactions.Runs, f.Transactions.Commits, f.Transactions.Rollbacks));
         Assert.True(f.Transactions.AllInside);
-        Assert.Equal(["lock", "read", "grant marketing.manage", "revoke users.manage-status"], f.Mappings.Calls);
-        Assert.Equal([Permissions.MarketingManage, Permissions.UsersRead], f.Mappings.Stored.Order(StringComparer.Ordinal));
+        Assert.Equal(["lock", "read", "grant academic.manage", "revoke users.manage-status"], f.Mappings.Calls);
+        Assert.Equal([Permissions.AcademicManage, Permissions.UsersRead], f.Mappings.Stored.Order(StringComparer.Ordinal));
 
         var audit = Assert.Single(f.Audit.Committed);
-        Assert.Equal(("identity.role_permissions_changed", AuditOutcome.Success, "role", SystemRoles.MarketingId.ToString(), SystemRoles.SuperAdmin),
+        Assert.Equal(("identity.role_permissions_changed", AuditOutcome.Success, "role", SystemRoles.AcademicAdminId.ToString(), SystemRoles.SuperAdmin),
             (audit.Action, audit.Outcome, audit.EntityType, audit.EntityId, audit.ActorRole));
-        Assert.Equal([Permissions.MarketingManage], (string[])audit.Changes!["added"]!);
+        Assert.Equal([Permissions.AcademicManage], (string[])audit.Changes!["added"]!);
         Assert.Equal([Permissions.UsersManageStatus], (string[])audit.Changes!["removed"]!);
-        Assert.Equal(SystemRoles.Marketing, audit.Metadata!["role"]);
+        Assert.Equal(SystemRoles.AcademicAdmin, audit.Metadata!["role"]);
     }
 
     [Fact]
@@ -167,7 +185,7 @@ public sealed class RolePermissionsHandlerTests
         f.Mappings.Stored.Add(Permissions.UsersRead);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            f.Update().HandleAsync(SystemRoles.MarketingId, new UpdateRolePermissionsRequest([Permissions.MarketingManage])));
+            f.Update().HandleAsync(SystemRoles.AcademicAdminId, new UpdateRolePermissionsRequest([Permissions.AcademicManage])));
 
         Assert.Equal([Permissions.UsersRead], f.Mappings.Stored);
         Assert.Empty(f.Audit.Committed);

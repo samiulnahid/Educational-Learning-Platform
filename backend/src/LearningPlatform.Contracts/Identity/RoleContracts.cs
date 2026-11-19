@@ -19,8 +19,10 @@ public sealed record RoleResponse(Guid Id, string Name, bool IsEditable, IReadOn
 /// <param name="Id">The fixed permission id.</param>
 /// <param name="Code">Stable identifier, e.g. <c>users.read</c>.</param>
 /// <param name="Group">Stable group identifier, e.g. <c>users</c>.</param>
-/// <param name="IsDelegable">Whether SuperAdmin may grant it to AcademicAdmin or Marketing.</param>
-public sealed record PermissionResponse(Guid Id, string Code, string Group, bool IsDelegable);
+/// <param name="IsDelegable">Whether SuperAdmin may grant it to any role.</param>
+/// <param name="DelegableTo">The stable names of the roles SuperAdmin may grant it to (per-role delegation policy,
+/// OB-59), in fixed role order: for example <c>["AcademicAdmin"]</c>; empty for a SuperAdmin-only permission.</param>
+public sealed record PermissionResponse(Guid Id, string Code, string Group, bool IsDelegable, IReadOnlyList<string> DelegableTo);
 
 /// <summary>The complete new permission set of a role (S2.1c, <c>PUT /roles/{id}/permissions</c>).</summary>
 /// <param name="Permissions">Permission codes; an empty list removes every permission.</param>

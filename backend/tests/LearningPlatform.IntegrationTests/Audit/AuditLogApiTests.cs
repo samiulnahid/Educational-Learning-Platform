@@ -46,9 +46,10 @@ public sealed class AuditLogApiTests(AuditLogApiFactory factory) : IClassFixture
     [InlineData(SystemRoles.Student)]
     public async Task AnyRoleButSuperAdmin_Is403_EvenWithEveryDelegablePermission(string role)
     {
+        // Every permission each role may hold under the per-role delegation policy (OB-59).
         foreach (var entry in Permissions.Catalog.Where(entry => entry.IsDelegable))
         {
-            foreach (var roleId in RolePermission.AssignableRoleIds)
+            foreach (var roleId in RolePermission.AssignableRoleIds.Where(entry.IsDelegableTo))
             {
                 _db.Execute($"INSERT INTO identity.role_permissions (role_id, permission_id) VALUES ('{roleId}', '{entry.Id}') ON CONFLICT DO NOTHING");
             }

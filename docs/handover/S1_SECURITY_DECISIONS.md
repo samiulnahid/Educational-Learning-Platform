@@ -37,14 +37,14 @@ _Compiled 2026-11-07 at the S1 pause._
 | D8 | SuperAdmin 2FA | Approved | Mandatory TOTP + recovery codes, in SZ-08 |
 | D9 | First SuperAdmin | Approved | One-time bootstrap command reading environment variables or user-secrets; refuses to run if any SuperAdmin exists; never logs credentials; no hard-coded account |
 | D10 | Test database cleanup | Approved | Respawn, in the integration-test project only. Not used so far (S1.8): every test class gets its own disposable container, so nothing needs cleaning |
-| D11 | Who creates accounts | Approved (corrected 2026-11-04) | Invitations only; no Student self-registration; SuperAdmin does not invite Students. See §3.3 |
+| D11 | Who creates accounts | Approved (corrected 2026-11-04); **superseded 2026-11-19 (BV-1, [details](../architecture/student-access-and-registration.md))** | Invitations only; no Student self-registration; SuperAdmin does not invite Students. See §3.3 |
 | D12 | Roles | Approved | Exactly four fixed system roles; no custom role creation |
 | D13 | Class access | Approved (revised) | AcademicAdmin and Marketing need explicitly assigned classes; SuperAdmin has all classes; assignments are implemented in SZ-04 after L1 |
 | D14 | Rate limiting | Approved | Per-instance ASP.NET Core rate limiter + database-backed account lockout. Limitation documented (§8) |
 | D15 | Security defaults | Approved | Password length ≥ 10, no composition rules; lockout after 5 failures for 15 min; access token 15 min; refresh token 14 days; audit retention **pending** (configurable, no default deletion) |
 | D16 | Packages | Approved (revised) | Only what each phase needs (§11) |
 | D17 | `IAppDbContext` | Approved | Keep the name; correct its obsolete comment. Atomic multi-write operations get a purpose-built transaction abstraction |
-| D18 | Phone/SMS | Approved | Out of scope until a provider is chosen |
+| D18 | Phone/SMS | Approved; **partly superseded 2026-11-19 (BV-1):** mobile verification supported where practical and required by the risk policy (provider pending) | Out of scope until a provider is chosen |
 
 Additional approved answers (Q-series, 2026-11-04):
 - Reset, verification and invitation tokens are stored hashed (§5.4).
@@ -61,7 +61,7 @@ Additional approved answers (Q-series, 2026-11-04):
 | S1-B | JWT signing | HMAC-SHA256, key of at least 256 random bits in `Jwt:SigningKey` (user secrets or environment variables only), validated `Jwt:Issuer` and `Jwt:Audience`. **Rotation:** tokens are signed with the current key (with a `kid`); keys listed in `Jwt:PreviousSigningKeys` are still accepted for an overlap of at least the access-token lifetime (15 min), then removed. Refresh tokens are opaque and unaffected (S1.3) |
 | S1-C | Data Protection certificate | §5.6; development procedure in [backend/README.md](../../backend/README.md#data-protection-certificate). Tests use temporary certificates generated in memory |
 | S1-D | First SuperAdmin | A one-shot command mode of the API that does not start the web server (S1.2) |
-| S1-E | `/register` | No public account creation: the links are removed and `/register` becomes a localized invitation-only page (S1.7) |
+| S1-E | `/register` | No public account creation: the links are removed and `/register` becomes a localized invitation-only page (S1.7). **Superseded 2026-11-19 (BV-1):** Student self-registration is allowed; the page changes in the registration milestone |
 | S1-F | `student_profiles` | Basic table in S1 (no `class_id`, no referral fields); class in S4, referral in S3 |
 | S1-G | Panel authentication | `proxy.ts` redirects when `lp_at` is absent (a hint, never proof of authentication); panel layouts check `GET /api/v1/me` at request time; the API stays authoritative; the F4.5 cookie rules are kept |
 | S1-H | Language preference | Applied after sign-in through a page load; explicit switches also call `PUT /api/v1/me/language`; background fetches never write `lp_locale` |
@@ -116,7 +116,7 @@ Exactly four seeded system roles, identified by stable names: `SuperAdmin`, `Aca
 | Marketing Layer 1 | Marketing Layer 2 (attached to itself), Student | Email invitation |
 | Marketing Layer 2 | Student | Email invitation |
 | AcademicAdmin | none | – |
-| Public (anonymous) | none: **Student self-registration is not enabled** | – |
+| Public (anonymous) | none: **Student self-registration is not enabled**. **Superseded 2026-11-19 (BV-1):** Student accounts only, through self-registration with email verification | – |
 
 - **Marketing Layer 2** cannot invite any Marketing account.
 - **SuperAdmin** has no Student-invitation permission at this stage. It can be added later only if an approved requirement asks for it.
@@ -136,7 +136,7 @@ Exactly four seeded system roles, identified by stable names: `SuperAdmin`, `Aca
 | **CSRF protection** | SameSite cookies + Antiforgery token in `X-CSRF-TOKEN` (user-bound, D-8) + exact `Origin`/`Referer` match; every state-changing request, no opt-out; CORS is not CSRF protection | §5.2, §5.7 |
 | **Data Protection** | Keys in `platform.data_protection_keys`, encrypted with an X.509 certificate (RSA private key) validated at startup; API and Worker share one application name and certificate; previous certificates decrypt only (rotation S1.4a) | §5.6; D7, S1-C |
 | **Certificates and secrets** | Never in `appsettings*.json` or the repository; User Secrets (Development) or environment / host secret store; `*.pfx`, `*.pem`, `*.key` git-ignored; error messages never show paths or passwords; JWT key created by the developer, never by tooling | §5.6; S1-B, D-3; CLAUDE.md §6 |
-| **Invitations** | Only way to create accounts (besides the bootstrap); role derived from the inviter's rule, never from the client; S1: SuperAdmin → AcademicAdmin only; no Student self-registration; 7-day single-use hashed token in the URL fragment | §3.3, §5.5, §5.8; D11, S1-E |
+| **Invitations** | Only way to create accounts (besides the bootstrap) *(superseded in part 2026-11-19, BV-1: Students may also self-register)*; role derived from the inviter's rule, never from the client; S1: SuperAdmin → AcademicAdmin only; no Student self-registration; 7-day single-use hashed token in the URL fragment | §3.3, §5.5, §5.8; D11, S1-E |
 | **Password reset** | `forgot-password` always `202`; reset renews the stamp, revokes all sessions, clears cookies; 60-minute single-use hashed token; email only, never in an API response | §5.4, §5.8 |
 | **Email** | `IEmailSender`; `Disabled` default, `Development` logs links server-side only; production provider needs an outbox | D6; §5.8 |
 | **Audit logging** | `IAuditLog` stages events in the same transaction; redaction rules; append-only trigger on `audit.audit_logs`; retention pending | §9, §9.1 |
@@ -149,7 +149,7 @@ Exactly four seeded system roles, identified by stable names: `SuperAdmin`, `Aca
 **What is documented and approved:**
 - Master Instruction Part 10: "Student-friendly learning interface", "Accessible forms and validation messages", "Clear loading, empty, success and error states".
 - Master Instruction Part 21 and CLAUDE.md §4b: every text in Bangla and English; the user's language preference is stored.
-- S1 decisions that keep student sign-in simple: email + password only (D5); no "remember me" checkbox, the 14-day sliding session always applies (D-10); invitation-only accounts with no public sign-up form (D11, S1-E); password length ≥ 10 with **no composition rules** (D15); one generic sign-in error (D-6); silent session resume so idle users are not asked to sign in again (S1.7 decision 2).
+- S1 decisions that keep student sign-in simple: email + password only (D5); no "remember me" checkbox, the 14-day sliding session always applies (D-10); invitation-only accounts with no public sign-up form (D11, S1-E; *superseded 2026-11-19 by open Student registration, BV-1*); password length ≥ 10 with **no composition rules** (D15); one generic sign-in error (D-6); silent session resume so idle users are not asked to sign in again (S1.7 decision 2).
 
 **Not yet specified:** no approved document defines further age-specific authentication UX requirements (for example wording level, guardian involvement, or a separate student sign-in method). On 2026-11-07 the project owner asked that student-facing authentication stay **simple and age-appropriate**. Treat that as a standing instruction. Any concrete change it implies (new flows, wording rules, guardian features) needs its own proposal and explicit approval, because it would touch approved decisions (D5, D11, D15).
 

@@ -193,6 +193,12 @@
   <data name="identity.role.permission_not_delegable.detail" xml:space="preserve">
     <value>One or more of these permissions can be held only by SuperAdmin.</value>
   </data>
+  <data name="identity.role.permission_not_delegable_to_role.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.role.permission_not_delegable_to_role.detail" xml:space="preserve">
+    <value>One or more of these permissions cannot be granted to this role.</value>
+  </data>
   <data name="audit.cursor_invalid.title" xml:space="preserve">
     <value>Invalid page link</value>
   </data>

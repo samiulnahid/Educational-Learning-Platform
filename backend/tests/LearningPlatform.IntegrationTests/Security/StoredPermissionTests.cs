@@ -50,10 +50,13 @@ public sealed class StoredPermissionTests(StoredPermissionApiFactory factory) : 
     }
 
     [Theory]
-    [InlineData(SystemRoles.AcademicAdmin)]
-    [InlineData(SystemRoles.Marketing)]
-    public async Task Grant_TakesEffectOnTheNextRequest_AndRevocationIsDeniedOnTheNextRequest(string role)
+    [InlineData(SystemRoles.AcademicAdmin, Permissions.UsersRead, true)]
+    [InlineData(SystemRoles.Marketing, Permissions.MarketingManage, false)]
+    public async Task Grant_TakesEffectOnTheNextRequest_AndRevocationIsDeniedOnTheNextRequest(string role, string code, bool gatesUsers)
     {
+        // OB-59: each role is tested with a permission the per-role policy lets it hold (users.read for AcademicAdmin,
+        // which gates GET /users; marketing.manage for Marketing, whose effect is visible through /me until S3 adds
+        // its endpoints).
         await ClearMappingsAsync();
         var session = await TestSessions.CreateAsync(factory, role);
         Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(UsersPath, session)).StatusCode);
@@ -61,11 +64,11 @@ public sealed class StoredPermissionTests(StoredPermissionApiFactory factory) : 
         // Several cycles on the same session and token: no cached permission can survive a change.
         for (var cycle = 0; cycle < 3; cycle++)
         {
-            await GrantAsync(role, Permissions.UsersRead);
-            Assert.Equal(HttpStatusCode.OK, (await GetAsync(UsersPath, session)).StatusCode);
-            Assert.Equal([Permissions.UsersRead], await PermissionsFromMeAsync(session));
+            await GrantAsync(role, code);
+            Assert.Equal(gatesUsers ? HttpStatusCode.OK : HttpStatusCode.Forbidden, (await GetAsync(UsersPath, session)).StatusCode);
+            Assert.Equal([code], await PermissionsFromMeAsync(session));
 
-            await RevokeAsync(role, Permissions.UsersRead);
+            await RevokeAsync(role, code);
             Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(UsersPath, session)).StatusCode);
             Assert.Empty(await PermissionsFromMeAsync(session));
         }
@@ -79,10 +82,11 @@ public sealed class StoredPermissionTests(StoredPermissionApiFactory factory) : 
         var academic = await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin);
 
         await GrantAsync(SystemRoles.Marketing, Permissions.MarketingManage);
-        await GrantAsync(SystemRoles.Marketing, Permissions.UsersManageStatus);
+        await GrantAsync(SystemRoles.AcademicAdmin, Permissions.UsersManageStatus);
+        await GrantAsync(SystemRoles.AcademicAdmin, Permissions.AcademicPublish);
 
-        Assert.Equal([Permissions.UsersManageStatus, Permissions.MarketingManage], await PermissionsFromMeAsync(marketing));
-        Assert.Empty(await PermissionsFromMeAsync(academic));
+        Assert.Equal([Permissions.MarketingManage], await PermissionsFromMeAsync(marketing));
+        Assert.Equal([Permissions.UsersManageStatus, Permissions.AcademicPublish], await PermissionsFromMeAsync(academic));
         Assert.Equal(HttpStatusCode.Forbidden, (await GetAsync(UsersPath, marketing)).StatusCode); // users.read not granted
     }
 

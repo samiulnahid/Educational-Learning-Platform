@@ -110,6 +110,8 @@ These edges are safe because Contracts depends on **nothing** (BCL only, enforce
 
 ## 5. Module Organization Inside Projects
 
+*Business modules and their boundaries (Business Vision Expansion, 2026-11-19, proposed): [business-modules.md](business-modules.md). They live inside the eight existing projects as feature folders and schemas, exactly as below; no new projects.*
+
 Every module uses the **same module name** in every project:
 
 ```

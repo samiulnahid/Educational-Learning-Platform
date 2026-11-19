@@ -79,7 +79,7 @@ export function RolePermissionsForm({
   const submitting = useRef(false);
   const summaryId = useId();
 
-  const schema = useMemo(() => createPermissionSetSchema(catalog), [catalog]);
+  const schema = useMemo(() => createPermissionSetSchema(catalog, role.name), [catalog, role.name]);
   const server = role.permissions;
   const form = useForm<PermissionSetValues>({
     resolver: zodResolver(schema),
@@ -132,7 +132,7 @@ export function RolePermissionsForm({
 
   const onValid = (values: PermissionSetValues) => {
     if (!canSave || !hasChanges(server, values.permissions)) return release();
-    const permissions = buildPermissionSet(values.permissions, catalog);
+    const permissions = buildPermissionSet(values.permissions, catalog, role.name);
     const startedAt = Date.now();
     setNotice(undefined);
     save.mutate(
@@ -217,6 +217,7 @@ export function RolePermissionsForm({
       <fieldset disabled={busy} className="grid min-w-0 gap-6">
         <PermissionGroups
           roleId={role.id}
+          roleName={role.name}
           kind="editable"
           groups={groups}
           held={new Set(selected)}

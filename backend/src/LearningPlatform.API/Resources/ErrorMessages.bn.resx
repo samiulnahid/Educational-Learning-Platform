@@ -193,6 +193,12 @@
   <data name="identity.role.permission_not_delegable.detail" xml:space="preserve">
     <value>এই অনুমতিগুলোর এক বা একাধিক শুধু SuperAdmin পেতে পারে।</value>
   </data>
+  <data name="identity.role.permission_not_delegable_to_role.title" xml:space="preserve">
+    <value>অনুমতি নেই</value>
+  </data>
+  <data name="identity.role.permission_not_delegable_to_role.detail" xml:space="preserve">
+    <value>এই অনুমতিগুলোর এক বা একাধিক এই ভূমিকাকে দেওয়া যায় না।</value>
+  </data>
   <data name="audit.cursor_invalid.title" xml:space="preserve">
     <value>পৃষ্ঠার লিংক সঠিক নয়</value>
   </data>

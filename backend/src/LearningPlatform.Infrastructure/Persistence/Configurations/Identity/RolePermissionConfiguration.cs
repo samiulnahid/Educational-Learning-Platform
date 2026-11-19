@@ -12,6 +12,9 @@ namespace LearningPlatform.Infrastructure.Persistence.Configurations.Identity;
 /// <item>N1: only delegable permissions. <c>is_delegable</c> is a generated column that is always <c>true</c>, and
 /// the composite foreign key (<c>permission_id</c>, <c>is_delegable</c>) references
 /// (<c>permissions.id</c>, <c>permissions.is_delegable</c>), so a non-delegable permission cannot be referenced.</item>
+/// <item>OB-59 (per-role delegation policy): the composite foreign key (<c>permission_id</c>, <c>role_id</c>)
+/// references <c>permission_role_eligibility</c>, so a permission can be stored only for a role the policy allows
+/// (for example, never <c>academic.manage</c> for Marketing).</item>
 /// </list>
 /// </summary>
 internal sealed class RolePermissionConfiguration : IEntityTypeConfiguration<RolePermission>
@@ -42,5 +45,12 @@ internal sealed class RolePermissionConfiguration : IEntityTypeConfiguration<Rol
             .HasPrincipalKey(permission => new { permission.Id, permission.IsDelegable })
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_role_permissions_permissions_delegable");
+
+        builder.HasOne<PermissionRoleEligibility>()
+            .WithMany()
+            .HasForeignKey(mapping => new { mapping.PermissionId, mapping.RoleId })
+            .HasPrincipalKey(eligibility => new { eligibility.PermissionId, eligibility.RoleId })
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_role_permissions_permission_role_eligibility");
     }
 }

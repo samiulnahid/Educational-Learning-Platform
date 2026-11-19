@@ -11,18 +11,25 @@ import { newWorld, requestsOf, signInAs, type Role } from "./stub";
 export const ROLES_PATH = "/admin/roles";
 
 /** The catalog as the API defines it (code, group, delegable), in catalog order. Test data. */
+/** code, group, delegable at all, the roles it may be granted to (per-role delegation policy, OB-59). */
 export const CATALOG = [
-  ["users.read", "users", true],
-  ["users.invite", "users", false],
-  ["users.manage-status", "users", true],
-  ["roles.manage", "roles", false],
-  ["sessions.manage", "sessions", false],
-  ["audit.read", "audit", false],
-  ["marketing.manage", "marketing", true],
-  ["settings.manage", "settings", false],
-  ["academic.manage", "academic", true],
-  ["academic.publish", "academic", true],
+  ["users.read", "users", true, ["AcademicAdmin"]],
+  ["users.invite", "users", false, []],
+  ["users.manage-status", "users", true, ["AcademicAdmin"]],
+  ["roles.manage", "roles", false, []],
+  ["sessions.manage", "sessions", false, []],
+  ["audit.read", "audit", false, []],
+  ["marketing.manage", "marketing", true, ["Marketing"]],
+  ["settings.manage", "settings", false, []],
+  ["academic.manage", "academic", true, ["AcademicAdmin"]],
+  ["academic.publish", "academic", true, ["AcademicAdmin"]],
 ] as const;
+
+/** Whether SuperAdmin may grant `code` to `role` (OB-59). */
+export function grantable(code: string, role: "AcademicAdmin" | "Marketing"): boolean {
+  const entry = CATALOG.find(([candidate]) => candidate === code);
+  return entry !== undefined && (entry[3] as readonly string[]).includes(role);
+}
 
 export const GROUPS = [
   "users",

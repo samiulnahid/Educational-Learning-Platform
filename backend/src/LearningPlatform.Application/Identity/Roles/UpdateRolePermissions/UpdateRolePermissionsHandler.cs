@@ -23,6 +23,9 @@ public static class RolePermissionErrors
 
     public static readonly Error PermissionNotDelegable =
         Error.BusinessRule(IdentityErrorCodes.RolePermissionNotDelegable, "One or more permissions can be held only by SuperAdmin.");
+
+    public static readonly Error PermissionNotDelegableToRole =
+        Error.BusinessRule(IdentityErrorCodes.RolePermissionNotDelegableToRole, "One or more permissions cannot be granted to this role.");
 }
 
 /// <summary>
@@ -60,7 +63,9 @@ internal sealed class UpdateRolePermissionsRequestValidator : AbstractValidator<
 /// <item>Without a database: the caller must be SuperAdmin (defence in depth); the role must exist (<c>404</c>),
 /// must not be SuperAdmin (<c>422 identity.role.superadmin_protected</c>) and must be AcademicAdmin or Marketing
 /// (<c>422 identity.role.not_editable</c>); every requested code must be delegable
-/// (<c>422 identity.role.permission_not_delegable</c>, also for <c>audit.read</c>, R1). A refusal changes nothing.</item>
+/// (<c>422 identity.role.permission_not_delegable</c>, also for <c>audit.read</c>, R1) and delegable to this role
+/// under the per-role policy (<c>422 identity.role.permission_not_delegable_to_role</c>, OB-59: for example
+/// <c>academic.manage</c> for Marketing). A refusal changes nothing.</item>
 /// <item>One transaction: lock the role's row, so concurrent updates of the role are serialized; read the stored
 /// set; compute the added and removed codes.</item>
 /// <item>Nothing to change (R4): roll back, so there is no write and no audit row; <c>200</c> with the current set.</item>
@@ -116,6 +121,11 @@ public sealed class UpdateRolePermissionsHandler(
         if (requestedEntries.Any(entry => !entry.IsDelegable))
         {
             return RolePermissionErrors.PermissionNotDelegable;
+        }
+
+        if (requestedEntries.Any(entry => !entry.IsDelegableTo(role.Id)))
+        {
+            return RolePermissionErrors.PermissionNotDelegableToRole;
         }
 
         var updated = await transactions.ExecuteWithOutcomeAsync<Result>(async token =>

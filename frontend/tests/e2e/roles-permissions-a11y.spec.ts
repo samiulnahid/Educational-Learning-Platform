@@ -153,7 +153,7 @@ for (const theme of ["light", "dark"] as const) {
     await expectCardsLoaded(page, "en");
     await setTheme(page, theme);
 
-    const checkbox = box(page, "en", "Marketing", "users.read");
+    const checkbox = box(page, "en", "Marketing", "marketing.manage");
     await tabTo(page, checkbox);
     expect(await focusContrast(checkbox)).toBeGreaterThanOrEqual(3);
 
@@ -216,7 +216,7 @@ for (const [width, height] of [
     test.slow();
     await page.setViewportSize({ width, height });
     const world = newWorld();
-    await setRolePermissions(world, "Marketing", ["users.read"]);
+    await setRolePermissions(world, "Marketing", []);
     await openAsSuperAdmin(page, "en", world);
     await expectCardsLoaded(page, "en");
     await box(page, "en", "AcademicAdmin", "users.read").check(); // Save/Reset enabled there
@@ -370,7 +370,7 @@ test("saving, success, errors and changes made elsewhere are announced", async (
     status: 404,
     code: "identity.role.not_found",
   });
-  await box(page, "en", "Marketing", "users.read").check();
+  await box(page, "en", "Marketing", "marketing.manage").check();
   await button(page, "en", "Marketing", "save").click();
   await expect(
     card(page, "en", "Marketing").getByRole("alert").filter({ hasText: texts.errorTitle }),
@@ -380,13 +380,13 @@ test("saving, success, errors and changes made elsewhere are announced", async (
     .toContain(texts.errorTitle);
 
   // Changed elsewhere: announced once, through the card's polite status (not a second live region).
-  await setRolePermissions(world, "Marketing", ["marketing.manage"]);
-  await box(page, "en", "AcademicAdmin", "users.manage-status").check();
-  await button(page, "en", "AcademicAdmin", "save").click(); // its reload brings the change
-  const marketing = card(page, "en", "Marketing");
-  await expect(marketing.getByText(texts.changedElsewhereTitle, { exact: true })).toBeVisible();
+  // OB-59: shown on AcademicAdmin, the role that can receive a different concurrent change.
+  await box(page, "en", "AcademicAdmin", "academic.publish").check(); // unsaved edit
+  await setRolePermissions(world, "AcademicAdmin", ["users.read", "academic.manage"]);
+  await button(page, "en", "Marketing", "save").click(); // the fault is used up; its reload brings the change
+  await expect(academic.getByText(texts.changedElsewhereTitle, { exact: true })).toBeVisible();
   await expect(
-    marketing.getByRole("status").filter({ hasText: texts.changedElsewhereTitle }),
+    academic.getByRole("status").filter({ hasText: texts.changedElsewhereTitle }),
   ).toHaveCount(1);
 });
 
@@ -429,17 +429,18 @@ for (const width of [360, 390, 768, 1024, 1280]) {
 
       // The crowded state: unsaved edits with a summary, a changed-elsewhere warning, a success
       // message and a long error message.
-      await box(page, locale, "Marketing", "users.read").check();
-      await box(page, locale, "Marketing", "users.manage-status").check();
-      await setRolePermissions(world, "Marketing", ["marketing.manage"]);
+      // OB-59: the crowded card is AcademicAdmin (it can hold several permissions).
       await box(page, locale, "AcademicAdmin", "users.read").check();
-      await button(page, locale, "AcademicAdmin", "save").click();
+      await box(page, locale, "AcademicAdmin", "users.manage-status").check();
+      await setRolePermissions(world, "AcademicAdmin", ["academic.manage"]);
+      await box(page, locale, "Marketing", "marketing.manage").check();
+      await button(page, locale, "Marketing", "save").click();
       await expect(
-        card(page, locale, "Marketing").getByText(texts.changedElsewhereTitle, { exact: true }),
+        card(page, locale, "AcademicAdmin").getByText(texts.changedElsewhereTitle, { exact: true }),
       ).toBeVisible();
       await injectFault(world, {
         method: "PUT",
-        path: putPath("Marketing"),
+        path: putPath("AcademicAdmin"),
         action: "respond",
         status: 422,
         body: {
@@ -449,8 +450,8 @@ for (const width of [360, 390, 768, 1024, 1280]) {
           detail: `${texts.uncertainDescription} ${texts.changedElsewhereDescription}`,
         },
       });
-      await button(page, locale, "Marketing", "save").click();
-      await expect(card(page, locale, "Marketing").getByRole("alert")).toBeVisible();
+      await button(page, locale, "AcademicAdmin", "save").click();
+      await expect(card(page, locale, "AcademicAdmin").getByRole("alert")).toBeVisible();
 
       const report = await page.evaluate(() => {
         const main = document.querySelector("main")!;
@@ -507,8 +508,8 @@ for (const width of [360, 390, 768, 1024, 1280]) {
       for (const role of ["AcademicAdmin", "Marketing"] as const) {
         await expect(button(page, locale, role, "reset")).toBeVisible();
       }
-      await button(page, locale, "Marketing", "reset").click();
-      await expect(box(page, locale, "Marketing", "marketing.manage")).toBeChecked();
+      await button(page, locale, "AcademicAdmin", "reset").click();
+      await expect(box(page, locale, "AcademicAdmin", "academic.manage")).toBeChecked();
     });
   }
 }
