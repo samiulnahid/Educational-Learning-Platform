@@ -23,6 +23,7 @@ export const CATALOG = [
   ["settings.manage", "settings", false, []],
   ["academic.manage", "academic", true, ["AcademicAdmin"]],
   ["academic.publish", "academic", true, ["AcademicAdmin"]],
+  ["users.manage-class-access", "users", false, []], // S4.1b: SuperAdmin only
 ] as const;
 
 /** Whether SuperAdmin may grant `code` to `role` (OB-59). */
@@ -41,6 +42,15 @@ export const GROUPS = [
   "academic",
 ] as const;
 export const NOT_EFFECTIVE_YET = ["users.read", "users.manage-status", "marketing.manage"];
+
+/**
+ * The catalog as the page shows it: group by group (in `GROUPS` order), catalog order inside each
+ * group. Since S4.1b a group is not contiguous in the catalog (`users.manage-class-access` is the
+ * last entry but belongs to `users`).
+ */
+export const CATALOG_IN_PAGE_ORDER = GROUPS.flatMap((group) =>
+  CATALOG.filter(([, entryGroup]) => entryGroup === group),
+);
 
 export const ROLE_IDS: Record<Role, string> = {
   SuperAdmin: "00000000-0000-7000-8000-000000000001",

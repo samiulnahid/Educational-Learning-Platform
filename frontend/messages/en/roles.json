@@ -86,6 +86,10 @@
     "academic_publish": {
       "label": "Publish academic structure",
       "description": "Publish or unpublish subjects, chapters, topics and subtopics for students. Also needs “Manage academic structure”."
+    },
+    "users_manage_class_access": {
+      "label": "Manage class access",
+      "description": "Grant and revoke the classes of academic admins, marketing members and students."
     }
   },
   "badges": {

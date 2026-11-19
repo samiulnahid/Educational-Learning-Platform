@@ -21,6 +21,7 @@ import {
   CATALOG,
   grantable,
   expectCardsLoaded,
+  CATALOG_IN_PAGE_ORDER,
   GROUPS,
   label,
   NOT_EFFECTIVE_YET,
@@ -192,7 +193,9 @@ test.describe("presentation", () => {
         const boxes = region.getByRole("checkbox");
         await expect(boxes).toHaveCount(CATALOG.length);
         await expect(boxes).toHaveText(CATALOG.map(() => ""));
-        expect(await accessibleNames(boxes)).toEqual(CATALOG.map(([code]) => label(locale, code)));
+        expect(await accessibleNames(boxes)).toEqual(
+          CATALOG_IN_PAGE_ORDER.map(([code]) => label(locale, code)),
+        );
         for (const [code] of CATALOG) {
           const box = region.getByRole("checkbox", { name: label(locale, code), exact: true });
           // S2.2c, OB-59: only permissions delegable to this role can be toggled; SuperAdmin-only
@@ -208,7 +211,7 @@ test.describe("presentation", () => {
           ).toHaveCount(1);
         }
         await expect(region.locator('code[translate="no"][lang="en"]')).toHaveText(
-          CATALOG.map(([code]) => code),
+          CATALOG_IN_PAGE_ORDER.map(([code]) => code),
         );
         await expect(region.getByText(roles.card.editableExplanation)).toBeVisible();
         await expect(region.getByRole("button", { name: roles.form.save })).toBeDisabled();
@@ -253,7 +256,10 @@ test.describe("presentation", () => {
       const { roles } = catalogs[locale];
       for (const role of ["AcademicAdmin", "Marketing"] as const) {
         const region = card(page, locale, role);
-        await expect(region.getByText(roles.badges.superAdminOnly, { exact: true })).toHaveCount(5);
+        // Every SuperAdmin-only catalog entry (6 since S4.1b added users.manage-class-access).
+        await expect(region.getByText(roles.badges.superAdminOnly, { exact: true })).toHaveCount(
+          CATALOG.filter(([, , delegable]) => !delegable).length,
+        );
         await expect(region.getByText(roles.badges.notEffectiveYet, { exact: true })).toHaveCount(
           NOT_EFFECTIVE_YET.filter((code) => grantable(code, role)).length,
         );

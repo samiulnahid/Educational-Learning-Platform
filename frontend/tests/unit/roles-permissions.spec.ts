@@ -59,6 +59,7 @@ const CATALOG: PermissionResponse[] = (
     ["settings.manage", "settings", []],
     ["academic.manage", "academic", ["AcademicAdmin"]],
     ["academic.publish", "academic", ["AcademicAdmin"]],
+    ["users.manage-class-access", "users", []],
   ] as const
 ).map(([code, group, delegableTo], index) => ({
   id: `00000000-0000-7000-8000-${String(101 + index).padStart(12, "0")}`,
@@ -227,6 +228,24 @@ test.describe("isDelegableTo (per-role delegation policy, OB-59)", () => {
     }
   });
 
+  test("users.manage-class-access is SuperAdmin-only: no role can be given it or send it (S4.1b)", () => {
+    const entry = byCode("users.manage-class-access");
+    expect(entry.isDelegable).toBe(false);
+    for (const role of ["AcademicAdmin", "Marketing", "Student", "SuperAdmin"]) {
+      expect(isDelegableTo(entry, role), role).toBe(false);
+    }
+    expect(buildPermissionSet(["users.manage-class-access"], CATALOG, "AcademicAdmin")).toEqual([]);
+    expect(buildPermissionSet(["users.manage-class-access"], CATALOG, "Marketing")).toEqual([]);
+    for (const role of ["AcademicAdmin", "Marketing"]) {
+      expect(
+        createPermissionSetSchema(CATALOG, role).safeParse({
+          permissions: ["users.manage-class-access"],
+        }).success,
+        role,
+      ).toBe(false);
+    }
+  });
+
   test("marketing permissions go to Marketing only; SuperAdmin-only ones to nobody", () => {
     expect(isDelegableTo(byCode("marketing.manage"), "Marketing")).toBe(true);
     expect(isDelegableTo(byCode("marketing.manage"), "AcademicAdmin")).toBe(false);
@@ -265,7 +284,7 @@ test.describe("groupPermissions", () => {
         permissions.map((permission) => permission.code),
       ]),
     ).toEqual([
-      ["users", ["users.read", "users.invite", "users.manage-status"]],
+      ["users", ["users.read", "users.invite", "users.manage-status", "users.manage-class-access"]],
       ["roles", ["roles.manage"]],
       ["sessions", ["sessions.manage"]],
       ["audit", ["audit.read"]],

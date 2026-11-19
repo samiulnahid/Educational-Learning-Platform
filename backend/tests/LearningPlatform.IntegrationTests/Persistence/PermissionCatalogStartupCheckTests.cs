@@ -97,6 +97,19 @@ public sealed class PermissionCatalogStartupCheckTests(PermissionCatalogStartupC
         AssertSafe(error, connectionString);
     }
 
+    /// <summary>S4.1b: a database at M4a (without M4b) lacks <c>users.manage-class-access</c> and stops the current build.</summary>
+    [Fact]
+    public async Task DatabaseWithoutM4b_StopsStartup_AndNamesTheClassAccessPermission()
+    {
+        var connectionString = await NewDatabaseAsync(migrate: true, target: "20261119111027_Identity_StudentDeclaredClass");
+
+        var error = await StartupFailureAsync(connectionString);
+
+        Assert.Contains("users.manage-class-access: missing", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("permission_role_eligibility", error.Message, StringComparison.Ordinal);
+        AssertSafe(error, connectionString);
+    }
+
     [Fact]
     public async Task UnreachableDatabase_StillStarts()
     {

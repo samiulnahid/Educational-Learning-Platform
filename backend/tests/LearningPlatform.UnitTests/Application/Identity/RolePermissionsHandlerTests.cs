@@ -109,6 +109,26 @@ public sealed class RolePermissionsHandlerTests
     }
 
     [Theory]
+    [InlineData("00000000-0000-7000-8000-000000000002")]
+    [InlineData("00000000-0000-7000-8000-000000000003")]
+    public async Task ManageClassAccess_ForAcademicAdminOrMarketing_IsRefusedAsSuperAdminOnly_AloneOrAmongTheRolesOwnCodes(string roleId)
+    {
+        // S4.1b (S4-D2, OB-2, OB-59): users.manage-class-access is SuperAdmin-only, so no editable role can receive it.
+        var role = Guid.Parse(roleId);
+        var own = Permissions.Catalog.Where(entry => entry.IsDelegableTo(role)).Select(entry => entry.Code).ToArray();
+
+        foreach (var codes in new string[][] { [Permissions.UsersManageClassAccess], [.. own, Permissions.UsersManageClassAccess] })
+        {
+            var f = new Fixture();
+
+            var result = await f.Update().HandleAsync(role, new UpdateRolePermissionsRequest(codes));
+
+            Assert.Equal((IdentityErrorCodes.RolePermissionNotDelegable, ErrorType.BusinessRule), (result.Error!.Code, result.Error.Type));
+            f.AssertNoTransaction();
+        }
+    }
+
+    [Theory]
     [InlineData("00000000-0000-7000-8000-000000000003", Permissions.AcademicManage)]
     [InlineData("00000000-0000-7000-8000-000000000003", Permissions.AcademicPublish)]
     [InlineData("00000000-0000-7000-8000-000000000003", Permissions.UsersRead)]

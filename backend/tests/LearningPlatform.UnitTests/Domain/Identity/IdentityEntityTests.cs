@@ -73,4 +73,36 @@ public sealed class IdentityEntityTests
     {
         Assert.Throws<ArgumentException>(() => new StudentProfile(Guid.NewGuid(), Guid.Empty));
     }
+
+    [Fact]
+    public void StudentProfile_New_HasNoDeclaredClass()
+    {
+        var profile = new StudentProfile(Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Null(profile.DeclaredClassId);
+    }
+
+    [Fact]
+    public void StudentProfile_DeclareClass_StoresTheClass_AndNullClearsIt()
+    {
+        var profile = new StudentProfile(Guid.NewGuid(), Guid.NewGuid());
+        var classId = LearningPlatform.Domain.Academic.AcademicReferenceData.ClassId(8);
+
+        profile.DeclareClass(classId);
+        Assert.Equal(classId, profile.DeclaredClassId);
+
+        profile.DeclareClass(null);
+        Assert.Null(profile.DeclaredClassId);
+    }
+
+    [Fact]
+    public void StudentProfile_DeclareClass_EmptyId_Throws_AndKeepsTheDeclaredClass()
+    {
+        var profile = new StudentProfile(Guid.NewGuid(), Guid.NewGuid());
+        var classId = LearningPlatform.Domain.Academic.AcademicReferenceData.ClassId(8);
+        profile.DeclareClass(classId);
+
+        Assert.Throws<ArgumentException>(() => profile.DeclareClass(Guid.Empty));
+        Assert.Equal(classId, profile.DeclaredClassId);
+    }
 }

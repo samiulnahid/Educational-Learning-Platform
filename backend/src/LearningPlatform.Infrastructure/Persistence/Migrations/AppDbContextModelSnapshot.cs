@@ -1064,6 +1064,14 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                             Description = "Publish and unpublish academic structure items.",
                             Group = "academic",
                             IsDelegable = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000111"),
+                            Code = "users.manage-class-access",
+                            Description = "Grant and revoke class access.",
+                            Group = "users",
+                            IsDelegable = false
                         });
                 });
 
@@ -1354,6 +1362,71 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.StudentClassAccess", b =>
+                {
+                    b.Property<Guid>("StudentUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_user_id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<DateTimeOffset>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<Guid>("ApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_by");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid?>("RevokedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revoked_by");
+
+                    b.Property<Guid>("RoleId")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id")
+                        .HasComputedColumnSql("'00000000-0000-7000-8000-000000000004'::uuid", true);
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.HasKey("StudentUserId", "ClassId")
+                        .HasName("pk_student_class_access");
+
+                    b.HasIndex("ApprovedBy")
+                        .HasDatabaseName("ix_student_class_access_approved_by");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_student_class_access_class_id");
+
+                    b.HasIndex("RevokedBy")
+                        .HasDatabaseName("ix_student_class_access_revoked_by");
+
+                    b.HasIndex("StudentUserId", "RoleId")
+                        .HasDatabaseName("ix_student_class_access_student_user_id_role_id");
+
+                    b.HasIndex("StudentUserId", "ClassId", "Status")
+                        .IsUnique()
+                        .HasDatabaseName("ux_student_class_access_student_user_id_class_id_status");
+
+                    b.ToTable("student_class_access", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_student_class_access_revocation", "(status = 'Approved' AND revoked_by IS NULL AND revoked_at IS NULL) OR (status = 'Revoked' AND revoked_by IS NOT NULL AND revoked_at IS NOT NULL AND revoked_at >= approved_at)");
+
+                            t.HasCheckConstraint("ck_student_class_access_status", "status IN ('Approved', 'Revoked')");
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Identity.StudentProfile", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1372,6 +1445,21 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<Guid?>("DeclaredClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("declared_class_id");
+
+                    b.Property<string>("PrimaryClassAccessStatus")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("primary_class_access_status")
+                        .HasComputedColumnSql("'Approved'", true);
+
+                    b.Property<Guid?>("PrimaryClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("primary_class_id");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1385,6 +1473,9 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CreatedByUserId")
                         .HasDatabaseName("ix_student_profiles_created_by_user_id");
+
+                    b.HasIndex("DeclaredClassId")
+                        .HasDatabaseName("ix_student_profiles_declared_class_id");
 
                     b.ToTable("student_profiles", "identity");
                 });
@@ -1454,6 +1545,46 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_two_factor_challenges_security_stamp_hash_length", "octet_length(security_stamp_hash) = 32");
 
                             t.HasCheckConstraint("ck_two_factor_challenges_token_hash_length", "octet_length(token_hash) = 32");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.UserClassAccess", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<DateTimeOffset>("GrantedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("granted_at");
+
+                    b.Property<Guid>("GrantedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("granted_by");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("UserId", "ClassId")
+                        .HasName("pk_user_class_access");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_user_class_access_class_id");
+
+                    b.HasIndex("GrantedBy")
+                        .HasDatabaseName("ix_user_class_access_granted_by");
+
+                    b.HasIndex("UserId", "RoleId")
+                        .HasDatabaseName("ix_user_class_access_user_id_role_id");
+
+                    b.ToTable("user_class_access", "identity", t =>
+                        {
+                            t.HasCheckConstraint("ck_user_class_access_role_id", "role_id IN ('00000000-0000-7000-8000-000000000002', '00000000-0000-7000-8000-000000000003')");
                         });
                 });
 
@@ -1673,6 +1804,9 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_users");
+
+                    b.HasAlternateKey("Id", "RoleId")
+                        .HasName("ux_users_id_role_id");
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique()
@@ -2022,6 +2156,37 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_sessions_users_user_id");
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.StudentClassAccess", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ApprovedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_class_access_users_approved_by");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Class", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_class_access_classes_class_id");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RevokedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_student_class_access_users_revoked_by");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("StudentUserId", "RoleId")
+                        .HasPrincipalKey("Id", "RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_student_class_access_users_student_user_id_role_id");
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Identity.StudentProfile", b =>
                 {
                     b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
@@ -2030,6 +2195,12 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_student_profiles_users_created_by_user_id");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Class", null)
+                        .WithMany()
+                        .HasForeignKey("DeclaredClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_student_profiles_classes_declared_class_id");
 
                     b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
                         .WithOne()
@@ -2047,6 +2218,31 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_two_factor_challenges_users_user_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Identity.UserClassAccess", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Academic.Class", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_class_access_classes_class_id");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("GrantedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_class_access_users_granted_by");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId", "RoleId")
+                        .HasPrincipalKey("Id", "RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_class_access_users_user_id_role_id");
                 });
 
             modelBuilder.Entity("LearningPlatform.Infrastructure.Identity.ApplicationUser", b =>

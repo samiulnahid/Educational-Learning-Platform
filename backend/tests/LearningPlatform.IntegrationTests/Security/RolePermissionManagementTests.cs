@@ -320,6 +320,34 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         Assert.Equal("0", AuditCount());
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("bn")]
+    public async Task Put_ManageClassAccess_ForAcademicAdmin_IsRefused_AloneOrAmongItsOwnCodes_AndOnlySuperAdminHoldsIt(string language)
+    {
+        // S4.1b (S4-D2, OB-2, OB-59): users.manage-class-access is SuperAdmin-only. (Marketing is covered by Refusals.)
+        Reset();
+        var admin = await TestSessions.CreateAsync(factory);
+        var before = MappingRows();
+
+        foreach (var codes in new string[][] { [Permissions.UsersManageClassAccess], [.. AcademicAdminDelegable, Permissions.UsersManageClassAccess] })
+        {
+            using var response = await PutAsync(admin, SystemRoles.AcademicAdminId, codes, language);
+
+            using var problem = JsonDocument.Parse(
+                await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity, "identity.role.permission_not_delegable"));
+            Assert.Equal(ExpectedTitles[("identity.role.permission_not_delegable", language)], problem.RootElement.GetProperty("title").GetString());
+        }
+
+        Assert.Equal(before, MappingRows());
+        Assert.Equal("0", AuditCount());
+        using var rolesResponse = await GetAsync(RolesPath, admin);
+        var roles = (await rolesResponse.Content.ReadFromJsonAsync<RoleResponse[]>(JsonOptions))!;
+        Assert.Equal(
+            [SystemRoles.SuperAdmin],
+            roles.Where(role => role.Permissions.Contains(Permissions.UsersManageClassAccess)).Select(role => role.Name));
+    }
+
     // ---- Atomicity ---------------------------------------------------------------------------------------------
 
     [Fact]

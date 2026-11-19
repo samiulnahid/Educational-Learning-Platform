@@ -26,6 +26,8 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string TwoFactorMigration = "20261112115626_Identity_TwoFactor";
     private const string AcademicInitialMigration = "20261113091934_Academic_Initial";
     private const string PermissionEligibilityMigration = "20261119050312_Identity_PermissionRoleEligibility";
+    private const string StudentDeclaredClassMigration = "20261119111027_Identity_StudentDeclaredClass";
+    private const string ClassAccessMigration = "20261119114059_Identity_ClassAccess";
 
     [Fact]
     public async Task RollbackToF4_RemovesOnlyS1Objects_KeepsF4Data_AndCanBeReapplied()
@@ -38,7 +40,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -79,8 +81,16 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["7"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
-        Assert.Equal(["10"], await ListAsync("SELECT count(*)::text FROM identity.permissions", target));
+        Assert.Equal(["9"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.True(await ExistsAsync(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'student_profiles' AND column_name = 'declared_class_id' AND is_nullable = 'YES'",
+            target));
+        Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM identity.permissions", target));
+        Assert.Equal(["0|0"], await ListAsync(
+            "SELECT (SELECT count(*) FROM identity.user_class_access) || '|' || (SELECT count(*) FROM identity.student_class_access)", target));
+        Assert.True(await ExistsAsync(
+            "SELECT 1 FROM pg_constraint WHERE conname = 'fk_student_profiles_student_class_access_primary_class' AND condeferrable AND condeferred",
+            target));
         Assert.Equal(["5"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility", target));
         Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'academic'", target));
         Assert.Equal(["8|1"], await ListAsync("SELECT (SELECT count(*) FROM academic.classes) || '|' || (SELECT count(*) FROM academic.curriculum_editions)", target));

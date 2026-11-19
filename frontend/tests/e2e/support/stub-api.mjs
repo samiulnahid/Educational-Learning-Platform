@@ -91,6 +91,7 @@ const CATALOG = [
   ["settings.manage", "settings", []],
   ["academic.manage", "academic", ["AcademicAdmin"]],
   ["academic.publish", "academic", ["AcademicAdmin"]],
+  ["users.manage-class-access", "users", []], // S4.1b: SuperAdmin only
 ].map(([code, group, delegableTo], index) => ({
   id: `00000000-0000-7000-8000-000000000${101 + index}`,
   code,

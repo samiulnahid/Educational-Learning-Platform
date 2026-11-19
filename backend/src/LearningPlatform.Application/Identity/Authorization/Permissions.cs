@@ -23,10 +23,16 @@ public static class Permissions
     /// <summary>Publish and unpublish academic structure, and archive published items (L1; with <see cref="AcademicManage"/>).</summary>
     public const string AcademicPublish = "academic.publish";
 
+    /// <summary>
+    /// Grant and revoke class access (S4-D2, S4.1b): the class assignments of AcademicAdmin and Marketing accounts and the
+    /// approved class access of Students. SuperAdmin only (OB-2), never delegable (OB-59).
+    /// </summary>
+    public const string UsersManageClassAccess = "users.manage-class-access";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersRead, UsersInvite, UsersManageStatus, RolesManage, SessionsManage, AuditRead, MarketingManage, SettingsManage,
-        AcademicManage, AcademicPublish,
+        AcademicManage, AcademicPublish, UsersManageClassAccess,
     ];
 
     /// <summary>
@@ -71,6 +77,9 @@ public static class Permissions
         PermissionDefinition.Delegable(
             new Guid("00000000-0000-7000-8000-000000000110"), AcademicPublish, PermissionGroups.Academic, "Publish and unpublish academic structure items.",
             SystemRoles.AcademicAdminId),
+        // S4.1b (S4-D2, OB-2): SuperAdmin only, so no eligibility row exists and no role can be granted it (OB-59).
+        PermissionDefinition.SuperAdminOnly(
+            new Guid("00000000-0000-7000-8000-000000000111"), UsersManageClassAccess, PermissionGroups.Users, "Grant and revoke class access."),
     ];
 }
 

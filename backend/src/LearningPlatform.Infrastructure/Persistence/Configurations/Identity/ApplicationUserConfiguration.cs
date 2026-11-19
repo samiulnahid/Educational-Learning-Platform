@@ -49,6 +49,12 @@ internal sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<Ap
             .HasConstraintName("fk_users_roles_role_id")
             .OnDelete(DeleteBehavior.Restrict);
 
+        // S4.1b (S4-D7 design note): the target of the class-access tables' composite foreign keys (user_id, role_id),
+        // so a class assignment can only exist for an account with the stated role. As part of a key, role_id cannot be
+        // changed through EF (it is set only in the constructor); a future role-change feature needs a reviewed path, and
+        // the database refuses to change the role of an account that still holds class access.
+        builder.HasAlternateKey(user => new { user.Id, user.RoleId }).HasName("ux_users_id_role_id");
+
         builder.HasOne<Language>()
             .WithMany()
             .HasForeignKey(user => user.PreferredLanguageCode)

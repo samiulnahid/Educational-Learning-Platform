@@ -1,6 +1,6 @@
 # Student Registration, Class Access and Entitlements (Business Vision Expansion, 2026-11-19)
 
-**Status: business decisions approved by the owner on 2026-11-19; design only, nothing implemented.** This document
+**Status: business decisions approved by the owner on 2026-11-19.** Implemented so far (2026-11-19, uncommitted, awaiting review): the persistence of the three-concept model in S4.1 (the declared class, approved Student class access, the primary class; security-zone.md §2e and §6). Not implemented: the class-scope service (S4.2), registration, verification, change requests and entitlements. This document
 reconciles the expanded business vision with the existing architecture. The authoritative product rules are in
 [MASTER_INSTRUCTION.md](../MASTER_INSTRUCTION.md) Part 22. The security design lives in
 [security-zone.md](../modules/security-zone.md): §2e for S4 as revised, §3.3 and §5.5a for registration. Open business
@@ -161,10 +161,10 @@ for Students (decision OB-13).
 
 | # | Choice | Options | Recommendation |
 |---|---|---|---|
-| OB-1 | Where Student approved class access is stored | (a) a separate `identity.student_class_access` with approval metadata; (b) extend `identity.user_class_access` to Students (changes S4-D7's role constraint) | (a): keeps S4-D7 intact and carries the approval data |
-| OB-2 | Who approves class access and class changes | (a) SuperAdmin only; (b) SuperAdmin plus AcademicAdmin through a new delegable permission | (a) in S4; (b) later if needed |
+| OB-1 | Where Student approved class access is stored | (a) a separate `identity.student_class_access` with approval metadata; (b) extend `identity.user_class_access` to Students (changes S4-D7's role constraint) | (a): keeps S4-D7 intact and carries the approval data. **Approved 2026-11-19: (a).** |
+| OB-2 | Who approves class access and class changes | (a) SuperAdmin only; (b) SuperAdmin plus AcademicAdmin through a new delegable permission | (a) in S4; (b) later if needed. **Approved 2026-11-19: (a) during S4.** |
 | OB-3 | How a Student first gets approved access | (a) only through Admin approval of the declared class; (b) automatic approval of the declared class after email verification; (c) granted with the first verified purchase | Needs a business decision; (a) is the safest, (b) the smoothest |
-| OB-4 | A primary/current class | (a) derived from the approved classes; (b) stored explicitly; (c) none | (b), simple and explicit, set at approval |
+| OB-4 | A primary/current class | (a) derived from the approved classes; (b) stored explicitly; (c) none | (b), simple and explicit, set at approval. **Approved 2026-11-19:** a nullable stored primary/current class, which must always reference one of the Student's currently approved classes and never grants access by itself. |
 | OB-5 | The old class after an approved change | (a) revoked; (b) kept; (c) the Admin decides per request | (c), with an audit trail |
 | OB-6 | Whether free content needs approved class access | (a) yes; (b) no, any verified Student | Business decision |
 | OB-7 | The answer for in-scope content without an entitlement | (a) 403 with a stable "subscription required" code; (b) a 200 preview with locked items | Decided with L2/P3 |
@@ -177,7 +177,7 @@ for Students (decision OB-13).
 | OB-14 | The retention policy for inactive Students' data | durations and deletion or anonymization rules | Business and legal decision (with LG-1 and the pending audit retention, D15) |
 | OB-15 | The registration milestone's placement | (a) a new SZ-09 milestone after S4 and S3, before P1; (b) inside S4; (c) after P | (a): referral links exist from S3, and subscriptions need registered Students |
 | OB-17 | The verification channel (a conflict between two approved statements: the business decisions say email verification is **mandatory**; the complete prompt says "verify the email address or mobile number according to the approved verification design") | (a) email mandatory, mobile additional by risk policy; (b) email or mobile, either one sufficient | (a), the more specific later decision; owner to confirm |
-| OB-16 | S4's Student scope after the revision | (a) S4 builds approved class access and Admin grant/revoke; declared class and change requests come with SZ-09; (b) S4 also builds declared class and change requests | (a): keeps S4 focused; testable with test data |
+| OB-16 | S4's Student scope after the revision | (a) S4 builds approved class access and Admin grant/revoke; declared class and change requests come with SZ-09; (b) S4 also builds declared class and change requests | (a): keeps S4 focused; testable with test data. **Approved 2026-11-19: (a)** (Admin grant and revoke only; registration-based assignment and change requests later). S4 still adds the `declared_class_id` column (S4-D18), implemented in S4.1. |
 
 **Not defined here, on purpose:** subscription prices, commission percentages, refund periods, payout schedules,
 device limits, abuse threshold values, and any legal-compliance statement.

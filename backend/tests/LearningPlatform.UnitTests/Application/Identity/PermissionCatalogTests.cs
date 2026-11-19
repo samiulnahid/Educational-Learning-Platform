@@ -16,11 +16,11 @@ public sealed class PermissionCatalogTests
     }
 
     [Fact]
-    public void All_IsTheS1Catalog_PlusTheTwoL1AcademicPermissions()
+    public void All_IsTheS1Catalog_PlusTheTwoL1AcademicPermissions_PlusTheS4ClassAccessPermission()
     {
         Assert.Equal(
             ["users.read", "users.invite", "users.manage-status", "roles.manage", "sessions.manage", "audit.read", "marketing.manage", "settings.manage",
-                "academic.manage", "academic.publish"],
+                "academic.manage", "academic.publish", "users.manage-class-access"],
             Permissions.All);
     }
 
@@ -39,6 +39,7 @@ public sealed class PermissionCatalogTests
             [Permissions.UsersInvite] = false,
             [Permissions.AcademicManage] = true, // L1 (decision 6): delegable, no seeded mapping
             [Permissions.AcademicPublish] = true,
+            [Permissions.UsersManageClassAccess] = false, // S4-D2: SuperAdmin only
         };
 
         Assert.Equal(expected, Permissions.Catalog.ToDictionary(entry => entry.Code, entry => entry.IsDelegable));
@@ -61,6 +62,7 @@ public sealed class PermissionCatalogTests
             [Permissions.SettingsManage] = [],
             [Permissions.AcademicManage] = [SystemRoles.AcademicAdminId],
             [Permissions.AcademicPublish] = [SystemRoles.AcademicAdminId],
+            [Permissions.UsersManageClassAccess] = [], // S4-D2, OB-2: SuperAdmin only
         };
 
         Assert.Equal(expected.Keys, Permissions.Catalog.Select(entry => entry.Code));
@@ -82,6 +84,26 @@ public sealed class PermissionCatalogTests
         Assert.All(academic, entry => Assert.False(entry.IsDelegableTo(SystemRoles.MarketingId), entry.Code));
         Assert.All(academic, entry => Assert.True(entry.IsDelegableTo(SystemRoles.AcademicAdminId), entry.Code));
     }
+
+    [Theory]
+    [MemberData(nameof(EveryRole))]
+    public void Catalog_ManageClassAccess_IsSuperAdminOnly_AndDelegableToNoRole(Guid roleId)
+    {
+        // S4-D2, OB-2, OB-59: no role but SuperAdmin (which holds every permission implicitly) can be granted it.
+        var entry = Assert.Single(Permissions.Catalog, entry => entry.Code == Permissions.UsersManageClassAccess);
+
+        Assert.Equal(new Guid("00000000-0000-7000-8000-000000000111"), entry.Id);
+        Assert.Equal(PermissionGroups.Users, entry.Group);
+        Assert.False(entry.IsDelegable);
+        Assert.Empty(entry.DelegableTo);
+        Assert.False(entry.IsDelegableTo(roleId));
+        Assert.Equal(
+            roleId == SystemRoles.SuperAdminId,
+            RolePermissions.Resolve(SystemRoles.All.Single(role => role.Id == roleId).Name, [Permissions.UsersManageClassAccess])
+                .Contains(Permissions.UsersManageClassAccess));
+    }
+
+    public static TheoryData<Guid> EveryRole() => new(SystemRoles.All.Select(role => role.Id));
 
     [Fact]
     public void Catalog_Marketing_MayReceiveOnlyMarketingPermissions()
@@ -108,6 +130,7 @@ public sealed class PermissionCatalogTests
             [Permissions.SettingsManage] = new("00000000-0000-7000-8000-000000000108"),
             [Permissions.AcademicManage] = new("00000000-0000-7000-8000-000000000109"),
             [Permissions.AcademicPublish] = new("00000000-0000-7000-8000-000000000110"),
+            [Permissions.UsersManageClassAccess] = new("00000000-0000-7000-8000-000000000111"),
         };
 
         Assert.Equal(expected, Permissions.Catalog.ToDictionary(entry => entry.Code, entry => entry.Id));

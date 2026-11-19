@@ -86,7 +86,8 @@ public sealed class AcademicSchemaTests(AcademicSchemaApiFactory factory) : ICla
         Assert.Equal(expected, await ListAsync(
             "SELECT id::text || '|' || code || '|' || \"group\" || '|' || CASE WHEN is_delegable THEN 'True' ELSE 'False' END || '|' || description " +
             "FROM identity.permissions WHERE \"group\" = 'academic' ORDER BY code"));
-        Assert.Equal(["10"], await ListAsync("SELECT count(*)::text FROM identity.permissions"));
+        // 10 after M3; 11 since M4b (users.manage-class-access, S4.1b).
+        Assert.Equal([Permissions.Catalog.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)], await ListAsync("SELECT count(*)::text FROM identity.permissions"));
         Assert.Equal(["0"], await ListAsync(
             "SELECT count(*)::text FROM identity.role_permissions WHERE permission_id IN ('00000000-0000-7000-8000-000000000109', '00000000-0000-7000-8000-000000000110')"));
     }
