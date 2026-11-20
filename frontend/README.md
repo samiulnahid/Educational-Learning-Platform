@@ -138,6 +138,16 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   them afterwards, and creates uniquely named items on every run. The API's sign-in limits are fixed windows (5
   per account per 5 minutes, 10 per IP per minute; each complete run signs the AcademicAdmin in 4 times), so start a
   complete `test:e2e:api` run at least 5 minutes after the previous run ended.
+- S4.2 (real class scope): an AcademicAdmin sees only its assigned classes (default deny). Until S4.3 provides the
+  class-access API, the disposable test data must also assign the fake AcademicAdmin the class its specs edit, Class 9
+  (`00000000-0000-7000-8000-000000001009`), granted by the fake SuperAdmin, in the disposable database only.
+  Without it the AcademicAdmin's academic pages show no class and its API calls answer `404`:
+
+  ```sql
+  INSERT INTO identity.user_class_access (user_id, role_id, class_id, granted_by, granted_at)
+  VALUES ('<AcademicAdmin id>', '00000000-0000-7000-8000-000000000002',
+          '00000000-0000-7000-8000-000000001009', '<SuperAdmin id>', now());
+  ```
 
 Both e2e builds set `ENABLE_DEV_PAGES=true` and `LOCALE_FALLBACK=bn`. What each spec covers:
 [localization.md §8](../docs/architecture/localization.md#8-testing-and-verification).

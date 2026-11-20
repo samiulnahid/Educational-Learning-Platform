@@ -68,6 +68,7 @@ public sealed class AcademicSubjectsApiTests(AcademicSubjectsApiFactory factory)
         Grant(Permissions.AcademicManage);
         var editor = await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin);
         var admin = await TestSessions.CreateAsync(factory);
+        TestClassAccess.Assign(_db, editor, admin.UserId, Class6); // S4.2: an AcademicAdmin needs the class (default deny)
 
         var created = await CreateAsync(editor, Class6, NewSubject("MATH"));
         var updated = await ReadAsync<AcademicNodeDetailResponse>(await SendAsync(HttpMethod.Put, $"/api/v1/academic/subjects/{created.Node.Id}", editor,
@@ -92,6 +93,8 @@ public sealed class AcademicSubjectsApiTests(AcademicSubjectsApiFactory factory)
         Grant(Permissions.AcademicManage);
         Grant(Permissions.AcademicPublish);
         var editor = await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin);
+        var admin = await TestSessions.CreateAsync(factory);
+        TestClassAccess.Assign(_db, editor, admin.UserId, Class6); // S4.2: an AcademicAdmin needs the class (default deny)
 
         var created = await CreateAsync(editor, Class6, NewSubject("SCI"));
         var published = await ReadAsync<AcademicNodeDetailResponse>(await LifecycleAsync(editor, created, "publish"));

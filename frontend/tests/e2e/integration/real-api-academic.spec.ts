@@ -20,6 +20,10 @@ import {
  * role's stored permissions are changed through the real Roles API and restored afterwards. Every run creates its
  * own uniquely named items (`RUN`), so the file can run again on the same database. Every page is checked for CSP
  * violations under the enforced policy.
+ *
+ * S4.2 (real class scope): the disposable test data assigns the fake AcademicAdmin Class 9 (`identity.user_class_access`,
+ * by SQL until S4.3 provides the API; frontend/README.md), the class whose items it edits here. Its Class 6 checks run
+ * without an academic permission and stay `403`.
  */
 
 // Long flows against the real API (each one several page loads and API round trips): 2 minutes per test.

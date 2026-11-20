@@ -1,6 +1,3 @@
-using LearningPlatform.Application.Identity.TwoFactor.Enrollment;
-using LearningPlatform.Application.Identity.TwoFactor.RecoveryCodes;
-using LearningPlatform.Application.Identity.TwoFactor.Verify;
 using FluentValidation;
 using LearningPlatform.Application.Academic.Common;
 using LearningPlatform.Application.Academic.Hierarchy;
@@ -9,6 +6,7 @@ using LearningPlatform.Application.Audit.AuditLogs;
 using LearningPlatform.Application.Identity.Authentication.Login;
 using LearningPlatform.Application.Identity.Authentication.Logout;
 using LearningPlatform.Application.Identity.Authentication.Refresh;
+using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Identity.Bootstrap.BootstrapSuperAdmin;
 using LearningPlatform.Application.Identity.Invitations.AcceptInvitation;
 using LearningPlatform.Application.Identity.Invitations.CreateInvitation;
@@ -16,14 +14,17 @@ using LearningPlatform.Application.Identity.Invitations.ResendInvitation;
 using LearningPlatform.Application.Identity.Me.ChangePassword;
 using LearningPlatform.Application.Identity.Me.GetCurrentUser;
 using LearningPlatform.Application.Identity.Me.Sessions;
-using LearningPlatform.Application.Identity.Roles;
-using LearningPlatform.Application.Identity.Roles.UpdateRolePermissions;
-using LearningPlatform.Application.Identity.Users;
-using LearningPlatform.Application.Identity.Users.ChangeStatus;
-using LearningPlatform.Application.Identity.Users.RevokeSessions;
 using LearningPlatform.Application.Identity.Me.UpdateLanguage;
 using LearningPlatform.Application.Identity.PasswordReset.RequestPasswordReset;
 using LearningPlatform.Application.Identity.PasswordReset.ResetPassword;
+using LearningPlatform.Application.Identity.Roles;
+using LearningPlatform.Application.Identity.Roles.UpdateRolePermissions;
+using LearningPlatform.Application.Identity.TwoFactor.Enrollment;
+using LearningPlatform.Application.Identity.TwoFactor.RecoveryCodes;
+using LearningPlatform.Application.Identity.TwoFactor.Verify;
+using LearningPlatform.Application.Identity.Users;
+using LearningPlatform.Application.Identity.Users.ChangeStatus;
+using LearningPlatform.Application.Identity.Users.RevokeSessions;
 using LearningPlatform.Application.Platform.Localization.GetLocalizationSettings;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -65,6 +66,8 @@ public static class DependencyInjection
         services.AddScoped<RevokeMySessionHandler>();
         services.AddScoped<RevokeOtherSessionsHandler>();
         services.AddScoped<ChangeMyPasswordHandler>();
+        // S4.2 (SZ-04): the real class scope, one per request (scoped), for the API and the Worker alike.
+        services.AddScoped<IClassAccessService, ClassAccessService>();
         services.AddScoped<ListRolesHandler>();
         services.AddScoped<ListPermissionsHandler>();
         services.AddScoped<UpdateRolePermissionsHandler>();

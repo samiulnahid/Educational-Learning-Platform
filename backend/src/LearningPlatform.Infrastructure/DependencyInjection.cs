@@ -81,10 +81,13 @@ public static class DependencyInjection
         services.AddScoped<IAuditLogReadQueries, AuditLogReadQueries>();
         services.AddScoped<IAuditCursorProtector, DataProtectionAuditCursorProtector>();
 
-        // L1.2a: Academic structure persistence, and the development class scope until S4 (L1-B §11).
+        // L1.2a: Academic structure persistence.
         services.AddScoped<IAcademicNodeRepository, AcademicNodeRepository>();
         services.AddScoped<IAcademicReadQueries, AcademicReadQueries>();
-        services.AddScoped<Application.Identity.Authorization.IClassAccessService, UnscopedClassAccessService>();
+
+        // S4.2: the reads of the real class scope (ClassAccessService, registered by AddApplication). The development
+        // implementation that gave every signed-in session every class is removed (constraint 10).
+        services.AddScoped<Application.Identity.Authorization.IClassAccessReadQueries, ClassAccessReadQueries>();
         SessionLifetimeOptions.Register(services, configuration);
         AccountTokenOptions.Register(services, configuration);
         services.AddEmail(configuration);

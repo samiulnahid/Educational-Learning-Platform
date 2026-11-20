@@ -1,6 +1,6 @@
 # Student Registration, Class Access and Entitlements (Business Vision Expansion, 2026-11-19)
 
-**Status: business decisions approved by the owner on 2026-11-19.** Implemented so far (2026-11-19, uncommitted, awaiting review): the persistence of the three-concept model in S4.1 (the declared class, approved Student class access, the primary class; security-zone.md §2e and §6). Not implemented: the class-scope service (S4.2), registration, verification, change requests and entitlements. This document
+**Status: business decisions approved by the owner on 2026-11-19.** Implemented so far (2026-11-19): the persistence of the three-concept model in S4.1 (the declared class, approved Student class access, the primary class; security-zone.md §2e and §6; committed (`eb4a5ac`) and pushed on `feature/s4-student-class-access`) and the class-scope service in S4.2 (a Student gets exactly its approved classes while active, not deleted and email-verified; uncommitted, awaiting review). Not implemented: registration, verification, change requests and entitlements. This document
 reconciles the expanded business vision with the existing architecture. The authoritative product rules are in
 [MASTER_INSTRUCTION.md](../MASTER_INSTRUCTION.md) Part 22. The security design lives in
 [security-zone.md](../modules/security-zone.md): §2e for S4 as revised, §3.3 and §5.5a for registration. Open business

@@ -3,6 +3,7 @@ using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Email;
 using LearningPlatform.Application.Identity.AccountTokens;
 using LearningPlatform.Application.Identity.Authentication;
+using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Infrastructure;
 using LearningPlatform.IntegrationTests.Infrastructure;
 using Microsoft.Extensions.Configuration;
@@ -22,7 +23,7 @@ public sealed class WorkerCompositionTests
     [Theory]
     [InlineData("Development", "http://localhost:15300")]
     [InlineData("Production", "https://www.example.com")]
-    public void WorkerServices_CanAllBeConstructed(string environment, string frontendBaseUrl)
+    public async Task WorkerServices_CanAllBeConstructed(string environment, string frontendBaseUrl)
     {
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -54,6 +55,13 @@ public sealed class WorkerCompositionTests
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAccountTokenStore>());
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IAccountEmails>());
         Assert.False(scope.ServiceProvider.GetRequiredService<IEmailSender>().CanDeliver);
+
+        // S4.2 (constraint 11): the Worker gets the real class scope, and without a user it has no class (constraint 8).
+        // Nothing is read: without a profile the service never queries (the database here is unreachable).
+        var classAccess = scope.ServiceProvider.GetRequiredService<IClassAccessService>();
+        Assert.IsType<ClassAccessService>(classAccess);
+        Assert.Same(ClassScope.None, await classAccess.GetScopeAsync());
+        Assert.False(await classAccess.CanAccessClassAsync(Guid.NewGuid()));
     }
 
     private sealed class WorkerLikeUser : ICurrentUser

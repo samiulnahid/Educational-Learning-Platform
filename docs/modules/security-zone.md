@@ -22,7 +22,7 @@ The repository roadmap keeps its codes (S1–S3). The SZ codes number the Securi
 | SZ-03 | Role and Permission Management | S2 |
 | SZ-07 | Audit Log viewer and Security Monitoring | S2 |
 | SZ-08 | Advanced Security: SuperAdmin TOTP 2FA, rate limiting, security headers | S2 |
-| SZ-04 | Class and Data Scope Authorization | **S4** (separate milestone, approved 2026-11-04; after L1/LZ-01, using the canonical `academic.classes`; subscription-based access completed by P3). **S4.0 decisions approved 2026-11-19 (§2e); revised S4.0 re-approved 2026-11-19 with OB-1, OB-2, OB-4 and OB-16; S4.1a (declared class, M4a) and S4.1b (the rest of M4: class-access tables, primary class, permission; M4b) implemented 2026-11-19, uncommitted, awaiting review; S4.2–S4.5 not started** |
+| SZ-04 | Class and Data Scope Authorization | **S4** (separate milestone, approved 2026-11-04; after L1/LZ-01, using the canonical `academic.classes`; subscription-based access completed by P3). **S4.0 decisions approved 2026-11-19 (§2e); revised S4.0 re-approved 2026-11-19 with OB-1, OB-2, OB-4 and OB-16; S4.1a (declared class, M4a) and S4.1b (the rest of M4: class-access tables, primary class, permission; M4b) implemented 2026-11-19, committed (`eb4a5ac`) and pushed on `feature/s4-student-class-access`; S4.2 (the real class scope) implemented 2026-11-19, review PASS WITH FOLLOW-UPS, follow-ups completed 2026-11-20, uncommitted, awaiting commit approval; S4 not merged into `main` before S4.3 is complete; S4.3–S4.5 not started** |
 | SZ-05 | Marketing Hierarchy and Referral Access | S3 (after SZ-04) |
 | SZ-09 (proposed 2026-11-19) | Open Student Registration, Verification and Guardian Protection (BV-1–BV-3) | Not scheduled; placement is decision OB-15 ([student-access-and-registration.md](../architecture/student-access-and-registration.md)) |
 
@@ -182,7 +182,7 @@ Approved by the owner on 2026-11-19 after the S4-A readiness assessment (verdict
 7. Permissions and class scope are **independent** requirements: an operation needs both.
 8. Fail closed: anonymous requests, a missing user and Worker or other no-user contexts get **no** class.
 9. `IClassAccessService` stays in the Security/Application contract boundary.
-10. The real implementation **replaces** `UnscopedClassAccessService`.
+10. The real implementation **replaces** `UnscopedClassAccessService` (done in S4.2: `ClassAccessService`; the development implementation is deleted).
 11. An S4 composition test covers the API and the Worker.
 12. The deferred L1 follow-ups stay visible; S4 is not expanded to unrelated work.
 13. The student-facing UI stays simple and age-appropriate.
@@ -228,16 +228,28 @@ The owner's business decisions BV-1–BV-6 of 2026-11-19 ([student-access-and-re
   - **OB-4:** a nullable primary/current class may be stored, but it must always reference one of the Student's currently approved classes, and it never grants access by itself;
   - **OB-16:** S4 supports Admin grant and revoke only; registration-based class assignment and Student class-change requests belong to later milestones.
   - OB-3, OB-17 and OB-56 remain open.
-- **S4.1 is delivered in two parts (2026-11-19; both uncommitted, awaiting review).** S4.1a is the declared class (migration M4a); S4.1b is the rest of the planned "domain, persistence, M4" (migration M4b). Both migrations stay separate.
+- **S4.1 is delivered in two parts (2026-11-19; committed (`eb4a5ac`) and pushed on `feature/s4-student-class-access`).** S4.1a is the declared class (migration M4a); S4.1b is the rest of the planned "domain, persistence, M4" (migration M4b). Both migrations stay separate.
 - **S4.1a as implemented (the declared class):**
   - `StudentProfile.DeclaredClassId` (nullable) with `DeclareClass(Guid?)`; an empty id is refused. Descriptive only.
   - `identity.student_profiles.declared_class_id`: nullable `uuid`, foreign key `fk_student_profiles_classes_declared_class_id` → the canonical `academic.classes` with `ON DELETE RESTRICT`, and an index. Existing profiles keep `NULL`; nothing is backfilled.
   - Migration `20261119111027_Identity_StudentDeclaredClass` (additive; Down removes only the column, its key and index). Verified on disposable databases only; **not applied** to the local `learning_platform` database.
-  - The declared class is read by no authorization code: `IClassAccessService` is unchanged (still the development `UnscopedClassAccessService` until S4.2), Students still get `403` on academic endpoints, and a test asserts that the class scope is the same with and without a declared class.
+  - The declared class is read by no authorization code: `IClassAccessService` was unchanged in S4.1 (the development `UnscopedClassAccessService`, replaced in S4.2), Students still get `403` on academic endpoints, and a test asserts that the class scope is the same with and without a declared class.
 - **S4.1b as implemented (the rest of M4; migration `20261119114059_Identity_ClassAccess`):**
   - **Domain:** `UserClassAccess` (AcademicAdmin or Marketing only; granted by, granted at; a revocation removes the row, S4-D10); `StudentClassAccess` with `StudentClassAccessStatus` `Approved`/`Revoked`, `Revoke(by, at, profile)` (clears the profile's primary class when it is the revoked class) and `Approve(by, at)` (re-approval reuses the row); `StudentProfile.PrimaryClassId` with `SetPrimaryClass(access)` (an approved class of this Student only) and `ClearPrimaryClass()`.
   - **Database:** the alternate key `ux_users_id_role_id`; `identity.user_class_access` and `identity.student_class_access` (both start empty); `student_profiles.primary_class_id` with the generated `primary_class_access_status` and a deferred composite foreign key; the permission `users.manage-class-access` (no eligibility row). Details in §6.
-  - **Not in S4.1** (later phases, each needing approval): the real `IClassAccessService` (S4.2), the management API, audit events and `/me` fields (S4.3, S4-D13R), `/admin/class-access` (S4.4) and the real-API verification (S4.5). Until S4.2, the development `UnscopedClassAccessService` still gives every signed-in session every class: it is not production-ready, and nothing reads the new tables yet.
+  - **Not in S4.1** (later phases, each needing approval): the real `IClassAccessService` (S4.2), the management API, audit events and `/me` fields (S4.3, S4-D13R), `/admin/class-access` (S4.4) and the real-API verification (S4.5). At S4.1, the development `UnscopedClassAccessService` still gave every signed-in session every class; S4.2 replaces it (below).
+- **S4.2 as implemented (2026-11-19; implementation complete; independent review PASS WITH FOLLOW-UPS, all approved follow-ups completed 2026-11-20; uncommitted, awaiting explicit commit approval; S4 is not merged into `main` before S4.3 is complete; owner decisions D1–D5):**
+  - **The real `IClassAccessService`:** `ClassAccessService` (Application) replaces the development `UnscopedClassAccessService`, which is deleted (constraint 10). It reads identity and role from the database-checked `ICurrentUserProfile` of the request, never from token claims alone.
+    - SuperAdmin: every class, without rows and without a query.
+    - AcademicAdmin and Marketing: exactly their `user_class_access` classes; none without rows (default deny, S4-D4).
+    - Student: exactly its **Approved** `student_class_access` classes; never revoked rows, the declared class or the primary class.
+    - No profile (anonymous, the Worker), an unknown role, or an account that is not eligible: no class (fail closed, constraint 8).
+  - **Pure rules:** `ClassScopeRules` (role → basis; account state → scope), unit-tested for every role and state.
+  - **Purpose-built reads (decision I3, owner decision D2):** `IClassAccessReadQueries` (Application) with `ClassAccessReadQueries` (Infrastructure, EF Core): one SQL statement per read; the statement itself requires the stated role, a not-deleted account usable now (`Active`, or `Suspended` with an ended suspension, as `AccountAccess`) and, for a Student, a confirmed email. `ClassScopeRules` applies the same conditions again. `CurrentUserProfile` is unchanged.
+  - **Once per request:** the scope is read at most once per request (scoped service, result kept for the request only; no cross-request or Redis cache, S4-D9); a grant or revocation applies from the next request (S4-D8).
+  - **Registration:** `AddApplication` registers `IClassAccessService` → `ClassAccessService` for the API and the Worker; `AddInfrastructure` registers the reads. No migration.
+  - **Consequence (owner decision D1, approved):** an AcademicAdmin sees no class until it is assigned classes, and S4.3 provides the assignment API; until then assignments are test data. S4 is not merged into `main` before S4.3 is complete and approved.
+  - **Unchanged:** the `IClassAccessService` contract and its academic consumers, permissions (checked independently), the level-specific 404s (S4-D6), the API contract and the frontend. Subscriptions are not involved (S4-D17).
 
 ## 3. Roles, statuses and account rules
 
@@ -677,7 +689,7 @@ The application enforces the same rules with clear errors (`identity.marketing.i
   - Initial catalog: `users.read`, `users.invite`, `users.manage-status`, `roles.manage`, `sessions.manage`, `audit.read`, `marketing.manage`, `settings.manage`. Later modules add their own: **L1.1 (2026-11-13)** added `academic.manage` (`…0109`) and `academic.publish` (`…0110`), both delegable, group `academic`, with no seeded role mapping (migration M3 `Academic_Initial`; the catalog has 10 entries). **S4.1b (2026-11-19)** added `users.manage-class-access` (`…0111`), group `users`, SuperAdmin-only with no eligibility row (migration M4b; the catalog has 11 entries).
 - **Resource and scope checks run in the handler, never trusting client-supplied ids:**
   - `/me/...` endpoints always use the session's user id.
-  - `IClassAccessService` (SZ-04; the real implementation arrives in S4.2): SuperAdmin has every class; AcademicAdmin and Marketing only their `user_class_access` classes; Students only their **approved** classes (`student_class_access`, S4-D16), never their declared class. Subscription entitlements are a separate, independent check (S4-D17, P3).
+  - `IClassAccessService` (SZ-04; the real implementation `ClassAccessService` since S4.2, §2e): SuperAdmin has every class; AcademicAdmin and Marketing only their `user_class_access` classes; Students only their **approved** classes (`student_class_access`, S4-D16), never their declared class. Subscription entitlements are a separate, independent check (S4-D17, P3).
     - **S4 rules (approved 2026-11-19, §2e):**
       - The role and user come from the database-resolved profile of the request (`ICurrentUserProfile`), never from the token claim alone. The account must be active and not deleted.
       - Anonymous, missing-user and no-user (Worker) contexts get no class.

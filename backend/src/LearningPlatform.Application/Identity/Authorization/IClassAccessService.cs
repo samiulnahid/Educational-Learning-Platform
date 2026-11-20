@@ -3,8 +3,9 @@ namespace LearningPlatform.Application.Identity.Authorization;
 /// <summary>
 /// Class scope of the signed-in user (security-zone D4, SZ-04). The contract belongs to Security; other modules only
 /// call it, with class ids read from the database, never from the client. A class outside the scope is answered as
-/// not found (404). L1 registers a development implementation (every authenticated session sees every class); S4
-/// replaces it with assignment-based scope, and P3 adds subscriptions. Decisions are never cached.
+/// not found (404). The implementation is <see cref="ClassAccessService"/> (S4.2): SuperAdmin every class, staff their
+/// assignments, Students their approved access; subscription entitlements are a separate check (P3). The scope is read
+/// at most once per request and kept for the current request only; it is never cached across requests.
 /// </summary>
 public interface IClassAccessService
 {

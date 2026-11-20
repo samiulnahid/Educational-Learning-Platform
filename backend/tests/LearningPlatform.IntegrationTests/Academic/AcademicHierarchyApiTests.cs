@@ -127,6 +127,7 @@ public sealed class AcademicHierarchyApiTests(AcademicHierarchyApiFactory factor
         var editor = await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin);
         var admin = await TestSessions.CreateAsync(factory);
         var student = await TestSessions.CreateAsync(factory, SystemRoles.Student);
+        TestClassAccess.Assign(_api.Db, editor, admin.UserId, Class6); // S4.2: an AcademicAdmin needs the class (default deny)
         var subject = await _api.CreateSubjectAsync(admin, Class6, NewSubject("ART"));
 
         var chapter = await _api.CreateChildAsync(editor, "subjects", subject.Node.Id, "chapters", NewNode("অধ্যায়"));

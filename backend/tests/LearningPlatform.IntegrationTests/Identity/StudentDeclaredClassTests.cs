@@ -1,14 +1,10 @@
 using System.Net;
-using System.Security.Claims;
-using LearningPlatform.API.Common.Security.Authentication;
 using LearningPlatform.Application.Common.Abstractions;
-using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Domain.Academic;
 using LearningPlatform.Domain.Identity;
 using LearningPlatform.Infrastructure.Persistence;
 using LearningPlatform.IntegrationTests.Academic;
 using LearningPlatform.IntegrationTests.Infrastructure;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -175,54 +171,31 @@ public sealed class StudentDeclaredClassTests(StudentDeclaredClassApiFactory fac
     }
 
     [Fact]
-    public async Task DeclaredClass_HasNoEffectOnTheClassScope()
+    public async Task DeclaredClass_Alone_GrantsNoClassScope_ForARealStudentSession()
     {
-        // Guards S4-D3R for S4.2: the class scope of a Student must be the same with and without a declared class. (Until
-        // S4.2 replaces the development scope, every authenticated session has every class; S4.2 adds approved access.)
-        var creator = await SaveUserAsync(SystemRoles.AcademicAdminId);
-        var declared = await SaveUserAsync(SystemRoles.StudentId);
-        var without = await SaveUserAsync(SystemRoles.StudentId);
-        await AddProfileAsync(declared, creator, Class6);
-        await AddProfileAsync(without, creator, declaredClassId: null);
-
-        var withDeclared = await ScopeOfAsync(declared);
-        var withoutDeclared = await ScopeOfAsync(without);
-
-        Assert.Equal(withoutDeclared, withDeclared);
-    }
-
-    /// <summary>The Student's class scope as a comparable text: all classes, the class ids, and access to Classes 6 and 7.</summary>
-    private async Task<string> ScopeOfAsync(Guid studentId)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
-        var claims = new[]
+        // S4-D3R, constraint 6R, owner decision D5 (S4.2): real Student sessions, checked by the production session
+        // validator, and the real class scope. A declared class alone gives no class; with approved access, the scope is
+        // exactly the approved classes and never includes the declared one.
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var declaredOnly = await TestSessions.CreateAsync(factory, SystemRoles.Student);
+        var declaredAndApproved = await TestSessions.CreateAsync(factory, SystemRoles.Student);
+        foreach (var student in new[] { declaredOnly, declaredAndApproved })
         {
-            new Claim(AccessTokenClaims.Subject, studentId.ToString()),
-            new Claim(AccessTokenClaims.SessionId, Guid.NewGuid().ToString()),
-            new Claim(AccessTokenClaims.Role, SystemRoles.Student),
-        };
-        accessor.HttpContext = new DefaultHttpContext
-        {
-            User = new ClaimsPrincipal(new ClaimsIdentity(claims, "s4.1-test")),
-            RequestServices = scope.ServiceProvider,
-        };
-        try
-        {
-            Assert.True(scope.ServiceProvider.GetRequiredService<ICurrentUser>().IsAuthenticated);
-            var classAccess = scope.ServiceProvider.GetRequiredService<IClassAccessService>();
-            var classScope = await classAccess.GetScopeAsync();
-            return string.Join(
-                "|",
-                classScope.AllClasses,
-                string.Join(",", classScope.ClassIds.Order()),
-                await classAccess.CanAccessClassAsync(Class6),
-                await classAccess.CanAccessClassAsync(Class7));
+            TestClassAccess.ConfirmEmail(Db, student.UserId); // usable Students: only the declared class is missing access
+            await AddProfileAsync(student.UserId, superAdmin.UserId, Class6);
         }
-        finally
-        {
-            accessor.HttpContext = null;
-        }
+
+        TestClassAccess.Approve(Db, declaredAndApproved.UserId, superAdmin.UserId, Class7);
+
+        var none = await TestClassAccess.ScopeOfAsync(factory, declaredOnly);
+        Assert.False(none.AllClasses);
+        Assert.Empty(none.ClassIds);
+        Assert.False(none.Contains(Class6));
+
+        var approved = await TestClassAccess.ScopeOfAsync(factory, declaredAndApproved);
+        Assert.False(approved.AllClasses);
+        Assert.Equal([Class7], approved.ClassIds);
+        Assert.False(approved.Contains(Class6));
     }
 
     private async Task<Guid> SaveStudentAsync(Guid? declaredClassId)
