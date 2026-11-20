@@ -55,4 +55,10 @@ public static class IdentityErrorCodes
 
     /// <summary>A delegable permission that the per-role delegation policy does not allow for this role (OB-59).</summary>
     public const string RolePermissionNotDelegableToRole = "identity.role.permission_not_delegable_to_role";
+
+    /// <summary>SuperAdmin has every class without stored rows; its class access is not managed (422, S4.3, constraint 4).</summary>
+    public const string ClassAccessSuperAdminImplicit = "identity.class_access.superadmin_implicit";
+
+    /// <summary>The account's role holds no class access (422, S4.3); only AcademicAdmin, Marketing and Student do.</summary>
+    public const string ClassAccessRoleNotEligible = "identity.class_access.role_not_eligible";
 }

@@ -12,6 +12,7 @@ namespace LearningPlatform.Contracts.Identity;
 /// <param name="PreferredLanguage"><c>bn</c>, <c>en</c>, or <c>null</c> to follow the platform default.</param>
 /// <param name="EffectiveLanguage">The language the interface uses for this user.</param>
 /// <param name="Session">The current session.</param>
+/// <param name="StudentClassAccess">A Student's declared, approved and primary class (S4.3); <c>null</c> for every other role.</param>
 public sealed record MeResponse(
     Guid Id,
     string Email,
@@ -20,7 +21,8 @@ public sealed record MeResponse(
     IReadOnlyList<string> Permissions,
     string? PreferredLanguage,
     string EffectiveLanguage,
-    MeSessionResponse Session);
+    MeSessionResponse Session,
+    MeStudentClassAccessResponse? StudentClassAccess);
 
 /// <param name="Id">The session id (the token's <c>sid</c>).</param>
 /// <param name="AccessTokenExpiresAt">When the current access token expires (UTC); refresh before then.</param>

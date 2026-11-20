@@ -57,7 +57,8 @@ public sealed class MeController : ApiControllerBase
             user.Permissions,
             user.PreferredLanguage,
             user.EffectiveLanguage,
-            new MeSessionResponse(user.SessionId, AccessTokenExpiresAt())));
+            new MeSessionResponse(user.SessionId, AccessTokenExpiresAt()),
+            user.StudentClassAccess));
     }
 
     /// <summary>

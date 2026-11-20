@@ -37,7 +37,7 @@ public sealed class MeTests(MeApiFactory factory) : IClassFixture<MeApiFactory>
     }
 
     [Fact]
-    public async Task Me_ReturnsOnlyTheSafeFields_ForTheSessionsOwnUser_WithOneQuery()
+    public async Task Me_ReturnsOnlyTheSafeFields_ForTheSessionsOwnUser_WithOneQuery_PlusOneForAStudentsClasses()
     {
         var signedIn = await SignInAsync(SystemRoles.Student);
         factory.Commands.Reset();
@@ -46,14 +46,16 @@ public sealed class MeTests(MeApiFactory factory) : IClassFixture<MeApiFactory>
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("no-store", response.Headers.CacheControl!.ToString(), StringComparison.Ordinal);
-        Assert.Single(factory.Commands.Commands); // the session check's query; /me adds none
+        // The session check's query, plus one statement for a Student's class fields (S4.3, owner decision D-C).
+        Assert.Equal(2, factory.Commands.Commands.Count);
         var json = await response.Content.ReadAsStringAsync();
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
         Assert.Equal(
-            ["effectiveLanguage", "email", "fullName", "id", "permissions", "preferredLanguage", "role", "session"],
+            ["effectiveLanguage", "email", "fullName", "id", "permissions", "preferredLanguage", "role", "session", "studentClassAccess"],
             root.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(["accessTokenExpiresAt", "id"], root.GetProperty("session").EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(["approvedClassIds", "declaredClassId", "primaryClassId"], root.GetProperty("studentClassAccess").EnumerateObject().Select(p => p.Name).Order());
 
         var me = JsonSerializer.Deserialize<MeResponse>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         Assert.Equal(
@@ -80,6 +82,24 @@ public sealed class MeTests(MeApiFactory factory) : IClassFixture<MeApiFactory>
 
         Assert.Equal(role, me!.Role);
         Assert.Equal(all ? Permissions.All : [], me.Permissions);
+    }
+
+    [Theory]
+    [InlineData(SystemRoles.SuperAdmin)] // signed in through the second sign-in step
+    [InlineData(SystemRoles.AcademicAdmin)]
+    [InlineData(SystemRoles.Marketing)]
+    public async Task SignInAndMe_ForEveryRoleButStudent_HaveNoStudentClasses_AndMeStillNeedsOneQuery(string role)
+    {
+        // S4.3 (owner decision D-C): the Student fields are null for every other role, without a further query.
+        var signedIn = await SignInAsync(role);
+        Assert.Null(signedIn.Me.StudentClassAccess);
+        factory.Commands.Reset();
+
+        var response = await GetAsync(MePath, signedIn.Cookies);
+
+        Assert.Single(factory.Commands.Commands);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("studentClassAccess").ValueKind);
     }
 
     [Theory]

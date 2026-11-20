@@ -5,7 +5,10 @@
  * is shown as itself, marked `translate="no"` and `lang="en"`.
  */
 
-/** The 30 action codes the backend writes today (PROJECT_STATUS.md: S2.3, plus the 10 academic ones of L1.2), sorted. */
+/**
+ * The 32 action codes the backend writes today (PROJECT_STATUS.md: S2.3, the 10 academic ones of L1.2 and the 2
+ * class-access ones of S4.3), sorted.
+ */
 export const AUDIT_ACTIONS = [
   "academic.children_reordered",
   "academic.node_archived",
@@ -28,11 +31,13 @@ export const AUDIT_ACTIONS = [
   "auth.sign_in",
   "auth.sign_in_failed",
   "auth.sign_out",
+  "identity.class_access_changed",
   "identity.invitation_accept_failed",
   "identity.invitation_accepted",
   "identity.invitation_created",
   "identity.invitation_resent",
   "identity.role_permissions_changed",
+  "identity.student_class_access_changed",
   "identity.superadmin_bootstrap_refused",
   "identity.superadmin_bootstrapped",
   "identity.user_sessions_revoked",

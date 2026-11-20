@@ -5,6 +5,7 @@ using LearningPlatform.API.Common.Security.Authentication;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Results;
 using LearningPlatform.Application.Identity.Authentication;
+using LearningPlatform.Application.Identity.ClassAccess;
 using LearningPlatform.Application.Identity.TwoFactor;
 using LearningPlatform.Application.Identity.TwoFactor.Enrollment;
 using LearningPlatform.Application.Identity.TwoFactor.RecoveryCodes;
@@ -50,6 +51,7 @@ public sealed class TwoFactorController : ApiControllerBase
         [FromServices] IAccessTokenIssuer tokenIssuer,
         [FromServices] AuthCookieWriter cookies,
         [FromServices] ILocalizationSettingsReader localization,
+        [FromServices] StudentClassAccessReader studentClassAccess,
         CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
@@ -76,7 +78,8 @@ public sealed class TwoFactorController : ApiControllerBase
         var settings = await localization.GetAsync(cancellationToken);
         var user = signedIn.User;
         return Ok(MeResponses.Create(
-            user.Id, user.Email, user.FullName, user.Role, user.Permissions, user.PreferredLanguageCode, settings.DefaultLanguage, signedIn.SessionId, accessToken.ExpiresAt));
+            user.Id, user.Email, user.FullName, user.Role, user.Permissions, user.PreferredLanguageCode, settings.DefaultLanguage, signedIn.SessionId, accessToken.ExpiresAt,
+            await studentClassAccess.GetAsync(user.Id, user.Role, cancellationToken)));
     }
 
     /// <summary>

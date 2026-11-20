@@ -88,6 +88,10 @@ public static class DependencyInjection
         // S4.2: the reads of the real class scope (ClassAccessService, registered by AddApplication). The development
         // implementation that gave every signed-in session every class is removed (constraint 10).
         services.AddScoped<Application.Identity.Authorization.IClassAccessReadQueries, ClassAccessReadQueries>();
+
+        // S4.3: class-access management (writes under the target's row lock) and its reads.
+        services.AddScoped<Application.Identity.ClassAccess.IClassAccessRepository, ClassAccessRepository>();
+        services.AddScoped<Application.Identity.ClassAccess.IClassAccessManagementReadQueries, ClassAccessManagementReadQueries>();
         SessionLifetimeOptions.Register(services, configuration);
         AccountTokenOptions.Register(services, configuration);
         services.AddEmail(configuration);

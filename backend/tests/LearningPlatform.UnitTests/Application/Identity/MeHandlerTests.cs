@@ -5,10 +5,12 @@ using LearningPlatform.Application.Common.Results;
 using LearningPlatform.Application.Identity.Accounts;
 using LearningPlatform.Application.Identity.Authentication;
 using LearningPlatform.Application.Identity.Authorization;
+using LearningPlatform.Application.Identity.ClassAccess;
 using LearningPlatform.Application.Identity.Me.GetCurrentUser;
 using LearningPlatform.Application.Identity.Me.UpdateLanguage;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Contracts.Identity;
+using LearningPlatform.Domain.Academic;
 using LearningPlatform.Domain.Identity;
 
 namespace LearningPlatform.UnitTests.Application.Identity;
@@ -23,7 +25,7 @@ public sealed class MeHandlerTests
     [Fact]
     public async Task GetCurrentUser_WithoutAProfile_IsUnauthenticated()
     {
-        var handler = new GetCurrentUserHandler(new FakeProfile(null), new FakeLocalization("bn"));
+        var handler = new GetCurrentUserHandler(new FakeProfile(null), new FakeLocalization("bn"), Reader(new FakeClassReads()));
 
         Assert.Equal("auth.unauthenticated", (await handler.HandleAsync()).Error!.Code);
     }
@@ -35,12 +37,37 @@ public sealed class MeHandlerTests
     public async Task GetCurrentUser_BuildsTheViewFromTheProfile(string role, string? preferred, string effective, bool allPermissions)
     {
         var profile = new CurrentUserProfile(UserId, SessionId, role, "ada@example.com", "Ada", preferred, RolePermissions.Resolve(role, []));
-        var handler = new GetCurrentUserHandler(new FakeProfile(profile), new FakeLocalization("bn"));
+        var reads = new FakeClassReads();
+        var handler = new GetCurrentUserHandler(new FakeProfile(profile), new FakeLocalization("bn"), Reader(reads));
 
         var view = (await handler.HandleAsync()).Value;
 
         Assert.Equal((UserId, SessionId, role, "ada@example.com", "Ada", preferred, effective), (view.Id, view.SessionId, view.Role, view.Email, view.FullName, view.PreferredLanguage, view.EffectiveLanguage));
         Assert.Equal(allPermissions ? Permissions.All : [], view.Permissions);
+
+        // S4.3 (D-C): the Student fields only for a Student; every other role reads nothing more.
+        Assert.Equal(role == SystemRoles.Student, view.StudentClassAccess is not null);
+        Assert.Equal(role == SystemRoles.Student ? 1 : 0, reads.Calls);
+    }
+
+    [Fact]
+    public async Task GetCurrentUser_Student_ShowsTheEffectiveApprovedClasses_TheDeclaredClass_AndAnApprovedPrimaryClass()
+    {
+        var profile = new CurrentUserProfile(UserId, SessionId, SystemRoles.Student, "ada@example.com", "Ada", null, []);
+        var reads = new FakeClassReads
+        {
+            Classes = new StudentClasses(
+                new ClassAccessAccount(AccountStatus.Active, null, false, true, [AcademicReferenceData.ClassId(9), AcademicReferenceData.ClassId(7)]),
+                AcademicReferenceData.ClassId(6),
+                AcademicReferenceData.ClassId(9)),
+        };
+        var handler = new GetCurrentUserHandler(new FakeProfile(profile), new FakeLocalization("bn"), Reader(reads));
+
+        var classes = (await handler.HandleAsync()).Value.StudentClassAccess!;
+
+        Assert.Equal(AcademicReferenceData.ClassId(6), classes.DeclaredClassId); // shown, never an access source
+        Assert.Equal([AcademicReferenceData.ClassId(7), AcademicReferenceData.ClassId(9)], classes.ApprovedClassIds); // grade order
+        Assert.Equal(AcademicReferenceData.ClassId(9), classes.PrimaryClassId);
     }
 
     [Fact]
@@ -48,7 +75,7 @@ public sealed class MeHandlerTests
     {
         // S2.1b: the view shows exactly what the session check resolved; nothing is derived from the role here.
         var profile = new CurrentUserProfile(UserId, SessionId, SystemRoles.Marketing, "ada@example.com", "Ada", null, [Permissions.MarketingManage]);
-        var handler = new GetCurrentUserHandler(new FakeProfile(profile), new FakeLocalization("bn"));
+        var handler = new GetCurrentUserHandler(new FakeProfile(profile), new FakeLocalization("bn"), Reader(new FakeClassReads()));
 
         Assert.Equal([Permissions.MarketingManage], (await handler.HandleAsync()).Value.Permissions);
     }
@@ -101,6 +128,25 @@ public sealed class MeHandlerTests
         var handler = new UpdateMyLanguageHandler(new FakeTransactionRunner(), new FakeAccounts { Exists = false }, new FakeUser(UserId), new FakeLocalization("bn"));
 
         Assert.Equal("auth.unauthenticated", (await handler.HandleAsync("en")).Error!.Code);
+    }
+
+    private static StudentClassAccessReader Reader(FakeClassReads reads) => new(reads, TimeProvider.System);
+
+    /// <summary>The read of the Student fields; counts the queries.</summary>
+    private sealed class FakeClassReads : IClassAccessManagementReadQueries
+    {
+        public StudentClasses? Classes { get; init; }
+
+        public int Calls { get; private set; }
+
+        public Task<StoredClassAccess?> GetStoredAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<StudentClasses?> GetStudentClassesAsync(Guid studentUserId, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return Task.FromResult(Classes);
+        }
     }
 
     private sealed class FakeProfile(CurrentUserProfile? profile) : ICurrentUserProfile

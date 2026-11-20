@@ -10,6 +10,7 @@ using LearningPlatform.Application.Identity.Authentication;
 using LearningPlatform.Application.Identity.Authentication.Login;
 using LearningPlatform.Application.Identity.Authentication.Logout;
 using LearningPlatform.Application.Identity.Authentication.Refresh;
+using LearningPlatform.Application.Identity.ClassAccess;
 using LearningPlatform.Application.Identity.Invitations.AcceptInvitation;
 using LearningPlatform.Application.Identity.PasswordReset.RequestPasswordReset;
 using LearningPlatform.Application.Identity.PasswordReset.ResetPassword;
@@ -79,6 +80,7 @@ public sealed class AuthController(IAntiforgery antiforgery) : ApiControllerBase
         [FromServices] IAccessTokenIssuer tokenIssuer,
         [FromServices] AuthCookieWriter cookies,
         [FromServices] ILocalizationSettingsReader localization,
+        [FromServices] StudentClassAccessReader studentClassAccess,
         CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
@@ -113,7 +115,8 @@ public sealed class AuthController(IAntiforgery antiforgery) : ApiControllerBase
         var settings = await localization.GetAsync(cancellationToken);
         var user = signedIn.User;
         return Ok(MeResponses.Create(
-            user.Id, user.Email, user.FullName, user.Role, user.Permissions, user.PreferredLanguageCode, settings.DefaultLanguage, signedIn.SessionId, accessToken.ExpiresAt));
+            user.Id, user.Email, user.FullName, user.Role, user.Permissions, user.PreferredLanguageCode, settings.DefaultLanguage, signedIn.SessionId, accessToken.ExpiresAt,
+            await studentClassAccess.GetAsync(user.Id, user.Role, cancellationToken)));
     }
 
     /// <summary>

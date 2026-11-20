@@ -8,6 +8,7 @@ using LearningPlatform.Application.Identity.Authentication.Logout;
 using LearningPlatform.Application.Identity.Authentication.Refresh;
 using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Identity.Bootstrap.BootstrapSuperAdmin;
+using LearningPlatform.Application.Identity.ClassAccess;
 using LearningPlatform.Application.Identity.Invitations.AcceptInvitation;
 using LearningPlatform.Application.Identity.Invitations.CreateInvitation;
 using LearningPlatform.Application.Identity.Invitations.ResendInvitation;
@@ -68,6 +69,10 @@ public static class DependencyInjection
         services.AddScoped<ChangeMyPasswordHandler>();
         // S4.2 (SZ-04): the real class scope, one per request (scoped), for the API and the Worker alike.
         services.AddScoped<IClassAccessService, ClassAccessService>();
+        // S4.3 (SZ-04): class-access management (SuperAdmin) and the Student fields of /me.
+        services.AddScoped<GetUserClassAccessHandler>();
+        services.AddScoped<ReplaceUserClassAccessHandler>();
+        services.AddScoped<StudentClassAccessReader>();
         services.AddScoped<ListRolesHandler>();
         services.AddScoped<ListPermissionsHandler>();
         services.AddScoped<UpdateRolePermissionsHandler>();

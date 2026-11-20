@@ -3,6 +3,7 @@ using LearningPlatform.API.Common;
 using LearningPlatform.API.Common.RateLimiting;
 using LearningPlatform.API.Common.Security.Authorization;
 using LearningPlatform.Application.Identity.Authorization;
+using LearningPlatform.Application.Identity.ClassAccess;
 using LearningPlatform.Application.Identity.Invitations;
 using LearningPlatform.Application.Identity.Invitations.CreateInvitation;
 using LearningPlatform.Application.Identity.Invitations.ResendInvitation;
@@ -121,6 +122,59 @@ public sealed class UsersController(ILogger<UsersController> logger) : ApiContro
     {
         Response.Headers.CacheControl = "no-store";
         var result = await handler.HandleAsync(id, cancellationToken);
+        return result.IsFailure ? LocalizedProblem(result.Error!) : Ok(result.Value);
+    }
+
+    /// <summary>
+    /// An account's stored class access (S4.3, SZ-04): the class assignments of an AcademicAdmin or Marketing account, or
+    /// the approved classes of a Student, in grade order. Stored access gives class scope only while the account is usable
+    /// (active, not deleted; a Student also needs a confirmed email). Requires <c>users.manage-class-access</c>
+    /// (SuperAdmin only). <c>404 identity.user.not_found</c> for an unknown or deleted account;
+    /// <c>422 identity.class_access.superadmin_implicit</c> for a SuperAdmin account (every class, without rows).
+    /// </summary>
+    [HttpGet("{id:guid}/class-access")]
+    [RequirePermission(Permissions.UsersManageClassAccess)]
+    [ProducesResponseType<UserClassAccessResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<UserClassAccessResponse>> GetClassAccess(
+        Guid id,
+        [FromServices] GetUserClassAccessHandler handler,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var result = await handler.HandleAsync(id, cancellationToken);
+        return result.IsFailure ? LocalizedProblem(result.Error!) : Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Replaces an account's complete class set (S4.3, S4-D10): AcademicAdmin and Marketing assignments, or a Student's
+    /// approved class access (added classes are approved, removed ones revoked; revoking the primary class clears it). An
+    /// empty list removes every class. The change applies from the account's next request and is audited
+    /// (<c>identity.class_access_changed</c> or <c>identity.student_class_access_changed</c>) in the same transaction; a
+    /// request that changes nothing writes nothing. <c>200</c> with the new set. <c>400 validation.failed</c> (missing list,
+    /// unknown or duplicate class, too many); <c>403</c> without <c>users.manage-class-access</c> (SuperAdmin only, never
+    /// delegable); <c>404 identity.user.not_found</c>; <c>422 identity.class_access.superadmin_implicit</c> (including the
+    /// caller's own account) or <c>identity.class_access.role_not_eligible</c>. Requires a frontend Origin and a CSRF token.
+    /// </summary>
+    [HttpPut("{id:guid}/class-access")]
+    [RequirePermission(Permissions.UsersManageClassAccess)]
+    [ProducesResponseType<UserClassAccessResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<UserClassAccessResponse>> ReplaceClassAccess(
+        Guid id,
+        ReplaceClassAccessRequest request,
+        [FromServices] ReplaceUserClassAccessHandler handler,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var result = await handler.HandleAsync(id, request, cancellationToken);
         return result.IsFailure ? LocalizedProblem(result.Error!) : Ok(result.Value);
     }
 

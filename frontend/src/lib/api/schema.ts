@@ -4934,6 +4934,168 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/{id}/class-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An account's stored class access (S4.3, SZ-04): the class assignments of an AcademicAdmin or Marketing account, or
+         *     the approved classes of a Student, in grade order. Stored access gives class scope only while the account is usable
+         *     (active, not deleted; a Student also needs a confirmed email). Requires `users.manage-class-access`
+         *     (SuperAdmin only). `404 identity.user.not_found` for an unknown or deleted account;
+         *     `422 identity.class_access.superadmin_implicit` for a SuperAdmin account (every class, without rows).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.UserClassAccessResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /**
+         * Replaces an account's complete class set (S4.3, S4-D10): AcademicAdmin and Marketing assignments, or a Student's
+         *     approved class access (added classes are approved, removed ones revoked; revoking the primary class clears it). An
+         *     empty list removes every class. The change applies from the account's next request and is audited
+         *     (`identity.class_access_changed` or `identity.student_class_access_changed`) in the same transaction; a
+         *     request that changes nothing writes nothing. `200` with the new set. `400 validation.failed` (missing list,
+         *     unknown or duplicate class, too many); `403` without `users.manage-class-access` (SuperAdmin only, never
+         *     delegable); `404 identity.user.not_found`; `422 identity.class_access.superadmin_implicit` (including the
+         *     caller's own account) or `identity.class_access.role_not_eligible`. Requires a frontend Origin and a CSRF token.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.ReplaceClassAccessRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Identity.ReplaceClassAccessRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Identity.ReplaceClassAccessRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Identity.UserClassAccessResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/invitations": {
         parameters: {
             query?: never;
@@ -5562,6 +5724,7 @@ export interface components {
             /** @description The language the interface uses for this user. */
             effectiveLanguage: string;
             session: components["schemas"]["LearningPlatform.Contracts.Identity.MeSessionResponse"];
+            studentClassAccess?: components["schemas"]["LearningPlatform.Contracts.Identity.MeStudentClassAccessResponse"];
         };
         "LearningPlatform.Contracts.Identity.MeSessionResponse": {
             /**
@@ -5574,6 +5737,24 @@ export interface components {
              * @description When the current access token expires (UTC); refresh before then.
              */
             accessTokenExpiresAt: string;
+        };
+        /** @description A Student's classes in `/me` (S4-D13R, owner decision D-C). Only for Students; every other role gets `null`. */
+        "LearningPlatform.Contracts.Identity.MeStudentClassAccessResponse": {
+            /**
+             * Format: uuid
+             * @description The class the Student declared, or `null`. Descriptive only: it never grants access.
+             */
+            declaredClassId?: string | null;
+            /**
+             * @description The classes the Student can use now, in grade order: its approved class access, and only while the account is
+             *     active, not deleted and has a confirmed email (the same rule as the class scope); otherwise empty.
+             */
+            approvedClassIds: string[];
+            /**
+             * Format: uuid
+             * @description The primary class, when it is one of ApprovedClassIds; otherwise `null`.
+             */
+            primaryClassId?: string | null;
         };
         /**
          * @description One entry of the permission catalog (S2.1c, `GET /permissions`). The interface shows translated labels,
@@ -5611,6 +5792,14 @@ export interface components {
         "LearningPlatform.Contracts.Identity.RegenerateRecoveryCodesRequest": {
             password: string;
             code: string;
+        };
+        /**
+         * @description The complete new class set of an account (S4.3, `PUT /api/v1/users/{id}/class-access`): the class assignments
+         *     of an AcademicAdmin or Marketing account, or the approved class access of a Student.
+         */
+        "LearningPlatform.Contracts.Identity.ReplaceClassAccessRequest": {
+            /** @description Canonical class ids, without duplicates; an empty list removes every class. */
+            classIds?: string[] | null;
         };
         /** @description Body of `POST /api/v1/auth/reset-password`. */
         "LearningPlatform.Contracts.Identity.ResetPasswordRequest": {
@@ -5726,6 +5915,22 @@ export interface components {
         "LearningPlatform.Contracts.Identity.UpdateRolePermissionsRequest": {
             /** @description Permission codes; an empty list removes every permission. */
             permissions?: string[] | null;
+        };
+        /** @description An account's stored class access (S4.3, SZ-04). */
+        "LearningPlatform.Contracts.Identity.UserClassAccessResponse": {
+            /**
+             * Format: uuid
+             * @description The account.
+             */
+            userId: string;
+            /** @description The account's role: `AcademicAdmin`, `Marketing` or `Student`. */
+            role: string;
+            /**
+             * @description The stored classes in grade order: the assignments of an AcademicAdmin or Marketing account, or the approved (not
+             *     revoked) classes of a Student. Stored access is necessary but not sufficient: the account must also be usable (active,
+             *     not deleted; a Student also needs a confirmed email) before it gives any class scope.
+             */
+            classIds: string[];
         };
         /** @description One account's details. Never contains a password, token, hash, security stamp or lockout counter. */
         "LearningPlatform.Contracts.Identity.UserDetailResponse": {

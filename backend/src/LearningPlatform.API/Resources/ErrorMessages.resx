@@ -199,6 +199,18 @@
   <data name="identity.role.permission_not_delegable_to_role.detail" xml:space="preserve">
     <value>One or more of these permissions cannot be granted to this role.</value>
   </data>
+  <data name="identity.class_access.superadmin_implicit.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.class_access.superadmin_implicit.detail" xml:space="preserve">
+    <value>SuperAdmin has access to every class; its class access cannot be changed.</value>
+  </data>
+  <data name="identity.class_access.role_not_eligible.title" xml:space="preserve">
+    <value>Not allowed</value>
+  </data>
+  <data name="identity.class_access.role_not_eligible.detail" xml:space="preserve">
+    <value>This account cannot be given class access.</value>
+  </data>
   <data name="audit.cursor_invalid.title" xml:space="preserve">
     <value>Invalid page link</value>
   </data>

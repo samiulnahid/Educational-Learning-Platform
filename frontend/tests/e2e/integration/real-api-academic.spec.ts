@@ -21,8 +21,9 @@ import {
  * own uniquely named items (`RUN`), so the file can run again on the same database. Every page is checked for CSP
  * violations under the enforced policy.
  *
- * S4.2 (real class scope): the disposable test data assigns the fake AcademicAdmin Class 9 (`identity.user_class_access`,
- * by SQL until S4.3 provides the API; frontend/README.md), the class whose items it edits here. Its Class 6 checks run
+ * S4.2/S4.3 (real class scope): an AcademicAdmin sees only its assigned classes. The SuperAdmin assigns the fake
+ * AcademicAdmin Class 9, the class whose items it edits here, through the real class-access API
+ * (`PUT /api/v1/users/{id}/class-access`, S4.3) and restores the previous assignments afterwards. Its Class 6 checks run
  * without an academic permission and stay `403`.
  */
 
@@ -51,6 +52,8 @@ let saCsp: CspCollector;
 let aaCsp: CspCollector;
 let academicRoleId: string;
 let initialPermissions: string[] = [];
+let academicAdminId: string | undefined;
+let initialClassIds: string[] = [];
 /** The items this run creates, filled in as the serial tests go. */
 const ids = {} as Record<
   | "subject"
@@ -75,8 +78,9 @@ test.beforeAll(async ({ browser, baseURL }) => {
 });
 
 test.afterAll(async () => {
-  // Restore the AcademicAdmin role's stored permissions (repeatable runs).
+  // Restore the AcademicAdmin role's stored permissions and the AcademicAdmin's classes (repeatable runs).
   if (sa && academicRoleId) await setAcademicPermissions(initialPermissions);
+  if (sa && academicAdminId) await setAcademicAdminClasses(initialClassIds);
   await sa?.context().close();
   await aa?.context().close();
 });
@@ -116,6 +120,16 @@ async function setAcademicPermissions(permissions: string[]) {
     permissions,
   });
   expect(response.status(), "role permissions saved").toBe(200);
+}
+
+type ClassAccess = { userId: string; role: string; classIds: string[] };
+
+async function setAcademicAdminClasses(classIds: string[]) {
+  const response = await write(sa, "PUT", `/api/v1/users/${academicAdminId}/class-access`, {
+    classIds,
+  });
+  expect(response.status(), "class access saved").toBe(200);
+  return (await response.json()) as ClassAccess;
 }
 
 const withAcademic = (...codes: string[]) => [
@@ -199,6 +213,19 @@ test("SuperAdmin: the real second sign-in step, then the Academic structure entr
   const academic = roles.find((role) => role.name === "AcademicAdmin")!;
   academicRoleId = academic.id;
   initialPermissions = academic.permissions;
+
+  // S4.3 (D-G): the AcademicAdmin's classes are set through the real class-access API, never by SQL.
+  const { academicAdmin } = accounts();
+  const users = await read<{ items: { id: string; email: string }[] }>(
+    sa,
+    `/api/v1/users?role=AcademicAdmin&search=${encodeURIComponent(academicAdmin.email)}`,
+  );
+  academicAdminId = users.items.find((user) => user.email === academicAdmin.email)!.id;
+  initialClassIds = (await read<ClassAccess>(sa, `/api/v1/users/${academicAdminId}/class-access`))
+    .classIds;
+  const assigned = await setAcademicAdminClasses([...new Set([...initialClassIds, CLASS_9])]);
+  expect(assigned.role).toBe("AcademicAdmin");
+  expect(assigned.classIds).toContain(CLASS_9);
   await expectNoCspReports(sa, saCsp);
 });
 

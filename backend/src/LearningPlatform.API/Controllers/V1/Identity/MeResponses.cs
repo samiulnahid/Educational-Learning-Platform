@@ -17,7 +17,8 @@ internal static class MeResponses
         string? preferredLanguage,
         string defaultLanguage,
         Guid sessionId,
-        DateTimeOffset accessTokenExpiresAt) =>
+        DateTimeOffset accessTokenExpiresAt,
+        MeStudentClassAccessResponse? studentClassAccess) =>
         new(
             userId,
             email,
@@ -26,5 +27,6 @@ internal static class MeResponses
             permissions,
             preferredLanguage,
             preferredLanguage ?? defaultLanguage,
-            new MeSessionResponse(sessionId, accessTokenExpiresAt));
+            new MeSessionResponse(sessionId, accessTokenExpiresAt),
+            studentClassAccess);
 }
