@@ -38,6 +38,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import { DEFAULT_E2E_PORT, DEFAULT_STUB_API_PORT, resolvePort } from "../../../scripts/ports.mjs";
 import { createAcademicStub } from "./stub-academic.mjs";
+import { createClassAccessStub } from "./stub-class-access.mjs";
 
 if (process.env.LP_STUB_API !== "test-only") {
   console.error(
@@ -224,6 +225,8 @@ function me(user, session) {
       id: session.id,
       accessTokenExpiresAt: new Date(Date.now() + ACCESS_SECONDS * 1000).toISOString(),
     },
+    // S4.3 contract (S4.4, follow-up L2): Students' classes; `null` for every other role.
+    studentClassAccess: classAccess.meFields(user),
   };
 }
 
@@ -236,6 +239,9 @@ function createUser({
   world,
   twoFactor = false,
   challengeSeconds = CHALLENGE_SECONDS,
+  status = "Active",
+  suspendedUntil = null,
+  emailConfirmed,
 }) {
   const id = randomUUID();
   const user = {
@@ -257,6 +263,12 @@ function createUser({
         : { enabled: false, secret: null, recoveryCodes: [], lastStep: -1 },
     failures: 0,
     lockedOut: false,
+    // S4.4: the stored account state (`GET /api/v1/users`); an invited account has no confirmed email.
+    status: ["Active", "Suspended", "Blocked", "Disabled"].includes(status) ? status : "Active",
+    suspendedUntil: typeof suspendedUntil === "string" ? suspendedUntil : null,
+    emailConfirmed: typeof emailConfirmed === "boolean" ? emailConfirmed : !invited,
+    deleted: false,
+    createdAt: new Date(Date.now() + users.size).toISOString(),
     // A shorter challenge lifetime lets a test see the step expire (default 5 minutes, as the API).
     challengeSeconds: Math.max(
       1,
@@ -984,6 +996,7 @@ const routes = {
     if (!passwordPolicy(res, body.password, "password")) return;
     user.password = body.password;
     user.invited = false;
+    user.emailConfirmed = true;
     record.used = true;
     send(res, 204);
   },
@@ -1160,6 +1173,23 @@ async function control(req, res, url) {
       token: issueToken(body.userId, body.purpose, { expired: body.expired === true }),
     });
   }
+  if (req.method === "PUT" && resource === "users" && id && action === "state") {
+    const user = users.get(id);
+    if (!user) return problem(res, 404, "stub.not_found");
+    const body = (await readJson(req)) ?? {};
+    if (body.status !== undefined) {
+      if (!["Active", "Suspended", "Blocked", "Disabled"].includes(body.status)) {
+        return problem(res, 400, "stub.invalid");
+      }
+      user.status = body.status;
+    }
+    if (body.suspendedUntil !== undefined) user.suspendedUntil = body.suspendedUntil;
+    if (typeof body.emailConfirmed === "boolean") user.emailConfirmed = body.emailConfirmed;
+    if (typeof body.deleted === "boolean") user.deleted = body.deleted;
+    // S4.4 follow-up L1: the details' `lockedOutUntil` (display only; the stub's sign-in lockout is separate).
+    if (body.lockedOutUntil !== undefined) user.lockedOutUntil = body.lockedOutUntil;
+    return send(res, 204);
+  }
   if (req.method === "GET" && resource === "users" && id && action === "reset-emails") {
     return send(res, 200, { count: resetEmails.get(id) ?? 0 });
   }
@@ -1191,6 +1221,16 @@ async function control(req, res, url) {
       world.auditLogs = rows;
       return send(res, 204);
     }
+    if (what === "class-access" && roleName) {
+      const userId = decodeURIComponent(roleName);
+      const view =
+        req.method === "PUT"
+          ? classAccess.setAccess(decodeURIComponent(id), userId, (await readJson(req)) ?? {})
+          : req.method === "GET"
+            ? classAccess.getAccess(decodeURIComponent(id), userId)
+            : undefined;
+      return view ? send(res, 200, view) : problem(res, 404, "stub.not_found");
+    }
     if (req.method === "POST" && what === "faults" && !roleName) {
       const fault = (await readJson(req)) ?? {};
       if (!fault.method || !fault.path || !FAULT_ACTIONS.includes(fault.action)) {
@@ -1213,6 +1253,18 @@ async function control(req, res, url) {
 }
 
 const academic = createAcademicStub({
+  worldOf,
+  users,
+  sessionFromAccess,
+  verifyStateChange,
+  permissionsOf,
+  send,
+  problem,
+  readJson,
+});
+
+// S4.4: the user list and class-access management (stub-class-access.mjs).
+const classAccess = createClassAccessStub({
   worldOf,
   users,
   sessionFromAccess,
@@ -1276,18 +1328,27 @@ async function handle(req, res) {
   const auditMatch = /^\/api\/v1\/audit-logs(?:\/([^/]+))?$/.exec(url.pathname);
   // L1.3: the academic administration API (stub-academic.mjs).
   const academicPath = url.pathname.startsWith("/api/v1/academic/");
+  // S4.4: the user list and class access (stub-class-access.mjs).
+  const classAccessPath = classAccess.isPath(url.pathname);
   const route = academicPath
     ? (target) => academic(req, target, cookies, url)
-    : req.method === "PUT" && roleMatch
-      ? (target) => updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
-      : req.method === "GET" && auditMatch
-        ? (target) =>
-            auditMatch[1] === undefined
-              ? listAuditLogs(req, target, cookies, url)
-              : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
-        : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
+    : classAccessPath
+      ? (target) => classAccess.handle(req, target, cookies, url)
+      : req.method === "PUT" && roleMatch
+        ? (target) => updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
+        : req.method === "GET" && auditMatch
+          ? (target) =>
+              auditMatch[1] === undefined
+                ? listAuditLogs(req, target, cookies, url)
+                : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
+          : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
   if (fault && (await applyFault(fault, req, res, route))) return;
-  if ((req.method === "PUT" && roleMatch) || (req.method === "GET" && auditMatch) || academicPath) {
+  if (
+    (req.method === "PUT" && roleMatch) ||
+    (req.method === "GET" && auditMatch) ||
+    academicPath ||
+    classAccessPath
+  ) {
     return route(res);
   }
 

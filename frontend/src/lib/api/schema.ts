@@ -5724,7 +5724,8 @@ export interface components {
             /** @description The language the interface uses for this user. */
             effectiveLanguage: string;
             session: components["schemas"]["LearningPlatform.Contracts.Identity.MeSessionResponse"];
-            studentClassAccess?: components["schemas"]["LearningPlatform.Contracts.Identity.MeStudentClassAccessResponse"];
+            /** @description A Student's declared, approved and primary class (S4.3); `null` for every other role. */
+            studentClassAccess?: components["schemas"]["LearningPlatform.Contracts.Identity.MeStudentClassAccessResponse"] | null;
         };
         "LearningPlatform.Contracts.Identity.MeSessionResponse": {
             /**
@@ -5867,6 +5868,19 @@ export interface components {
             /** @description Whether this is the session of the request. */
             isCurrent: boolean;
         };
+        /** @description A Student's declared and primary class, as stored (S4.4, owner decision D-1). Read-only. */
+        "LearningPlatform.Contracts.Identity.StudentClassProfileResponse": {
+            /**
+             * Format: uuid
+             * @description The class the Student declared, or `null`. Descriptive only: it never grants access.
+             */
+            declaredClassId?: string | null;
+            /**
+             * Format: uuid
+             * @description The primary class, or `null`; always one of the approved classes (enforced by the database).
+             */
+            primaryClassId?: string | null;
+        };
         /**
          * @description `202` answer of `POST /api/v1/auth/login` for a SuperAdmin (S2.5): the password was correct, but no
          *                 session exists yet. The intermediate challenge is only in the HttpOnly `lp_2fa` cookie, never in the body.
@@ -5916,7 +5930,7 @@ export interface components {
             /** @description Permission codes; an empty list removes every permission. */
             permissions?: string[] | null;
         };
-        /** @description An account's stored class access (S4.3, SZ-04). */
+        /** @description An account's class access (S4.3, SZ-04; S4.4 adds the effective classes and the Student fields). */
         "LearningPlatform.Contracts.Identity.UserClassAccessResponse": {
             /**
              * Format: uuid
@@ -5927,10 +5941,17 @@ export interface components {
             role: string;
             /**
              * @description The stored classes in grade order: the assignments of an AcademicAdmin or Marketing account, or the approved (not
-             *     revoked) classes of a Student. Stored access is necessary but not sufficient: the account must also be usable (active,
-             *     not deleted; a Student also needs a confirmed email) before it gives any class scope.
+             *     revoked) classes of a Student. Stored access is necessary but not sufficient.
              */
             classIds: string[];
+            /**
+             * @description The classes the stored access gives now, in grade order, decided by the server with the class-scope rules (S4.2): all
+             *     of ClassIds while the account is usable (active, or a suspension that has ended; not deleted; a
+             *     Student also needs a confirmed email), otherwise none (owner decisions D-D, D-2).
+             */
+            effectiveClassIds: string[];
+            /** @description A Student's declared and primary class; `null` for every other role (owner decision D-1). */
+            student?: components["schemas"]["LearningPlatform.Contracts.Identity.StudentClassProfileResponse"] | null;
         };
         /** @description One account's details. Never contains a password, token, hash, security stamp or lockout counter. */
         "LearningPlatform.Contracts.Identity.UserDetailResponse": {

@@ -10,6 +10,7 @@ import { DEFAULT_STUB_API_PORT, resolvePort } from "../../../scripts/ports.mjs";
 export const STUB_API_URL = `http://localhost:${resolvePort("STUB_API_PORT", DEFAULT_STUB_API_PORT)}`;
 
 export type Role = "SuperAdmin" | "AcademicAdmin" | "Marketing" | "Student";
+export type AccountStatus = "Active" | "Suspended" | "Blocked" | "Disabled";
 export type Language = "bn" | "en";
 
 export type StubUser = {
@@ -64,6 +65,10 @@ export function createUser(options: {
   twoFactor?: boolean;
   /** The two-factor challenge's lifetime in seconds (default 300, as the API). */
   challengeSeconds?: number;
+  /** S4.4: the stored account state (default Active, no suspension end, email confirmed unless invited). */
+  status?: AccountStatus;
+  suspendedUntil?: string | null;
+  emailConfirmed?: boolean;
 }): Promise<StubUser> {
   return call("POST", "/users", {
     fullName: NAMES[options.preferredLanguage ?? "bn"],
@@ -223,3 +228,53 @@ export const ROLE_FOR_PANEL = {
   "/admin": "AcademicAdmin",
   "/marketing": "Marketing",
 } as const satisfies Record<string, Role>;
+
+// ---- Class access (S4.4) -----------------------------------------------------------------------
+
+export type StubClassAccess = {
+  userId: string;
+  role: Role;
+  classIds: string[];
+  effectiveClassIds: string[];
+  student: { declaredClassId: string | null; primaryClassId: string | null } | null;
+};
+
+/** Changes a user's stored account state (test setup, like direct SQL). */
+export const setUserState = (
+  userId: string,
+  state: {
+    status?: AccountStatus;
+    suspendedUntil?: string | null;
+    emailConfirmed?: boolean;
+    /** S4.4 follow-up L1: the details' sign-in lockout end (display only). */
+    lockedOutUntil?: string | null;
+  },
+) => call<void>("PUT", `/users/${userId}/state`, state);
+
+/**
+ * Sets a user's stored class access in a world directly (test setup, like direct SQL): staff
+ * `classIds`; a Student's `approved` and `revoked` classes and its `declared` and `primary` class.
+ */
+export const setClassAccess = (
+  world: string,
+  userId: string,
+  access: {
+    classIds?: string[];
+    approved?: string[];
+    revoked?: string[];
+    declared?: string | null;
+    primary?: string | null;
+  },
+) =>
+  call<StubClassAccess>(
+    "PUT",
+    `/worlds/${encodeURIComponent(world)}/class-access/${encodeURIComponent(userId)}`,
+    access,
+  );
+
+/** A user's stored class access as the stub API answers it. */
+export const classAccessIn = (world: string, userId: string) =>
+  call<StubClassAccess>(
+    "GET",
+    `/worlds/${encodeURIComponent(world)}/class-access/${encodeURIComponent(userId)}`,
+  );

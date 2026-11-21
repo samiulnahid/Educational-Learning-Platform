@@ -4,6 +4,7 @@ import bnAcademic from "../../../messages/bn/academic.json";
 import bnAccount from "../../../messages/bn/account.json";
 import bnAudit from "../../../messages/bn/audit.json";
 import bnAuth from "../../../messages/bn/auth.json";
+import bnClassAccess from "../../../messages/bn/classAccess.json";
 import bnCommon from "../../../messages/bn/common.json";
 import bnDev from "../../../messages/bn/dev.json";
 import bnNavigation from "../../../messages/bn/navigation.json";
@@ -14,6 +15,7 @@ import enAcademic from "../../../messages/en/academic.json";
 import enAccount from "../../../messages/en/account.json";
 import enAudit from "../../../messages/en/audit.json";
 import enAuth from "../../../messages/en/auth.json";
+import enClassAccess from "../../../messages/en/classAccess.json";
 import enCommon from "../../../messages/en/common.json";
 import enDev from "../../../messages/en/dev.json";
 import enNavigation from "../../../messages/en/navigation.json";
@@ -33,6 +35,7 @@ export const catalogs = {
     account: bnAccount,
     audit: bnAudit,
     auth: bnAuth,
+    classAccess: bnClassAccess,
     common: bnCommon,
     dev: bnDev,
     navigation: bnNavigation,
@@ -45,6 +48,7 @@ export const catalogs = {
     account: enAccount,
     audit: enAudit,
     auth: enAuth,
+    classAccess: enClassAccess,
     common: enCommon,
     dev: enDev,
     navigation: enNavigation,

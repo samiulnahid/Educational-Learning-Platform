@@ -54,7 +54,7 @@ public sealed class ClassAccessManagementTests
     [InlineData(null)]
     public async Task Replace_ByAnyoneButSuperAdmin_IsForbidden_WithoutATransaction(string? callerRole)
     {
-        var f = new Fixture(callerRole) { Target = new ClassAccessTarget(TargetId, SystemRoles.AcademicAdminId) };
+        var f = new Fixture(callerRole) { Target = Target(TargetId, SystemRoles.AcademicAdminId) };
 
         var result = await f.Replace(Class6);
 
@@ -70,9 +70,9 @@ public sealed class ClassAccessManagementTests
     [InlineData(null)]
     public async Task Get_ByAnyoneButSuperAdmin_IsForbidden_WithoutARead(string? callerRole)
     {
-        var reads = new FakeManagementReads { Stored = new StoredClassAccess(SystemRoles.AcademicAdminId, [Class6]) };
+        var reads = new FakeManagementReads { Stored = Stored(SystemRoles.AcademicAdminId, [Class6]) };
 
-        var result = await new GetUserClassAccessHandler(reads, new FakeCaller(callerRole)).HandleAsync(TargetId);
+        var result = await new GetUserClassAccessHandler(reads, new FakeCaller(callerRole), new FixedTime(Now)).HandleAsync(TargetId);
 
         Assert.Equal("auth.forbidden", result.Error!.Code);
         Assert.Equal(0, reads.Calls);
@@ -95,7 +95,7 @@ public sealed class ClassAccessManagementTests
     [Fact]
     public async Task Replace_ASuperAdminAccount_IncludingTheCallersOwn_Is422_AndRollsBack()
     {
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(ActorId, SystemRoles.SuperAdminId) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(ActorId, SystemRoles.SuperAdminId) };
 
         var result = await f.Replace(Class6);
 
@@ -117,7 +117,7 @@ public sealed class ClassAccessManagementTests
     [Fact]
     public async Task Replace_CalledDirectlyWithAnUnknownClass_IsAValidationError_WithoutATransaction()
     {
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(TargetId, SystemRoles.AcademicAdminId) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.AcademicAdminId) };
 
         var result = await f.Replace(Guid.NewGuid());
 
@@ -133,7 +133,7 @@ public sealed class ClassAccessManagementTests
     public async Task Replace_Staff_AddsAndRemovesExactlyTheDifference_WithTheStoredRole_AndOneAuditEvent(string roleId, string roleName)
     {
         var role = Guid.Parse(roleId);
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(TargetId, role) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, role) };
         f.Repository.Staff.Add(new UserClassAccess(TargetId, role, Class6, Guid.NewGuid(), Now.AddDays(-1)));
         f.Repository.Staff.Add(new UserClassAccess(TargetId, role, Class7, Guid.NewGuid(), Now.AddDays(-1)));
 
@@ -156,7 +156,7 @@ public sealed class ClassAccessManagementTests
     [Fact]
     public async Task Replace_Staff_TheSameSet_WritesNothing_AndRecordsNoAuditEvent()
     {
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(TargetId, SystemRoles.AcademicAdminId) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.AcademicAdminId) };
         f.Repository.Staff.Add(new UserClassAccess(TargetId, SystemRoles.AcademicAdminId, Class6, Guid.NewGuid(), Now.AddDays(-1)));
 
         var result = await f.Replace(Class6);
@@ -170,7 +170,7 @@ public sealed class ClassAccessManagementTests
     [Fact]
     public async Task Replace_Staff_AnEmptyList_RemovesEveryClass()
     {
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(TargetId, SystemRoles.MarketingId) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.MarketingId) };
         f.Repository.Staff.Add(new UserClassAccess(TargetId, SystemRoles.MarketingId, Class6, Guid.NewGuid(), Now.AddDays(-1)));
 
         var result = await f.Replace();
@@ -185,7 +185,7 @@ public sealed class ClassAccessManagementTests
     [Fact]
     public async Task Replace_Student_ApprovesNewClasses_ReapprovesRevokedRows_AndRevokesRemovedOnes_KeepingEveryRow()
     {
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(TargetId, SystemRoles.StudentId) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.StudentId) };
         var approved = new StudentClassAccess(TargetId, Class6, Guid.NewGuid(), Now.AddDays(-2));
         var revoked = new StudentClassAccess(TargetId, Class7, Guid.NewGuid(), Now.AddDays(-3));
         revoked.Revoke(Guid.NewGuid(), Now.AddDays(-2), profile: null);
@@ -211,7 +211,7 @@ public sealed class ClassAccessManagementTests
     [Fact]
     public async Task Replace_Student_RevokingThePrimaryClass_ClearsIt_InTheSameTransaction()
     {
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(TargetId, SystemRoles.StudentId) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.StudentId) };
         var primary = new StudentClassAccess(TargetId, Class6, Guid.NewGuid(), Now.AddDays(-2));
         var other = new StudentClassAccess(TargetId, Class7, Guid.NewGuid(), Now.AddDays(-2));
         f.Repository.Student.AddRange([primary, other]);
@@ -227,7 +227,7 @@ public sealed class ClassAccessManagementTests
     [Fact]
     public async Task Replace_Student_RevokingAnotherClass_KeepsThePrimaryClass()
     {
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(TargetId, SystemRoles.StudentId) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.StudentId) };
         var primary = new StudentClassAccess(TargetId, Class6, Guid.NewGuid(), Now.AddDays(-2));
         f.Repository.Student.AddRange([primary, new StudentClassAccess(TargetId, Class7, Guid.NewGuid(), Now.AddDays(-2))]);
         f.Repository.Profile = new StudentProfile(TargetId, Guid.NewGuid());
@@ -242,7 +242,7 @@ public sealed class ClassAccessManagementTests
     [Fact]
     public async Task Replace_Student_TheSameApprovedSet_WritesNothing_EvenWithRevokedRows()
     {
-        var f = new Fixture(SystemRoles.SuperAdmin) { Target = new ClassAccessTarget(TargetId, SystemRoles.StudentId) };
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.StudentId) };
         var revoked = new StudentClassAccess(TargetId, Class7, Guid.NewGuid(), Now.AddDays(-3));
         revoked.Revoke(Guid.NewGuid(), Now.AddDays(-2), profile: null);
         f.Repository.Student.AddRange([new StudentClassAccess(TargetId, Class6, Guid.NewGuid(), Now.AddDays(-2)), revoked]);
@@ -253,7 +253,104 @@ public sealed class ClassAccessManagementTests
         Assert.Equal((0, 1), (f.Transactions.Commits, f.Transactions.Rollbacks));
         Assert.Empty(f.Audit.Committed);
         Assert.Equal(0, f.Repository.Writes);
-        Assert.False(f.Repository.ProfileRead, "Without a revocation the profile is not needed.");
+        Assert.True(f.Repository.ProfileRead, "The response shows the declared and primary class (S4.4, D-1).");
+    }
+
+    // ---- the response: effective classes and Student fields (S4.4, D-1, D-2) -----------------------------------
+
+    public static TheoryData<AccountStatus, DateTimeOffset?, bool, bool> StaffStates() => new()
+    {
+        { AccountStatus.Active, null, true, true },
+        { AccountStatus.Active, null, false, true }, // staff need no confirmed email (S4.2 staff rule unchanged)
+        { AccountStatus.Suspended, null, true, false },
+        { AccountStatus.Suspended, Now.AddMinutes(1), true, false },
+        { AccountStatus.Suspended, Now.AddMinutes(-1), true, true }, // an ended suspension
+        { AccountStatus.Blocked, null, true, false },
+        { AccountStatus.Disabled, null, true, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(StaffStates))]
+    public async Task Replace_Staff_ReportsTheEffectiveClasses_FromTheLockedAccountState_AndNoStudentFields(
+        AccountStatus status, DateTimeOffset? suspendedUntil, bool emailConfirmed, bool effective)
+    {
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.AcademicAdminId, status, suspendedUntil, emailConfirmed) };
+
+        var result = await f.Replace(Class9, Class6);
+
+        Assert.Equal([Class6, Class9], result.Value.ClassIds); // stored either way (D-D)
+        Assert.Equal(effective ? [Class6, Class9] : [], result.Value.EffectiveClassIds);
+        Assert.Null(result.Value.Student);
+    }
+
+    [Theory]
+    [InlineData(AccountStatus.Active, true, true)]
+    [InlineData(AccountStatus.Active, false, false)] // a Student needs a confirmed email
+    [InlineData(AccountStatus.Disabled, true, false)]
+    public async Task Replace_Student_ReportsTheEffectiveClasses_AndTheStoredDeclaredAndPrimaryClass(AccountStatus status, bool emailConfirmed, bool effective)
+    {
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.StudentId, status, emailConfirmed: emailConfirmed) };
+        var primary = new StudentClassAccess(TargetId, Class7, Guid.NewGuid(), Now.AddDays(-2));
+        f.Repository.Student.Add(primary);
+        f.Repository.Profile = new StudentProfile(TargetId, Guid.NewGuid());
+        f.Repository.Profile.DeclareClass(Class6);
+        f.Repository.Profile.SetPrimaryClass(primary);
+
+        var result = await f.Replace(Class7, Class8);
+
+        Assert.Equal([Class7, Class8], result.Value.ClassIds);
+        Assert.Equal(effective ? [Class7, Class8] : [], result.Value.EffectiveClassIds);
+        Assert.Equal(new StudentClassProfileResponse(Class6, Class7), result.Value.Student);
+    }
+
+    [Fact]
+    public async Task Replace_Student_RevokingThePrimaryClass_ReportsItCleared_AndAStudentWithoutAProfileHasEmptyFields()
+    {
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.StudentId) };
+        var primary = new StudentClassAccess(TargetId, Class6, Guid.NewGuid(), Now.AddDays(-2));
+        f.Repository.Student.Add(primary);
+        f.Repository.Profile = new StudentProfile(TargetId, Guid.NewGuid());
+        f.Repository.Profile.SetPrimaryClass(primary);
+
+        Assert.Equal(new StudentClassProfileResponse(null, null), (await f.Replace(Class7)).Value.Student);
+
+        var withoutProfile = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.StudentId) };
+        Assert.Equal(new StudentClassProfileResponse(null, null), (await withoutProfile.Replace(Class7)).Value.Student);
+    }
+
+    [Fact]
+    public async Task Replace_ANoOp_StillReportsTheEffectiveClasses()
+    {
+        var f = new Fixture(SystemRoles.SuperAdmin) { Target = Target(TargetId, SystemRoles.MarketingId, AccountStatus.Blocked) };
+        f.Repository.Staff.Add(new UserClassAccess(TargetId, SystemRoles.MarketingId, Class6, Guid.NewGuid(), Now.AddDays(-1)));
+
+        var result = await f.Replace(Class6);
+
+        Assert.Equal(0, f.Repository.Writes);
+        Assert.Equal([Class6], result.Value.ClassIds);
+        Assert.Empty(result.Value.EffectiveClassIds); // Blocked: stored, not effective
+    }
+
+    [Fact]
+    public async Task Get_ReportsTheEffectiveClasses_AndTheStudentFields_OnlyForStudents()
+    {
+        var caller = new FakeCaller(SystemRoles.SuperAdmin);
+
+        var unverified = await new GetUserClassAccessHandler(
+            new FakeManagementReads { Stored = Stored(SystemRoles.StudentId, [Class7], emailConfirmed: false, declared: Class6, primary: Class7) },
+            caller, new FixedTime(Now)).HandleAsync(TargetId);
+        var verified = await new GetUserClassAccessHandler(
+            new FakeManagementReads { Stored = Stored(SystemRoles.StudentId, [Class7], primary: Class7) }, caller, new FixedTime(Now)).HandleAsync(TargetId);
+        var suspendedStaff = await new GetUserClassAccessHandler(
+            new FakeManagementReads { Stored = Stored(SystemRoles.AcademicAdminId, [Class9], AccountStatus.Suspended) }, caller, new FixedTime(Now)).HandleAsync(TargetId);
+
+        Assert.Equal([Class7], unverified.Value.ClassIds);
+        Assert.Empty(unverified.Value.EffectiveClassIds);
+        Assert.Equal(new StudentClassProfileResponse(Class6, Class7), unverified.Value.Student);
+        Assert.Equal([Class7], verified.Value.EffectiveClassIds);
+        Assert.Equal([Class9], suspendedStaff.Value.ClassIds);
+        Assert.Empty(suspendedStaff.Value.EffectiveClassIds);
+        Assert.Null(suspendedStaff.Value.Student);
     }
 
     // ---- GET ---------------------------------------------------------------------------------------------------
@@ -264,10 +361,10 @@ public sealed class ClassAccessManagementTests
         var caller = new FakeCaller(SystemRoles.SuperAdmin);
 
         var staff = await new GetUserClassAccessHandler(
-            new FakeManagementReads { Stored = new StoredClassAccess(SystemRoles.MarketingId, [Class9, Class6]) }, caller).HandleAsync(TargetId);
-        var missing = await new GetUserClassAccessHandler(new FakeManagementReads(), caller).HandleAsync(TargetId);
+            new FakeManagementReads { Stored = Stored(SystemRoles.MarketingId, [Class9, Class6]) }, caller, new FixedTime(Now)).HandleAsync(TargetId);
+        var missing = await new GetUserClassAccessHandler(new FakeManagementReads(), caller, new FixedTime(Now)).HandleAsync(TargetId);
         var superAdmin = await new GetUserClassAccessHandler(
-            new FakeManagementReads { Stored = new StoredClassAccess(SystemRoles.SuperAdminId, []) }, caller).HandleAsync(TargetId);
+            new FakeManagementReads { Stored = Stored(SystemRoles.SuperAdminId, []) }, caller, new FixedTime(Now)).HandleAsync(TargetId);
 
         Assert.Equal([Class6, Class9], staff.Value.ClassIds);
         Assert.Equal(SystemRoles.Marketing, staff.Value.Role);
@@ -335,6 +432,14 @@ public sealed class ClassAccessManagementTests
     }
 
     // ---- fakes -------------------------------------------------------------------------------------------------
+
+    private static ClassAccessTarget Target(
+        Guid userId, Guid roleId, AccountStatus status = AccountStatus.Active, DateTimeOffset? suspendedUntil = null, bool emailConfirmed = true) =>
+        new(userId, roleId, status, suspendedUntil, emailConfirmed);
+
+    private static StoredClassAccess Stored(
+        Guid roleId, Guid[] classIds, AccountStatus status = AccountStatus.Active, bool emailConfirmed = true, Guid? declared = null, Guid? primary = null) =>
+        new(roleId, new ClassAccessAccount(status, null, false, emailConfirmed, classIds), declared, primary);
 
     private sealed class Fixture(string? callerRole)
     {

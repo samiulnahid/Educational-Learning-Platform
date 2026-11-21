@@ -112,7 +112,7 @@
     "auth_sign_in": "Signed in",
     "auth_sign_in_failed": "Sign-in failed",
     "auth_sign_out": "Signed out",
-    "identity_class_access_changed": "Class assignments changed",
+    "identity_class_access_changed": "Class access changed",
     "identity_invitation_accept_failed": "Invitation acceptance failed",
     "identity_invitation_accepted": "Invitation accepted",
     "identity_invitation_created": "Invitation created",

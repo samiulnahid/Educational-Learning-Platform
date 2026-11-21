@@ -25,6 +25,7 @@
     "roles": "Roles & Permissions",
     "audit": "Audit log",
     "academic": "Academic structure",
+    "classAccess": "Class access",
     "security": "Security",
     "navigationLabel": "{panel} navigation",
     "navigationDescription": "Panel navigation links",

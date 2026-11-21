@@ -351,6 +351,11 @@ for (const locale of LOCALES) {
       await expect(page.locator("h1").first()).toBeVisible();
       await page.waitForLoadState("networkidle");
 
+      // S4.4: Admin › Class access, with the account list loaded.
+      await page.goto("/admin/class-access");
+      await expect(page.locator("h1").first()).toBeVisible();
+      await page.waitForLoadState("networkidle");
+
       await page.goto(AUDIT_PATH);
       await detailButtons(page, locale).first().click();
       await expect(page.getByRole("dialog")).toBeVisible();

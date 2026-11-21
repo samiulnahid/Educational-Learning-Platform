@@ -3,10 +3,13 @@ using LearningPlatform.Domain.Identity;
 
 namespace LearningPlatform.Application.Identity.ClassAccess;
 
-/// <summary>The target account of a class-access change, as read under its row lock (S4.3).</summary>
+/// <summary>The target account of a class-access change, as read under its row lock (S4.3; S4.4 adds its state).</summary>
 /// <param name="UserId">The account.</param>
 /// <param name="RoleId">The account's role from the database, never from the request.</param>
-public sealed record ClassAccessTarget(Guid UserId, Guid RoleId);
+/// <param name="Status">The stored status, for the effective classes of the response (S4.4, D-2).</param>
+/// <param name="SuspendedUntil">When a suspension ends, if set.</param>
+/// <param name="EmailConfirmed">Whether the email address is confirmed.</param>
+public sealed record ClassAccessTarget(Guid UserId, Guid RoleId, AccountStatus Status, DateTimeOffset? SuspendedUntil, bool EmailConfirmed);
 
 /// <summary>
 /// The writes of class-access management (S4.3; decision I3: purpose-built, no EF in Application). Implemented in
@@ -35,7 +38,10 @@ public interface IClassAccessRepository
     /// <summary>Every <c>student_class_access</c> row of a Student, approved or revoked (tracked; read after the lock).</summary>
     Task<IReadOnlyList<StudentClassAccess>> GetStudentAccessAsync(Guid studentUserId, CancellationToken cancellationToken = default);
 
-    /// <summary>The Student's profile (tracked), so a revocation can clear its primary class; <c>null</c> without one.</summary>
+    /// <summary>
+    /// The Student's profile (tracked), so a revocation can clear its primary class and the response can show the declared and
+    /// primary class; <c>null</c> without one.
+    /// </summary>
     Task<StudentProfile?> GetStudentProfileAsync(Guid studentUserId, CancellationToken cancellationToken = default);
 
     /// <summary>Stages a new approval row.</summary>
@@ -44,8 +50,13 @@ public interface IClassAccessRepository
 
 /// <summary>An account's stored class access for <c>GET /users/{id}/class-access</c>.</summary>
 /// <param name="RoleId">The account's role.</param>
-/// <param name="ClassIds">The staff assignments, or the Student's approved classes; empty for any other role.</param>
-public sealed record StoredClassAccess(Guid RoleId, IReadOnlyList<Guid> ClassIds);
+/// <param name="Account">
+/// The account's state as stored and its stored classes (the staff assignments, or the Student's approved classes; empty for
+/// any other role), for the effective classes (S4.4, D-2).
+/// </param>
+/// <param name="DeclaredClassId">A Student profile's declared class, or <c>null</c>.</param>
+/// <param name="PrimaryClassId">A Student profile's primary class, or <c>null</c>.</param>
+public sealed record StoredClassAccess(Guid RoleId, ClassAccessAccount Account, Guid? DeclaredClassId, Guid? PrimaryClassId);
 
 /// <summary>
 /// A Student's account state, stored approved classes and profile classes, for the <c>/me</c> fields (S4.3). The account

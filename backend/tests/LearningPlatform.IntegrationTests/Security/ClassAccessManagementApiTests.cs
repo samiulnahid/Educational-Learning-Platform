@@ -327,6 +327,76 @@ public sealed class ClassAccessManagementApiTests(ClassAccessManagementApiFactor
         Assert.Empty(me.ApprovedClassIds); // effective classes only (D-C)
     }
 
+    // ---- S4.4: effective classes and Student fields in the response (D-1, D-2) ----------------------------------
+
+    [Fact]
+    public async Task Response_HasExactlyTheContractFields_AndStudentIsNullForStaff()
+    {
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var staff = await TestSessions.CreateAsync(factory, SystemRoles.Marketing);
+
+        using var response = await PutAsync(superAdmin, staff.UserId, Class6);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(["classIds", "effectiveClassIds", "role", "student", "userId"], body.RootElement.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("student").ValueKind);
+        Assert.Equal([Class6.ToString()], body.RootElement.GetProperty("effectiveClassIds").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
+    public async Task EffectiveClasses_FollowTheServerSideScope_ForEveryAccountState()
+    {
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var staff = await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin);
+        await ReadAsync<UserClassAccessResponse>(await PutAsync(superAdmin, staff.UserId, Class6));
+
+        foreach (var (state, effective) in new[]
+        {
+            ("status = 'Active', suspended_until = NULL", true),
+            ("status = 'Suspended', suspended_until = NULL", false),
+            ("status = 'Suspended', suspended_until = now() - interval '1 hour'", true),
+            ("status = 'Blocked', suspended_until = NULL", false),
+            ("status = 'Disabled', suspended_until = NULL", false),
+        })
+        {
+            Db.Execute($"UPDATE identity.users SET {state} WHERE id = '{staff.UserId}'");
+            var read = await ReadAsync<UserClassAccessResponse>(await _api.SendAsync(HttpMethod.Get, PathOf(staff.UserId), superAdmin));
+            Assert.Equal([Class6], read.ClassIds); // stored, whatever the state (D-D)
+            Assert.True(effective == (read.EffectiveClassIds.Count == 1), state);
+
+            // The same answer as the class-access read query the real scope uses (S4.2).
+            await using var scope = factory.Services.CreateAsyncScope();
+            var reads = scope.ServiceProvider.GetRequiredService<IClassAccessReadQueries>();
+            Assert.Equal(effective, await reads.GetStaffAssignmentsAsync(staff.UserId, SystemRoles.AcademicAdminId) is not null);
+        }
+    }
+
+    [Fact]
+    public async Task Student_EffectiveClassesNeedAConfirmedEmail_AndTheDeclaredAndPrimaryClassAreShownAsStored()
+    {
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var student = await TestSessions.CreateAsync(factory, SystemRoles.Student); // email not confirmed
+
+        var approved = await ReadAsync<UserClassAccessResponse>(await PutAsync(superAdmin, student.UserId, Class7, Class9));
+        Assert.Equal([Class7, Class9], approved.ClassIds);
+        Assert.Empty(approved.EffectiveClassIds);
+        Assert.Equal(new StudentClassProfileResponse(null, null), approved.Student); // no profile yet
+
+        Db.Execute(
+            "INSERT INTO identity.student_profiles (user_id, created_by_user_id, created_at, declared_class_id, primary_class_id) " +
+            $"VALUES ('{student.UserId}', '{superAdmin.UserId}', now(), '{Class6}', '{Class9}')");
+        TestClassAccess.ConfirmEmail(Db, student.UserId);
+        var read = await ReadAsync<UserClassAccessResponse>(await _api.SendAsync(HttpMethod.Get, PathOf(student.UserId), superAdmin));
+        Assert.Equal([Class7, Class9], read.EffectiveClassIds);
+        Assert.Equal(new StudentClassProfileResponse(Class6, Class9), read.Student);
+        Assert.Equal([Class7, Class9], (await TestClassAccess.ScopeOfAsync(factory, student)).ClassIds.Order());
+
+        // Revoking the primary class: the PUT answer already shows it cleared; the declared class is unchanged.
+        var revoked = await ReadAsync<UserClassAccessResponse>(await PutAsync(superAdmin, student.UserId, Class7));
+        Assert.Equal(new StudentClassProfileResponse(Class6, null), revoked.Student);
+        Assert.Equal([Class7], revoked.EffectiveClassIds);
+    }
+
     // ---- transactions and concurrency --------------------------------------------------------------------------
 
     [Fact]

@@ -14,7 +14,15 @@ internal sealed class ClassAccessManagementReadQueries(AppDbContext db) : IClass
         var account = await db.Users
             .AsNoTracking()
             .Where(user => user.Id == userId && !user.IsDeleted)
-            .Select(user => new { user.RoleId })
+            .Select(user => new
+            {
+                user.RoleId,
+                user.Status,
+                user.SuspendedUntil,
+                user.EmailConfirmed,
+                DeclaredClassId = db.Set<StudentProfile>().Where(profile => profile.UserId == user.Id).Select(profile => profile.DeclaredClassId).FirstOrDefault(),
+                PrimaryClassId = db.Set<StudentProfile>().Where(profile => profile.UserId == user.Id).Select(profile => profile.PrimaryClassId).FirstOrDefault(),
+            })
             .SingleOrDefaultAsync(cancellationToken);
         if (account is null)
         {
@@ -34,7 +42,11 @@ internal sealed class ClassAccessManagementReadQueries(AppDbContext db) : IClass
                     .Select(access => access.ClassId)
                     .ToListAsync(cancellationToken)
                 : [];
-        return new StoredClassAccess(account.RoleId, classIds);
+        return new StoredClassAccess(
+            account.RoleId,
+            new ClassAccessAccount(account.Status, account.SuspendedUntil, IsDeleted: false, account.EmailConfirmed, classIds),
+            account.DeclaredClassId,
+            account.PrimaryClassId);
     }
 
     public async Task<StudentClasses?> GetStudentClassesAsync(Guid studentUserId, CancellationToken cancellationToken = default)

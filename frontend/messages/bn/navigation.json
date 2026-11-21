@@ -25,6 +25,7 @@
     "roles": "ভূমিকা ও অনুমতি",
     "audit": "অডিট লগ",
     "academic": "একাডেমিক কাঠামো",
+    "classAccess": "শ্রেণির প্রবেশাধিকার",
     "security": "নিরাপত্তা",
     "navigationLabel": "{panel} নেভিগেশন",
     "navigationDescription": "প্যানেলের নেভিগেশন লিংক",

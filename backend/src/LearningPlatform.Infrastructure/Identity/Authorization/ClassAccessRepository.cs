@@ -25,9 +25,13 @@ internal sealed class ClassAccessRepository(AppDbContext db) : IClassAccessRepos
             return null;
         }
 
-        // The role as stored, read under the lock; never taken from the request.
-        var roleId = await db.Users.AsNoTracking().Where(user => user.Id == userId).Select(user => user.RoleId).SingleAsync(cancellationToken);
-        return new ClassAccessTarget(userId, roleId);
+        // The role and the account state as stored, read under the lock; never taken from the request.
+        var account = await db.Users
+            .AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => new { user.RoleId, user.Status, user.SuspendedUntil, user.EmailConfirmed })
+            .SingleAsync(cancellationToken);
+        return new ClassAccessTarget(userId, account.RoleId, account.Status, account.SuspendedUntil, account.EmailConfirmed);
     }
 
     public async Task<IReadOnlyList<UserClassAccess>> GetStaffAssignmentsAsync(Guid userId, CancellationToken cancellationToken = default)

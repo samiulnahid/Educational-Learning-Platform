@@ -33,6 +33,9 @@ public sealed class ConfigureSwaggerOptions(IApiVersionDescriptionProvider provi
         options.SupportNonNullableReferenceTypes();
         options.NonNullableReferenceTypesAsRequired();
 
+        // S4.4 (L1): a nullable reference to another schema is nullable too, not only optional.
+        options.SchemaFilter<NullableReferencePropertySchemaFilter>();
+
         foreach (var xmlFile in new[] { "LearningPlatform.API.xml", "LearningPlatform.Contracts.xml" })
         {
             var path = Path.Combine(AppContext.BaseDirectory, xmlFile);

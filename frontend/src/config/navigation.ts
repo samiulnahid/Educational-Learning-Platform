@@ -1,6 +1,7 @@
 import {
   GraduationCapIcon,
   LibraryBigIcon,
+  SchoolIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   MegaphoneIcon,
@@ -112,6 +113,12 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
             href: "/admin/academic",
             icon: LibraryBigIcon,
             requiredPermission: PERMISSIONS.academicManage,
+          },
+          {
+            labelKey: "panels.classAccess",
+            href: "/admin/class-access",
+            icon: SchoolIcon,
+            requiredPermission: PERMISSIONS.usersManageClassAccess,
           },
           { labelKey: "panels.security", href: "/admin/security", icon: KeyRoundIcon },
         ],

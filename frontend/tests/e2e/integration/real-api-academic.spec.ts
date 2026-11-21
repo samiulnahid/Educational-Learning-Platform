@@ -21,10 +21,11 @@ import {
  * own uniquely named items (`RUN`), so the file can run again on the same database. Every page is checked for CSP
  * violations under the enforced policy.
  *
- * S4.2/S4.3 (real class scope): an AcademicAdmin sees only its assigned classes. The SuperAdmin assigns the fake
- * AcademicAdmin Class 9, the class whose items it edits here, through the real class-access API
- * (`PUT /api/v1/users/{id}/class-access`, S4.3) and restores the previous assignments afterwards. Its Class 6 checks run
- * without an academic permission and stay `403`.
+ * S4.2–S4.4 (real class scope): an AcademicAdmin sees only its assigned classes. The SuperAdmin assigns the fake
+ * AcademicAdmin Class 9, the class whose items it edits here, on the Class access page (S4.4), which stores it through the
+ * real class-access API; a Student's approval and revocation run there too. Every change is checked against the real API,
+ * the server's class scope is verified from the AcademicAdmin's own requests, and the previous classes are restored
+ * through the API afterwards (D-G). Its Class 6 checks without an academic permission stay `403`.
  */
 
 // Long flows against the real API (each one several page loads and API round trips): 2 minutes per test.
@@ -54,6 +55,8 @@ let academicRoleId: string;
 let initialPermissions: string[] = [];
 let academicAdminId: string | undefined;
 let initialClassIds: string[] = [];
+let studentId: string | undefined;
+let initialStudentClassIds: string[] = [];
 /** The items this run creates, filled in as the serial tests go. */
 const ids = {} as Record<
   | "subject"
@@ -81,6 +84,12 @@ test.afterAll(async () => {
   // Restore the AcademicAdmin role's stored permissions and the AcademicAdmin's classes (repeatable runs).
   if (sa && academicRoleId) await setAcademicPermissions(initialPermissions);
   if (sa && academicAdminId) await setAcademicAdminClasses(initialClassIds);
+  if (sa && studentId) {
+    const restored = await write(sa, "PUT", `/api/v1/users/${studentId}/class-access`, {
+      classIds: initialStudentClassIds,
+    });
+    expect(restored.status(), "Student class access restored").toBe(200);
+  }
   await sa?.context().close();
   await aa?.context().close();
 });
@@ -122,7 +131,39 @@ async function setAcademicPermissions(permissions: string[]) {
   expect(response.status(), "role permissions saved").toBe(200);
 }
 
-type ClassAccess = { userId: string; role: string; classIds: string[] };
+type ClassAccess = {
+  userId: string;
+  role: string;
+  classIds: string[];
+  effectiveClassIds: string[];
+  student: { declaredClassId: string | null; primaryClassId: string | null } | null;
+};
+
+const ca = en.classAccess;
+const classBox = (page: Page, grade: number) =>
+  page.getByRole("checkbox", {
+    name: en.academic.classes[`grade${grade}` as keyof typeof en.academic.classes],
+    exact: true,
+  });
+
+/** Opens Admin › Class access and selects the account with this email (the real API's user list). */
+async function openClassAccess(role: "AcademicAdmin" | "Student", email: string) {
+  await sa.goto("/admin/class-access");
+  await expect(sa.getByRole("heading", { level: 1 })).toHaveText(ca.page.title);
+  await sa.getByLabel(ca.picker.roleLabel).selectOption({ label: ca.roles[role] });
+  await sa.getByRole("searchbox", { name: ca.picker.searchLabel }).fill(email);
+  await sa.getByRole("button", { name: ca.picker.search, exact: true }).click();
+  await sa
+    .getByRole("button", { name: new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })
+    .click();
+  await expect(classBox(sa, 5)).toBeVisible();
+}
+
+async function saveClassAccess(confirm?: string) {
+  await sa.getByRole("button", { name: ca.editor.save, exact: true }).click();
+  if (confirm) await sa.getByRole("alertdialog").getByRole("button", { name: confirm }).click();
+  await expect(sa.getByRole("status").filter({ hasText: ca.editor.savedTitle })).toBeVisible();
+}
 
 async function setAcademicAdminClasses(classIds: string[]) {
   const response = await write(sa, "PUT", `/api/v1/users/${academicAdminId}/class-access`, {
@@ -214,7 +255,8 @@ test("SuperAdmin: the real second sign-in step, then the Academic structure entr
   academicRoleId = academic.id;
   initialPermissions = academic.permissions;
 
-  // S4.3 (D-G): the AcademicAdmin's classes are set through the real class-access API, never by SQL.
+  // S4.4: the AcademicAdmin's Class 9 is assigned on the Class access page, which stores it through the real
+  // class-access API (never by SQL); the previous classes are read first and restored afterwards (D-G).
   const { academicAdmin } = accounts();
   const users = await read<{ items: { id: string; email: string }[] }>(
     sa,
@@ -223,9 +265,47 @@ test("SuperAdmin: the real second sign-in step, then the Academic structure entr
   academicAdminId = users.items.find((user) => user.email === academicAdmin.email)!.id;
   initialClassIds = (await read<ClassAccess>(sa, `/api/v1/users/${academicAdminId}/class-access`))
     .classIds;
-  const assigned = await setAcademicAdminClasses([...new Set([...initialClassIds, CLASS_9])]);
+  await expect(sa.getByRole("link", { name: en.navigation.panels.classAccess })).toBeVisible();
+  await openClassAccess("AcademicAdmin", academicAdmin.email);
+  if (!initialClassIds.includes(CLASS_9)) {
+    await classBox(sa, 9).check();
+    await saveClassAccess(); // an addition: no confirmation (D-5)
+  }
+  const assigned = await read<ClassAccess>(sa, `/api/v1/users/${academicAdminId}/class-access`);
   expect(assigned.role).toBe("AcademicAdmin");
   expect(assigned.classIds).toContain(CLASS_9);
+  expect(assigned.effectiveClassIds).toContain(CLASS_9); // an active account: the server's answer
+  expect(assigned.student).toBeNull();
+  await expectNoCspReports(sa, saCsp);
+});
+
+test("Class access page: a Student's approval and revocation, stored and decided by the real API", async () => {
+  const { student } = accounts();
+  const students = await read<{ items: { id: string; email: string }[] }>(
+    sa,
+    `/api/v1/users?role=Student&search=${encodeURIComponent(student.email)}`,
+  );
+  studentId = students.items.find((user) => user.email === student.email)!.id;
+  initialStudentClassIds = (await read<ClassAccess>(sa, `/api/v1/users/${studentId}/class-access`))
+    .classIds;
+  const target = initialStudentClassIds.includes(CLASS_6) ? 7 : 6;
+  const targetId = target === 7 ? "00000000-0000-7000-8000-000000001007" : CLASS_6;
+
+  await openClassAccess("Student", student.email);
+  await expect(sa.getByRole("region", { name: ca.access.studentTitle })).toBeVisible();
+  await classBox(sa, target).check();
+  await saveClassAccess();
+  const approved = await read<ClassAccess>(sa, `/api/v1/users/${studentId}/class-access`);
+  expect(approved.classIds).toContain(targetId);
+  expect(approved.effectiveClassIds).toContain(targetId); // the invitation confirmed the email
+  expect(approved.student).not.toBeNull();
+
+  // Revoking asks first (D-5), then the real API keeps the class out of the stored and effective sets.
+  await classBox(sa, target).uncheck();
+  await saveClassAccess(ca.editor.confirmStudent);
+  const revoked = await read<ClassAccess>(sa, `/api/v1/users/${studentId}/class-access`);
+  expect(revoked.classIds).not.toContain(targetId);
+  expect(revoked.effectiveClassIds).not.toContain(targetId);
   await expectNoCspReports(sa, saCsp);
 });
 
@@ -240,6 +320,18 @@ test("AcademicAdmin without an academic permission: the 404 page, no entry, and 
   await expect(aa.getByRole("heading", { level: 1 })).toHaveText(en.common.notFound.title);
   await aa.goto(`/admin/academic/classes/${CLASS_6}`);
   await expect(aa.getByRole("heading", { level: 1 })).toHaveText(en.common.notFound.title);
+
+  // S4.4: no class-access management for an AcademicAdmin: the 404 page and 403 from the real API.
+  await expect(aa.getByRole("link", { name: en.navigation.panels.classAccess })).toHaveCount(0);
+  await aa.goto("/admin/class-access");
+  await expect(aa.getByRole("heading", { level: 1 })).toHaveText(en.common.notFound.title);
+  await expectProblem(
+    await write(aa, "PUT", `/api/v1/users/${academicAdminId}/class-access`, {
+      classIds: [CLASS_6],
+    }),
+    403,
+    "auth.forbidden",
+  );
 
   await expectProblem(
     await aa.request.get(`${api}/api/v1/academic/classes`),
@@ -477,6 +569,22 @@ test("translations: add and remove, the required language of a published item, a
 test("academic.manage only: editing, but no publishing; the API refuses publish and archiving published items", async () => {
   accounts();
   await setAcademicPermissions(withAcademic(MANAGE));
+
+  // The real server-side class scope (S4.2), from the AcademicAdmin's own requests: exactly its assigned classes.
+  const scope = await read<{ items: { id: string }[] }>(
+    aa,
+    "/api/v1/academic/classes?page=1&pageSize=100",
+  );
+  expect(scope.items.map((item) => item.id).sort()).toEqual(
+    [...new Set([...initialClassIds, CLASS_9])].sort(),
+  );
+  if (!initialClassIds.includes(CLASS_6)) {
+    await expectProblem(
+      await aa.request.get(`${api}/api/v1/academic/classes/${CLASS_6}/subjects`),
+      404,
+      "academic.class.not_found",
+    );
+  }
   await openNode(aa, "chapters", ids.chapter, `গতি ${RUN}`);
   await expect(aa.getByRole("button", { name: a.lifecycle.publish, exact: true })).toHaveCount(0);
   await expect(aa.getByText(a.lifecycle.publishPermissionNeeded)).toBeVisible();

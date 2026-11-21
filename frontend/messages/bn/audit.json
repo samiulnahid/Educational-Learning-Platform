@@ -112,7 +112,7 @@
     "auth_sign_in": "লগ ইন করেছেন",
     "auth_sign_in_failed": "লগ ইন ব্যর্থ হয়েছে",
     "auth_sign_out": "লগ আউট করেছেন",
-    "identity_class_access_changed": "শ্রেণি বরাদ্দ পরিবর্তন করা হয়েছে",
+    "identity_class_access_changed": "শ্রেণির প্রবেশাধিকার পরিবর্তন করা হয়েছে",
     "identity_invitation_accept_failed": "আমন্ত্রণ গ্রহণ ব্যর্থ হয়েছে",
     "identity_invitation_accepted": "আমন্ত্রণ গ্রহণ করা হয়েছে",
     "identity_invitation_created": "আমন্ত্রণ তৈরি করা হয়েছে",

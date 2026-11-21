@@ -41,7 +41,7 @@ Local base URL: `http://localhost:15080`.
 | GET | `/api/v1/users` | session + `users.read` | `PagedResponse<UserSummaryResponse>` | Query `page`, `pageSize` (≤ 100), `sort` (`createdAt`, `fullName`, `email`, `lastLoginAt`, `-` descending; default `-createdAt`), `search` (≤ 100, email or name), `role`, `status`, `invitationPending`. Deleted accounts excluded. S1: SuperAdmin only |
 | GET | `/api/v1/users/{id}` | session + `users.read` | `UserDetailResponse` | `404 identity.user.not_found` (unknown, deleted, not visible) |
 | POST | `/api/v1/users/{id}/status` | session + `users.manage-status`, CSRF | `UserDetailResponse` | Body `ChangeUserStatusRequest`. A non-active status revokes every session and invalidates every outstanding link. `400`, `403 identity.user.unblock_forbidden`, `404`, `422 identity.user.self_change_forbidden` / `identity.user.last_superadmin` / `identity.user.superadmin_protected` |
-| GET | `/api/v1/users/{id}/class-access` | session + `users.manage-class-access` (SuperAdmin only) | `UserClassAccessResponse` | S4.3. The stored classes in grade order: an AcademicAdmin's or Marketing account's assignments, or a Student's approved classes. `404 identity.user.not_found` (unknown, deleted), `422 identity.class_access.superadmin_implicit` |
+| GET | `/api/v1/users/{id}/class-access` | session + `users.manage-class-access` (SuperAdmin only) | `UserClassAccessResponse` | S4.3; S4.4 adds `effectiveClassIds` (the classes the stored access gives now, decided by the server) and `student` (a Student's declared and primary class; `null` for staff). The stored classes in grade order: an AcademicAdmin's or Marketing account's assignments, or a Student's approved classes. `404 identity.user.not_found` (unknown, deleted), `422 identity.class_access.superadmin_implicit` |
 | PUT | `/api/v1/users/{id}/class-access` | session + `users.manage-class-access` (SuperAdmin only, never delegable), CSRF | `UserClassAccessResponse` | S4.3. Body `ReplaceClassAccessRequest` (`classIds`); replaces the complete set (empty removes everything). Students: added classes are approved, removed ones revoked (the row stays; revoking the primary class clears it). Audited as `identity.class_access_changed` or `identity.student_class_access_changed` in the same transaction; a no-op writes nothing. Applies from the account's next request. `400 validation.failed` (missing list, unknown or duplicate class, more than 8), `403`, `404 identity.user.not_found`, `422 identity.class_access.superadmin_implicit` (also the caller's own account) / `identity.class_access.role_not_eligible` |
 | GET | `/api/v1/me` | session | `MeResponse` | The signed-in user; `studentClassAccess` for Students only (S4.3), otherwise `null` |
 | GET | `/api/v1/me/sessions` | session | `SessionResponse[]` | The caller's active sessions, most recently seen first; `isCurrent` marks this one |
@@ -235,7 +235,9 @@ Behavior: [security-zone.md §5.10](../modules/security-zone.md#510-as-implement
 "studentClassAccess": { "declaredClassId": "…1006", "approvedClassIds": ["…1007", "…1009"], "primaryClassId": "…1009" }
 
 // GET /api/v1/users/{id}/class-access and PUT { "classIds": ["…1009", "…1006"] }  →
-{ "userId": "0193…", "role": "AcademicAdmin", "classIds": ["…1006", "…1009"] }
+{ "userId": "0193…", "role": "AcademicAdmin", "classIds": ["…1006", "…1009"], "effectiveClassIds": ["…1006", "…1009"], "student": null }
+// A suspended account keeps its stored classes, with "effectiveClassIds": []; a Student adds
+// "student": { "declaredClassId": "…1006", "primaryClassId": "…1009" }
 
 // PUT /api/v1/me/language   { "language": "en" }  →
 { "preferredLanguage": "en", "effectiveLanguage": "en" }

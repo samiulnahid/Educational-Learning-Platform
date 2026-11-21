@@ -2,6 +2,7 @@ using FluentValidation;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Results;
+using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Identity.Roles;
 using LearningPlatform.Application.Identity.Users;
 using LearningPlatform.Contracts.Common;
@@ -45,6 +46,24 @@ public static class ClassAccessManagement
     }
 
     internal static string RoleName(Guid roleId) => SystemRoles.All.Single(role => role.Id == roleId).Name;
+
+    /// <summary>
+    /// The response for an eligible account (S4.3; S4.4 owner decisions D-1, D-2): the stored classes, the classes they give
+    /// now, decided by the class-scope rules of S4.2 (<see cref="ClassScopeRules"/>: the role's basis and the account state;
+    /// nothing new), and for a Student its declared and primary class as stored.
+    /// </summary>
+    public static UserClassAccessResponse ToResponse(
+        Guid userId, Guid roleId, ClassAccessAccount account, Guid? declaredClassId, Guid? primaryClassId, DateTimeOffset now)
+    {
+        var role = RoleName(roleId);
+        var scope = ClassScopeRules.Resolve(ClassScopeRules.BasisFor(role), account, now);
+        return new UserClassAccessResponse(
+            userId,
+            role,
+            InGradeOrder(account.ClassIds),
+            scope.AllClasses ? [] : InGradeOrder(scope.ClassIds),
+            roleId == SystemRoles.StudentId ? new StudentClassProfileResponse(declaredClassId, primaryClassId) : null);
+    }
 }
 
 /// <summary>
@@ -80,7 +99,7 @@ internal sealed class ReplaceClassAccessRequestValidator : AbstractValidator<Rep
 /// unknown or deleted account; <c>422 identity.class_access.superadmin_implicit</c> for a SuperAdmin account. Not audited
 /// (reads are not).
 /// </summary>
-public sealed class GetUserClassAccessHandler(IClassAccessManagementReadQueries reads, ICurrentUser currentUser)
+public sealed class GetUserClassAccessHandler(IClassAccessManagementReadQueries reads, ICurrentUser currentUser, TimeProvider timeProvider)
 {
     public async Task<Result<UserClassAccessResponse>> HandleAsync(Guid userId, CancellationToken cancellationToken = default)
     {
@@ -100,7 +119,8 @@ public sealed class GetUserClassAccessHandler(IClassAccessManagementReadQueries 
             return refused;
         }
 
-        return new UserClassAccessResponse(userId, ClassAccessManagement.RoleName(stored.RoleId), ClassAccessManagement.InGradeOrder(stored.ClassIds));
+        return ClassAccessManagement.ToResponse(
+            userId, stored.RoleId, stored.Account, stored.DeclaredClassId, stored.PrimaryClassId, timeProvider.GetUtcNow());
     }
 }
 
@@ -121,7 +141,9 @@ public sealed class GetUserClassAccessHandler(IClassAccessManagementReadQueries 
 /// </list>
 /// The account's status is not checked (owner decision D-D): an inactive account keeps or receives stored access, which
 /// gives no class scope until it is usable again (S4-D11, S4-D16). The change applies from the account's next request
-/// (S4-D8). The response is the set this request committed, not a later read.
+/// (S4-D8). The response is the state this request committed, not a later read: the stored classes, the classes they give now
+/// (the class-scope rules of S4.2 applied to the locked account, owner decision D-2) and, for a Student, the declared and
+/// primary class (D-1; a primary class cleared by this request shows as <c>null</c>).
 /// </summary>
 public sealed class ReplaceUserClassAccessHandler(
     ITransactionRunner transactions,
@@ -150,7 +172,7 @@ public sealed class ReplaceUserClassAccessHandler(
             return Error.Validation(ErrorCodes.ValidationFailed, "One or more classes do not exist.");
         }
 
-        var roleId = Guid.Empty;
+        UserClassAccessResponse? response = null;
         var changed = await transactions.ExecuteWithOutcomeAsync<Result>(async token =>
         {
             var target = await repository.LockTargetAsync(userId, token);
@@ -164,11 +186,20 @@ public sealed class ReplaceUserClassAccessHandler(
                 return TransactionOutcome<Result>.Rollback(refused);
             }
 
-            roleId = target.RoleId;
             var now = timeProvider.GetUtcNow();
-            var audit = target.RoleId == SystemRoles.StudentId
+            var (audit, profile) = target.RoleId == SystemRoles.StudentId
                 ? await ReplaceStudentAccessAsync(target, requested, actorId, now, token)
-                : await ReplaceStaffAssignmentsAsync(target, requested, actorId, now, token);
+                : (await ReplaceStaffAssignmentsAsync(target, requested, actorId, now, token), null);
+
+            // The response is the state this request leaves (S4.4: effective classes, declared and primary class), built
+            // from the locked account, never a later read.
+            response = ClassAccessManagement.ToResponse(
+                target.UserId,
+                target.RoleId,
+                new ClassAccessAccount(target.Status, target.SuspendedUntil, IsDeleted: false, target.EmailConfirmed, requested.ToArray()),
+                profile?.DeclaredClassId,
+                profile?.PrimaryClassId,
+                now);
             if (audit is null)
             {
                 // Nothing changes, so nothing is written and nothing is audited.
@@ -184,7 +215,7 @@ public sealed class ReplaceUserClassAccessHandler(
             return changed.Error!;
         }
 
-        return new UserClassAccessResponse(userId, ClassAccessManagement.RoleName(roleId), ClassAccessManagement.InGradeOrder(requested));
+        return response!;
     }
 
     private async Task<AuditEvent?> ReplaceStaffAssignmentsAsync(
@@ -216,15 +247,16 @@ public sealed class ReplaceUserClassAccessHandler(
         });
     }
 
-    private async Task<AuditEvent?> ReplaceStudentAccessAsync(
+    private async Task<(AuditEvent? Audit, StudentProfile? Profile)> ReplaceStudentAccessAsync(
         ClassAccessTarget target, HashSet<Guid> requested, Guid actorId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var rows = await repository.GetStudentAccessAsync(target.UserId, cancellationToken);
+        var profile = await repository.GetStudentProfileAsync(target.UserId, cancellationToken);
         var toApprove = ClassAccessManagement.InGradeOrder(requested.Where(classId => !rows.Any(row => row.ClassId == classId && row.IsApproved)));
         var toRevoke = rows.Where(row => row.IsApproved && !requested.Contains(row.ClassId)).ToArray();
         if (toApprove.Count == 0 && toRevoke.Length == 0)
         {
-            return null;
+            return (null, profile);
         }
 
         foreach (var classId in toApprove)
@@ -242,7 +274,6 @@ public sealed class ReplaceUserClassAccessHandler(
         var primaryCleared = false;
         if (toRevoke.Length > 0)
         {
-            var profile = await repository.GetStudentProfileAsync(target.UserId, cancellationToken);
             var primaryBefore = profile?.PrimaryClassId;
             foreach (var row in toRevoke)
             {
@@ -257,7 +288,7 @@ public sealed class ReplaceUserClassAccessHandler(
             ["approved"] = Texts(toApprove),
             ["revoked"] = Texts(ClassAccessManagement.InGradeOrder(toRevoke.Select(row => row.ClassId))),
         });
-        return audit with { Metadata = new Dictionary<string, object?>(audit.Metadata!) { ["primaryClassCleared"] = primaryCleared } };
+        return (audit with { Metadata = new Dictionary<string, object?>(audit.Metadata!) { ["primaryClassCleared"] = primaryCleared } }, profile);
     }
 
     private AuditEvent Event(string action, ClassAccessTarget target, IReadOnlyDictionary<string, object?> changes) =>

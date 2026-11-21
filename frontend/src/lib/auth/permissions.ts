@@ -9,6 +9,8 @@ export const PERMISSIONS = {
   auditRead: "audit.read",
   academicManage: "academic.manage",
   academicPublish: "academic.publish",
+  /** S4.4: SuperAdmin-only, never delegable (S4-D2); the API checks it on every class-access request. */
+  usersManageClassAccess: "users.manage-class-access",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
