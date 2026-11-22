@@ -89,7 +89,7 @@
     },
     "users_manage_class_access": {
       "label": "Manage class access",
-      "description": "Grant and revoke the classes of academic admins, marketing members and students."
+      "description": "Assign classes to academic admin and marketing accounts, and approve or revoke students' classes."
     }
   },
   "badges": {

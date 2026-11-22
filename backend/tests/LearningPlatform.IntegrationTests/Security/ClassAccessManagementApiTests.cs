@@ -147,7 +147,7 @@ public sealed class ClassAccessManagementApiTests(ClassAccessManagementApiFactor
             await _api.SendAsync(HttpMethod.Put, PathOf(superAdmin.UserId), superAdmin, new ReplaceClassAccessRequest([Class6]), "bn"),
             HttpStatusCode.UnprocessableEntity, "identity.class_access.superadmin_implicit");
         Assert.Equal("SuperAdmin has access to every class; its class access cannot be changed.", Detail(english));
-        Assert.Equal("SuperAdmin সব শ্রেণিতে প্রবেশাধিকার পায়; এর শ্রেণির প্রবেশাধিকার পরিবর্তন করা যায় না।", Detail(bangla));
+        Assert.Equal("সুপার অ্যাডমিন সব শ্রেণিতে প্রবেশাধিকার পায়; এই অ্যাকাউন্টের শ্রেণির প্রবেশাধিকার পরিবর্তন করা যায় না।", Detail(bangla));
         Assert.Equal("0", Db.Single($"SELECT count(*) FROM identity.user_class_access WHERE granted_by = '{superAdmin.UserId}'"));
     }
 

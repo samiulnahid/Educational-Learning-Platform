@@ -203,7 +203,7 @@
     <value>অনুমতি নেই</value>
   </data>
   <data name="identity.class_access.superadmin_implicit.detail" xml:space="preserve">
-    <value>SuperAdmin সব শ্রেণিতে প্রবেশাধিকার পায়; এর শ্রেণির প্রবেশাধিকার পরিবর্তন করা যায় না।</value>
+    <value>সুপার অ্যাডমিন সব শ্রেণিতে প্রবেশাধিকার পায়; এই অ্যাকাউন্টের শ্রেণির প্রবেশাধিকার পরিবর্তন করা যায় না।</value>
   </data>
   <data name="identity.class_access.role_not_eligible.title" xml:space="preserve">
     <value>অনুমতি নেই</value>

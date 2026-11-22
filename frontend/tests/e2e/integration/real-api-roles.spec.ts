@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { catalogs } from "../support/i18n";
 import {
@@ -13,12 +13,45 @@ import {
 /**
  * Real API: sign-in, panels and denied access for the non-SuperAdmin roles, and session handling (S2.8 step 2).
  * Fake accounts of a DISPOSABLE database only (`LP_IT_ACCOUNTS`). Few sign-ins on purpose: the real API's per-IP and
- * per-email rate limits stay on. Every page visit is checked for CSP violations under the enforced policy.
+ * per-email rate limits stay on. Every page visit is checked for CSP violations under the enforced policy. S4.5 adds,
+ * within the same sign-ins: the Student's own `studentClassAccess`, and the refusal of the class-access management
+ * API for anonymous, Student and Marketing requests.
  */
 
 test.describe.configure({ mode: "serial" });
 
 const en = catalogs.en;
+
+/**
+ * S4.5: the class-access management API (`users.manage-class-access`, SuperAdmin only) refuses this session, for
+ * reading and for replacing (a write with Origin and anti-forgery token, as the browser sends it).
+ */
+async function expectClassAccessForbidden(page: Page, userId: string, origin: string) {
+  const api = apiBaseUrl();
+  const path = `/api/v1/users/${userId}/class-access`;
+  const token = await page.request.get(`${api}/api/v1/auth/csrf`);
+  const csrf = ((await token.json()) as { token: string }).token;
+  const responses = [
+    await page.request.get(`${api}${path}`),
+    await page.request.put(`${api}${path}`, {
+      headers: { Accept: "application/json", Origin: origin, "X-CSRF-TOKEN": csrf },
+      data: { classIds: ["00000000-0000-7000-8000-000000001006"] },
+    }),
+  ];
+  for (const response of responses) {
+    expect(response.status(), path).toBe(403);
+    expect(((await response.json()) as { code: string }).code, path).toBe("auth.forbidden");
+    expectApiHeaders(response, `403 ${path}`);
+  }
+}
+
+test("class-access management API: an anonymous request is 401", async ({ request }) => {
+  const api = apiBaseUrl();
+  const path = "/api/v1/users/00000000-0000-7000-8000-000000000001/class-access";
+  const response = await request.get(`${api}${path}`);
+  expect(response.status(), path).toBe(401);
+  expectApiHeaders(response, `401 ${path}`);
+});
 
 test("a wrong password gets the one generic answer", async ({ page }) => {
   accounts();
@@ -32,7 +65,10 @@ test("a wrong password gets the one generic answer", async ({ page }) => {
   await expectNoCspReports(page, collected);
 });
 
-test("Student: own panel only; admin pages and admin APIs are refused", async ({ page }) => {
+test("Student: own panel only; admin pages and admin APIs are refused", async ({
+  page,
+  baseURL,
+}) => {
   const { student } = accounts();
   const api = apiBaseUrl();
   const collected = await collectCsp(page);
@@ -42,21 +78,45 @@ test("Student: own panel only; admin pages and admin APIs are refused", async ({
 
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/student$/); // the panel guard sends a Student to their own panel
+  await page.goto("/admin/class-access");
+  await expect(page).toHaveURL(/\/student$/);
 
   const me = await page.request.get(`${api}/api/v1/me`);
   expect(me.status()).toBe(200);
-  expect((await me.json()).role).toBe("Student");
+  const own = (await me.json()) as {
+    id: string;
+    role: string;
+    studentClassAccess: {
+      declaredClassId: string | null;
+      approvedClassIds: string[];
+      primaryClassId: string | null;
+    } | null;
+  };
+  expect(own.role).toBe("Student");
+  // S4.3 (D-C): the Student's own class access from the real API. The disposable data has no Student profile, and the
+  // academic spec restores every class it approved, so nothing is approved and nothing is primary.
+  expect(own.studentClassAccess).toEqual({
+    declaredClassId: null,
+    approvedClassIds: [],
+    primaryClassId: null,
+  });
   for (const path of ["/api/v1/roles", "/api/v1/audit-logs", "/api/v1/users"]) {
     const response = await page.request.get(`${api}${path}`);
     expect(response.status(), path).toBe(403);
     expect(await response.text(), path).toContain("auth.forbidden");
     expectApiHeaders(response, `403 ${path}`);
   }
+  // S4.3: a Student can neither read nor change class access, not even its own.
+  await expectClassAccessForbidden(page, own.id, new URL(baseURL!).origin);
   await expectNoCspReports(page, collected);
 });
 
-test("Marketing: own panel and security page", async ({ page }) => {
+test("Marketing: own panel and security page; no class-access management", async ({
+  page,
+  baseURL,
+}) => {
   const { marketing } = accounts();
+  const api = apiBaseUrl();
   const collected = await collectCsp(page);
   await submitLogin(page, marketing);
   await expect(page).toHaveURL(/\/marketing$/);
@@ -64,6 +124,15 @@ test("Marketing: own panel and security page", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/marketing$/);
+  await page.goto("/admin/class-access");
+  await expect(page).toHaveURL(/\/marketing$/); // the panel guard: no admin page, so no class-access page
+
+  const me = await page.request.get(`${api}/api/v1/me`);
+  expect(me.status()).toBe(200);
+  const own = (await me.json()) as { id: string; role: string; studentClassAccess: unknown };
+  expect(own.role).toBe("Marketing");
+  expect(own.studentClassAccess).toBeNull(); // only Students carry the field (S4.3, D-C)
+  await expectClassAccessForbidden(page, own.id, new URL(baseURL!).origin);
   await expectNoCspReports(page, collected);
 });
 

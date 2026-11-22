@@ -11,7 +11,7 @@
   "overview": {
     "editionTitle": "Curriculum edition",
     "classesTitle": "Classes",
-    "noClasses": "No classes are available to you.",
+    "noClasses": "No classes have been assigned to you yet. They appear here once a SuperAdmin assigns them.",
     "provisional": "Provisional",
     "primaryLanguage": "Content language: {language}",
     "provisionalDescription": "An internal working edition; its official NCTB edition details are not recorded yet.",

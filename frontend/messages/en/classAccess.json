@@ -71,7 +71,7 @@
     "declared": "Declared class",
     "declaredHint": "What the Student stated. It never gives access by itself.",
     "primary": "Primary class",
-    "primaryHint": "Chosen from the approved classes. Revoking it clears it.",
+    "primaryHint": "Chosen from the approved classes. Revoking this class's approval also clears the primary-class selection.",
     "notSet": "Not set"
   },
   "editor": {
@@ -87,20 +87,20 @@
     "summaryAdded": "{count, plural, one {{count, number, integer} class added} other {{count, number, integer} classes added}}",
     "summaryRemoved": "{count, plural, one {{count, number, integer} class removed} other {{count, number, integer} classes removed}}",
     "savedTitle": "Saved",
-    "savedDescription": "The server stored the new classes. They apply from the account's next request.",
+    "savedDescription": "The server stored the new classes. They take effect from the account's next request; the account does not need to sign in again.",
     "uncertainTitle": "Couldn't confirm the save",
     "uncertainDescription": "There was no clear answer from the server. The page shows the server's current state; check it and save again if needed.",
     "errorTitle": "Couldn't save",
     "invalidSelection": "This selection can't be saved. Reload the page and try again.",
     "changedElsewhereTitle": "Changed elsewhere",
     "changedElsewhereDescription": "Someone changed this account's classes while you were editing. Saving replaces them with your selection.",
-    "confirmStaffTitle": "Remove classes?",
-    "confirmStudentTitle": "Revoke classes?",
+    "confirmStaffTitle": "Remove class assignments?",
+    "confirmStudentTitle": "Revoke class approvals?",
     "confirmStaffDescription": "{count, plural, one {{count, number, integer} class is removed} other {{count, number, integer} classes are removed}} from this account: {classes}.",
     "confirmStudentDescription": "{count, plural, one {Approval of {count, number, integer} class is revoked} other {Approval of {count, number, integer} classes is revoked}}: {classes}.",
-    "confirmPrimaryCleared": "The revoked classes include the primary class, so the primary class is cleared.",
+    "confirmPrimaryCleared": "The revoked classes include the primary class, so the primary-class selection is cleared.",
     "confirmStaff": "Remove and save",
-    "confirmStudent": "Revoke and save",
+    "confirmStudent": "Revoke approvals and save",
     "cancel": "Cancel"
   }
 }

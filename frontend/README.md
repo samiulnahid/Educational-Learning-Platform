@@ -142,6 +142,10 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   SuperAdmin, the academic spec assigns the fake AcademicAdmin Class 9 on the Class access page (`/admin/class-access`),
   approves and revokes a class of the fake Student there, checks each change through the real API, and restores the
   previous classes through the API afterwards, so the disposable test data needs no class-access rows of its own.
+- S4.5: the roles spec checks, within its existing sign-ins, that anonymous, Student and Marketing requests to the
+  class-access API are refused and the Student's own `studentClassAccess`. The SuperAdmin spec (which runs last,
+  because a suspension ends the fake Marketing account's sessions) assigns that account a class on the page, suspends
+  and reactivates it through the real API, checks the effective classes and the audit trail, and restores both.
 - Known stub limitation (S4.4, owner decision D-6): the academic stub applies no class scope (any AcademicAdmin
   sees every class). Stub specs therefore make no class-scope security claims; the real-API academic spec checks
   the server's scope (the AcademicAdmin's own class list, and `404` for an unassigned class).
