@@ -261,6 +261,7 @@ dotnet test
 # Run only unit tests / integration tests
 dotnet test tests/LearningPlatform.UnitTests
 dotnet test tests/LearningPlatform.IntegrationTests
+# (Testcontainers isolation and cleanup: see "Testcontainers isolation" below.)
 
 # Run the API (http://localhost:15080, Swagger at /swagger). Profile "https" adds https://localhost:15443.
 dotnet run --project src/LearningPlatform.API --launch-profile http
@@ -268,6 +269,28 @@ dotnet run --project src/LearningPlatform.API --launch-profile http
 # Run the Worker
 dotnet run --project src/LearningPlatform.Worker
 ```
+
+### Testcontainers isolation (C.1d)
+
+- **Loopback only (test-only code):** the integration tests' throwaway PostgreSQL and Redis containers are all created
+  by `ContainersApiFactory` (`tests/LearningPlatform.IntegrationTests/Infrastructure/`). The factory publishes every
+  container port on `127.0.0.1` only, never on all interfaces.
+  - Testcontainers 4.16.0's port API has no host-IP parameter, so `WithCreateParameterModifier` sets the host IP in
+    the Docker create parameters.
+  - Production code, the Compose stack and the Docker daemon settings are not affected.
+- **Ryuk:** Testcontainers' own cleanup container (Ryuk) has no host-IP setting in this version, and by default it
+  publishes its port on all interfaces.
+  - For the approved isolated verification runs (C.1d), Ryuk was disabled for that one run only, in that shell:
+    `TESTCONTAINERS_RYUK_DISABLED=true dotnet test tests/LearningPlatform.IntegrationTests`.
+  - The variable is **not** configured permanently. Do not persist it (user or system environment,
+    `.testcontainers.properties`, runsettings or any repository file) without separate approval.
+- **Cleanup when Ryuk is disabled:** each test class's factory removes its own containers when it is disposed, but an
+  interrupted run (Ctrl+C, a crash, a closed terminal) can leave containers and their anonymous data volumes behind.
+  - Check with `docker ps -a --filter label=org.testcontainers=true`.
+  - Remove only those, together with their anonymous volumes:
+    `docker ps -aq --filter label=org.testcontainers=true | xargs -r docker rm -f -v`.
+  - **Never** use `docker volume prune`, `docker system prune` or `docker compose down -v`; they can delete the
+    project's persistent volumes (`learning-platform_*`).
 
 ### First SuperAdmin bootstrap
 
