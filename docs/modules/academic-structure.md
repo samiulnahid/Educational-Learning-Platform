@@ -177,7 +177,7 @@ cross-checked against the controllers and the real API in L1.4.
 ## 10. Student academic browsing (C.1a–C.1d)
 
 **Status:** C.1a (backend API), C.1c (frontend) and C.1d (final verification) are implemented and verified (2026-11-25
-to 2026-11-27). Committed on `feature/s4-student-class-access` (`052a6cc`, `97f13af`, `8a4c803`; PR #2). Not started: C.1b (the Redis tree cache, decision B4). Owner scope (2026-11-25): an
+to 2026-11-27); merged into `main` through PR #2 on 2026-11-28 (merge commit `a7212dc`). Not started: C.1b (the Redis tree cache, decision B4). Owner scope (2026-11-25): an
 eligible Student browses the published structure of their approved classes without a subscription; this is structure,
 names and metadata only, never lessons, videos, notes, PDFs or questions. Evidence is in
 [PROJECT_STATUS.md](../../PROJECT_STATUS.md) ("Student academic browsing"); the endpoint table is in
