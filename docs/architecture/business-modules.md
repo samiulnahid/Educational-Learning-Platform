@@ -262,7 +262,7 @@ Permissions (staff) and scope (classes) stay independent, as do scope and entitl
 - **OB-28 to OB-35:** [marketing-commission.md](../modules/marketing-commission.md) §8.
 - **OB-36 to OB-44:** [content-governance.md](../modules/content-governance.md) §6.
 - **OB-45 to OB-55:** [operations-governance.md](operations-governance.md) §9.
-- **OB-56:** the reconciled milestone order, [module-roadmap.md](../modules/module-roadmap.md) §7.
+- **OB-56:** the reconciled milestone order, [module-roadmap.md](../modules/module-roadmap.md) §7. **Approved 2026-11-25 (Option B); it also resolves OB-15 (registration's placement).**
 - **OB-57 to OB-60** (from the implementation impact audit, 2026-11-19):
   - **OB-57 (open):** how an unverified, self-registered Student is told to verify, without account enumeration (recommended: keep the generic sign-in answer and add a resend-verification endpoint that always answers the same way). Decided with the registration milestone.
   - **OB-58 (open):** a distributed rate limiter before public launch (today: per instance, D14).

@@ -24,11 +24,11 @@ The repository roadmap keeps its codes (S1–S3). The SZ codes number the Securi
 | SZ-08 | Advanced Security: SuperAdmin TOTP 2FA, rate limiting, security headers | S2 |
 | SZ-04 | Class and Data Scope Authorization | **S4** (separate milestone, approved 2026-11-04; after L1/LZ-01, using the canonical `academic.classes`; subscription-based access completed by P3). **S4.0 decisions approved 2026-11-19 (§2e); revised S4.0 re-approved 2026-11-19 with OB-1, OB-2, OB-4 and OB-16; S4.1a (declared class, M4a) and S4.1b (the rest of M4: class-access tables, primary class, permission; M4b) implemented 2026-11-19, committed (`eb4a5ac`) and pushed on `feature/s4-student-class-access`; S4.2 (the real class scope) committed (`0396248`) and pushed 2026-11-20; S4.3 (class-access management API, audit, `/me` fields) committed (`44d715d`) and pushed 2026-11-20; S4.4 (the SuperAdmin page `/admin/class-access`) committed (`7542beb`) and pushed 2026-11-21; S4.5 (final verification and closure) approved 2026-11-21, committed (`e43595e`) and pushed; **S4 implementation complete 2026-11-23** (D-1 closed by the owner's waiver of the native Bangla review, not a native-speaker approval); merged into `main` on 2026-11-23 (`4ad8bc1`) after S4.5 was complete and verified (owner decision D-F); M4a and M4b applied to the local database on 2026-11-23** |
 | SZ-05 | Marketing Hierarchy and Referral Access | S3 (after SZ-04) |
-| SZ-09 (proposed 2026-11-19) | Open Student Registration, Verification and Guardian Protection (BV-1–BV-3) | Not scheduled; placement is decision OB-15 ([student-access-and-registration.md](../architecture/student-access-and-registration.md)) |
+| SZ-09 (proposed 2026-11-19) | Open Student Registration, Verification and Guardian Protection (BV-1–BV-3) | Milestone R of the approved plan (module-roadmap.md §7; OB-56 approved 2026-11-25), after S4 and before Subscription and S3; placement decision OB-15 resolved by that approval ([student-access-and-registration.md](../architecture/student-access-and-registration.md)). Not started. |
 
 SZ-01 and SZ-02 are delivered together in milestone S1, because user management cannot be used without authentication. Their code stays in separate feature folders (`Identity/Users`, `Identity/Authentication`).
 
-**Approved implementation sequence:** F4 → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules. S1, S2 and S3 keep their meanings; S4 is the added milestone for SZ-04.
+**Approved implementation sequence:** F4 → S1 → S2 → L1 → S4 → S3 → remaining Learning modules → Subscription modules. S1, S2 and S3 keep their meanings; S4 is the added milestone for SZ-04. **Superseded 2026-11-25 (OB-56, Option B):** the reconciled plan in module-roadmap.md §7 is the approved order; S3 (milestone E) follows S4, registration and, at least partly, Subscription.
 
 ## 2. Approved decisions (D1–D18)
 
@@ -227,7 +227,7 @@ The owner's business decisions BV-1–BV-6 of 2026-11-19 ([student-access-and-re
   - **OB-2:** during S4, only SuperAdmin grants or revokes Student class access;
   - **OB-4:** a nullable primary/current class may be stored, but it must always reference one of the Student's currently approved classes, and it never grants access by itself;
   - **OB-16:** S4 supports Admin grant and revoke only; registration-based class assignment and Student class-change requests belong to later milestones.
-  - OB-3, OB-17 and OB-56 remain open.
+  - OB-3, OB-17 and OB-56 remain open. (OB-56 was approved on 2026-11-25; OB-3 and OB-17 are still open.)
 - **S4.1 is delivered in two parts (2026-11-19; committed (`eb4a5ac`) and pushed on `feature/s4-student-class-access`).** S4.1a is the declared class (migration M4a); S4.1b is the rest of the planned "domain, persistence, M4" (migration M4b). Both migrations stay separate.
 - **S4.1a as implemented (the declared class):**
   - `StudentProfile.DeclaredClassId` (nullable) with `DeclareClass(Guid?)`; an empty id is refused. Descriptive only.

@@ -5,7 +5,8 @@ every later phase (L1.3 frontend, S4 class scope, L2–L9 learning content, stud
 seems to need a different rule, stop and ask the owner; do not reinterpret these rules. Status and test evidence are
 in [PROJECT_STATUS.md](../../PROJECT_STATUS.md) ("L1: Academic Structure"); the endpoints are listed in
 [docs/api/README.md](../api/README.md). Sections 1–4 are the binding rules; sections 5–9 describe the implemented
-module (L1.1–L1.3) and its verification against the real API (L1.4).
+module (L1.1–L1.3) and its verification against the real API (L1.4). Section 10 records Student academic browsing
+(C.1a–C.1d, after L1), the first consumer of the published structure.
 
 ## 1. Hierarchy and identity
 
@@ -164,11 +165,89 @@ cross-checked against the controllers and the real API in L1.4.
 ## 9. Out of scope and open follow-ups
 
 - **Business Vision Expansion (2026-11-19):** student access to learning content will need approved class access and, for premium content, an active subscription entitlement; explicitly designated public/free content is the exception. The free/premium designation belongs to the content modules (L2–L9), not to L1's structure ([student-access-and-registration.md](../architecture/student-access-and-registration.md) §3). The independent content approval workflow applies to L2–L9 content; whether L1 structure changes also need independent review is OB-37 ([content-governance.md](content-governance.md)).
-- **Not part of L1:** student browsing and its Redis tree cache (decision B4, after S4); class assignment (S4);
+- **Not part of L1:** student browsing and its Redis tree cache (decision B4, after S4; **scope approved 2026-11-25:** the published structure of the Student's approved classes, names and metadata only, Student role only, a helpful empty state without approved access; see PROJECT_STATUS "Student academic browsing"); class assignment (S4);
   subscriptions; academic sessions; the NCTB English Version, Cambridge and Edexcel; learning content (L2–L9).
 - **Open follow-ups** (L1 is closed; these remain open): recorded in [PROJECT_STATUS.md](../../PROJECT_STATUS.md)
   ("L1 closure"): the deferred L1.3 review findings (M2, L1–L8, I1, I3, N1–N6), the L1.4 review findings (L1–L5,
   I1–I6), the Next.js security-upgrade decision, the decision on applying M2 and M3 locally, the Git commit of the L1
-  work, `IAcademicTreeReader` (with its first consumer), the
+  work, `IAcademicTreeReader` (with its first consumer; delivered by Student browsing C.1a, §10), the
   test-duration optimization, a native review of the Bangla class labels, and the S4 note (a composition test that the
   registered `IClassAccessService` is no longer the unscoped development implementation).
+
+## 10. Student academic browsing (C.1a–C.1d)
+
+**Status:** C.1a (backend API), C.1c (frontend) and C.1d (final verification) are implemented and verified (2026-11-25
+to 2026-11-27); uncommitted. Not started: C.1b (the Redis tree cache, decision B4). Owner scope (2026-11-25): an
+eligible Student browses the published structure of their approved classes without a subscription; this is structure,
+names and metadata only, never lessons, videos, notes, PDFs or questions. Evidence is in
+[PROJECT_STATUS.md](../../PROJECT_STATUS.md) ("Student academic browsing"); the endpoint table is in
+[docs/api/README.md](../api/README.md).
+
+### Authorization and class scope
+
+- **Student role only:** the `StudentOnly` policy on `StudentAcademicController`. Without a session, every route is
+  `401 auth.unauthenticated`; staff (SuperAdmin, AcademicAdmin, Marketing) get `403 auth.forbidden`, even with class
+  access.
+- **Fail-closed class scope.** The Student is always the session's user; no id from the client identifies the Student.
+  - `StudentClassScope` resolves the classes through Security's `IClassAccessService` on every request.
+  - The scope is the Student's **approved** classes only, never a declared or revoked one.
+  - An account that is not Active, a suspension still running, or an unconfirmed email gives no class.
+  - Another role, or an all-classes scope, also gives no class. The default is to show nothing.
+- **Not found looks the same everywhere:** an item that is missing, hidden or outside the scope is answered alike with
+  `404` (`academic.class.not_found`, `academic.subject.not_found`, `academic.chapter.not_found`), so nothing leaks.
+  Revoking a class applies from the Student's next request.
+
+### Visibility, languages and bounded loading
+
+- **Visible:** an item is visible when it and every ancestor are Published and not deleted, its subject belongs to an
+  **Active** edition, and it and every ancestor have a translation in the Student fallback chain. These conditions and
+  the class scope are applied inside every query (`IAcademicTreeReader`, EF Core, no tracking, projected), so nothing
+  outside them is read.
+- **Translation fallback (decision B3, without the administrators' "any" step):** the interface language, then the
+  platform default, then the edition's primary language. Each name is returned as `text` (`name`, `description`,
+  `language`, `isFallback`), and only the shown translation is returned. The pages show a fallback note and mark the
+  name with its `lang`.
+- **Bounded, level-by-level loading:** classes → subjects → chapters → topics with their subtopics.
+  - Every list is a `PagedResponse` (page size 1–100, otherwise `400`) with an exact `totalCount`.
+  - A topic carries at most 100 subtopics (the academic child limit), capped in SQL.
+  - Responses carry no statuses, versions, timestamps or administrative codes, and are sent with
+    `Cache-Control: no-store`; nothing is cached.
+
+### API routes (`/api/v1/me/academic/`)
+
+| Route | Answer |
+|---|---|
+| `GET classes` | The Student's approved classes in grade order (`id`, `grade`); an empty list without approved access |
+| `GET classes/{classId}/subjects` | The visible subjects of an approved class (`id`, `classId`, `text`, `groups`) |
+| `GET subjects/{subjectId}` | A visible subject with its `classGrade` |
+| `GET subjects/{subjectId}/chapters` | The visible chapters of a visible subject |
+| `GET chapters/{chapterId}` | A visible chapter with its subject and class (not used by the pages yet; kept for a later chapter or lesson page) |
+| `GET chapters/{chapterId}/topics` | The visible topics of a visible chapter, each with its visible subtopics |
+
+### Frontend (C.1c)
+
+Student › **My classes**:
+- `/student/classes`: the approved classes; without any, a message to contact an Academic Admin.
+- `/student/classes/[classId]`: the published subjects, paged, with their groups.
+- `/student/subjects/[subjectId]`: the chapters, paged; each chapter opens its topics and subtopics in place, and they
+  are loaded only for that chapter.
+
+The pages are in Bangla and English, with breadcrumbs and loading, empty, not-available, forbidden and error-with-retry
+states. Staff are sent to their own panel by the server-side guard. The code is in `frontend/src/features/student-academic/`.
+
+### Verification (C.1d)
+
+- **Backend integration:** `StudentAcademicBrowsingTests` has 18 tests (24 cases), all passed. The complete backend
+  integration suite passed: 1,029 passed.
+- **Real API:** `real-api-student-academic.spec.ts`; the complete real-API suite passed 42.
+- **Accessibility:** `student-academic-a11y.spec.ts`: 30 passed, 2 designed skips. It found focus rings below 3:1 on the
+  shared academic `Paging` buttons and the `ErrorState` retry button; these are fixed.
+
+### Not part of Student browsing
+
+- **Free preview lessons** remain a separate, approved future requirement of the Content workstream (C0, L2/L3):
+  backend-controlled, explicitly designated preview lessons. Student browsing does not implement them and grants no
+  lesson access.
+- **Lesson and content work** (lessons, videos, notes, PDFs, question banks, locked-lesson listings) depends on C0 and
+  L2/L3 and their own decisions (OB-36–OB-40, a file-storage provider, OB-7). Subscriptions and entitlements belong to
+  the Subscription workstream (D).

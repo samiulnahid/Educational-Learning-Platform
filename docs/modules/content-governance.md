@@ -33,6 +33,7 @@ Archived ◀──archive── (any non-draft state, authorized)               
 - **Results and history:**
   - Student attempts and results reference the exact version they used, so later corrections never rewrite history.
   - Re-grading after a corrected answer key is an explicit, audited operation (OB-42).
+- **Free preview lessons (owner requirement, approved 2026-11-25; design in PROJECT_STATUS "Student academic browsing"):** authorized academic administrators set or clear a preview designation on individual lessons from the backend, for a limited set of early lessons. Only the current approved and published version of a lesson whose ancestors are published can be previewed, and only within the Student's approved class access. A designation never extends to other lessons or the course, and changes to it are audited. Whether a preview covers a whole lesson or only explicitly designated assets is not decided (the safe default: only designated assets).
 
 ## 2. Who authors, reviews and publishes (reviewer independence)
 
