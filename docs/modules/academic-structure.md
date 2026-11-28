@@ -177,7 +177,7 @@ cross-checked against the controllers and the real API in L1.4.
 ## 10. Student academic browsing (C.1a–C.1d)
 
 **Status:** C.1a (backend API), C.1c (frontend) and C.1d (final verification) are implemented and verified (2026-11-25
-to 2026-11-27); merged into `main` through PR #2 on 2026-11-28 (merge commit `a7212dc`). Not started: C.1b (the Redis tree cache, decision B4). Owner scope (2026-11-25): an
+to 2026-11-27); merged into `main` through PR #2 on 2026-11-28 (merge commit `a7212dc`). C.1b (the Redis cache, decision B4) is implemented and verified (2026-11-28, uncommitted; "Cache (C.1b)" below), **off by default**. Owner scope (2026-11-25): an
 eligible Student browses the published structure of their approved classes without a subscription; this is structure,
 names and metadata only, never lessons, videos, notes, PDFs or questions. Evidence is in
 [PROJECT_STATUS.md](../../PROJECT_STATUS.md) ("Student academic browsing"); the endpoint table is in
@@ -242,6 +242,63 @@ states. Staff are sent to their own panel by the server-side guard. The code is 
 - **Real API:** `real-api-student-academic.spec.ts`; the complete real-API suite passed 42.
 - **Accessibility:** `student-academic-a11y.spec.ts`: 30 passed, 2 designed skips. It found focus rings below 3:1 on the
   shared academic `Paging` buttons and the `ErrorState` retry button; these are fixed.
+
+### Cache (C.1b, owner decisions 2026-11-28)
+
+**Off by default** (`StudentAcademicCache:Enabled = false`); it is enabled per environment, explicitly, after
+measuring that environment. The convention it follows is `backend-architecture.md` §6.2.
+
+- **Boundary:** `CachedAcademicTreeReader` (Infrastructure) wraps `IAcademicTreeReader`. The rules are pure
+  Application code (`StudentAcademicCachePolicy`): key dimensions, cacheable pages, and the per-hit scope check.
+- **Cached:** the visible rows of a class's subjects, a subject, its chapters, a chapter, and its topics with their
+  subtopics. Lists are cached only at page size 20 and pages 1–5 (the most a parent with 100 children fills).
+- **Never cached:** the class list (no database read), not-found or out-of-scope answers, authorization, Student
+  status, email verification or class access.
+- **Security invariants:**
+  - `StudentClassScope` still resolves the approved classes from Security on every request.
+  - Every hit is returned only when its row's class is approved for the requesting Student. An entry written for one
+    Student is never shown to another without the class, and the 404 answers are unchanged.
+  - Keys never contain a Student, session, role or class set.
+- **Keys:** `lp:v1:academic:student:{generation}:{subjects|subject|chapters|chapter|topics}:{id}:{interface
+  language},{platform default}[:p{page}:s20]`. TTL 5 minutes (memory cleanup only); values over 512 KB are not stored.
+- **Invalidation:**
+  - The generation is a random GUID in `platform.settings` (`academic.student_cache_generation`), behind the
+    Platform-owned `ICacheGenerationStore`.
+  - In each of the six academic write transactions, the generation token is rotated inside the same transaction,
+    before commit (subject updates, translations and lifecycle; subject create; subject reorder; node updates,
+    translations and lifecycle; node create; node reorder). It commits or rolls back with the data; a rejected or
+    unchanged write leaves it as it is.
+  - It is replaced whether the cache is on or off, and at API startup. Readers read it from PostgreSQL once per
+    request.
+  - There is no post-commit Redis step, so a Redis outage during a write cannot leave stale entries reachable.
+  - Manual SQL changes need a rotation (`backend/README.md`).
+- **Redis failure:** disconnected, slower than 250 ms, or an error: a miss, the database answers, and the rest of
+  that request does not use Redis at all (per request only; other requests are unaffected).
+- **Unusable entries:** an unreadable or malformed value is a miss. So is an entry the handler could not show: an
+  item with no text in the request's fallback chain (interface language, platform default, then the edition's
+  language), or an unknown subject group.
+- **Measured** on a disposable stack: Release build, the `tests/perf/` dataset of 40 subjects, 800 chapters, 8,000
+  topics and 80,000 subtopics, 4 Students. Medians of 3 runs; ranges in brackets.
+
+  | Endpoint | Concurrency 1, cache off | Concurrency 1, warm cache | Concurrency 8, cache off | Concurrency 8, warm cache |
+  |---|---|---|---|---|
+  | topics p50 / p95 | 42.9 [39.9–43.0] / 65.1 [55.1–67.2] ms | 9.2 [9.1–9.2] / 12.2 [12.0–12.9] ms | 104.2 [103.6–120.7] / 139.3 [137.4–205.8] ms | 26.4 [24.0–26.6] / 37.1 [33.1–38.1] ms |
+  | chapters p50 | 27.6 [26.0–27.7] ms | 8.7 [8.7–8.8] ms | 66.6 [65.8–76.9] ms | 25.3 [22.7–25.6] ms |
+  | subjects p50 | 20.4 [19.1–20.6] ms | 7.9 [7.9–8.0] ms | 47.6 [47.0–55.6] ms | 22.5 [20.4–22.5] ms |
+  | subject / chapter p50 | 15.3 / 21.1 ms | 7.2 / 7.2 ms | 35.3 / 48.5 ms | 20.7 / 20.7 ms |
+  | throughput (8,200 requests) | — | — | 118 [96–119] /s | 335 [331–367] /s |
+
+  - **Warm cache:** 0 academic table scans (against about 1.5 million per run with the cache off); 11,443 Redis hits
+    and 0 misses per run at concurrency 8. Database transactions per request fell from about 13.4 to 5.7; what
+    remains is the session, the class scope and the generation read.
+  - **Cold** (the first pass after a new generation): an 80% hit rate within the run at concurrency 8 (61% at
+    concurrency 1). Topic p95 at concurrency 8 is 120–180 ms, close to the uncached baseline, because of the misses.
+  - **Writes** (translation saves, 60 per run, one run per build): p50 25.9 ms without rotation, against 31.1 ms
+    (cache off) and 32.7 ms (cache on). A difference of about 5–7 ms per write is possible but **not established**:
+    with a single run per build there is no variation estimate.
+  - **Limits of the measurement:** one machine, a local Docker stack, and a fixed request mix, which repeats keys more
+    than real traffic might. The uncached class list also got faster (p50 8.2 → 6.0 ms at concurrency 1), most likely
+    from lower database load.
 
 ### Not part of Student browsing
 

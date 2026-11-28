@@ -3,6 +3,7 @@ using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Results;
 using LearningPlatform.Application.Identity.Authorization;
+using LearningPlatform.Application.Platform.CacheGenerations;
 using LearningPlatform.Contracts.Academic;
 using LearningPlatform.Domain.Academic;
 using LearningPlatform.Domain.Audit;
@@ -34,7 +35,8 @@ public sealed class HierarchyCommands(
     IAcademicNodeRepository nodes,
     IAcademicReadQueries reads,
     IClassAccessService classAccess,
-    AcademicLanguageContextProvider languageContext)
+    AcademicLanguageContextProvider languageContext,
+    ICacheGenerationStore cacheGenerations)
 {
     /// <summary>The class and edition of an existing parent of any level, without a lock; <c>null</c> when it does not exist.</summary>
     public async Task<ParentLocation?> LocateAsync(AcademicNodeKind kind, Guid id, CancellationToken cancellationToken = default)
@@ -97,9 +99,14 @@ public sealed class HierarchyCommands(
                 return TransactionOutcome<Result>.Rollback(outcome.Error!);
             }
 
-            return outcome.Value
-                ? TransactionOutcome<Result>.Commit(Result.Success())
-                : TransactionOutcome<Result>.Rollback(Result.Success());
+            if (!outcome.Value)
+            {
+                return TransactionOutcome<Result>.Rollback(Result.Success());
+            }
+
+            // C.1b: the Student browsing cache generation changes in this transaction, together with the data.
+            await cacheGenerations.RotateAsync(CacheGeneration.StudentAcademic, token);
+            return TransactionOutcome<Result>.Commit(Result.Success());
         }, cancellationToken);
     }
 

@@ -93,6 +93,9 @@ public static class ServiceCollectionExtensions
         // S2.1b (R5): the stored permission catalog must match the code catalog, or the API does not start.
         services.AddPermissionCatalogStartupCheck();
 
+        // C.1b: a new Student academic cache generation at startup (data changed outside the API is never served stale).
+        services.AddCacheGenerationStartupRotation();
+
         return services;
     }
 

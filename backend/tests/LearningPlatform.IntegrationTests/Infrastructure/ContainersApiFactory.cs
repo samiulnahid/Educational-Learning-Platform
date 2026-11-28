@@ -85,6 +85,9 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     /// <summary>The container's connection string, for tests that open their own connections.</summary>
     public string PostgresConnectionString => _postgres.GetConnectionString();
 
+    /// <summary>The Redis container (<c>null</c> without Redis), for tests that pause it to simulate an outage (C.1b).</summary>
+    protected DotNet.Testcontainers.Containers.IContainer? RedisContainer => _redis;
+
     /// <summary>
     /// Applies every migration to <paramref name="connectionString"/> without starting the API host, with the same
     /// provider settings as Infrastructure (history table <c>public.__ef_migrations_history</c>, snake_case names).

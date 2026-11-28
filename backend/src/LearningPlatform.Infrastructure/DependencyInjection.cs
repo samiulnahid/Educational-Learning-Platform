@@ -16,12 +16,14 @@ using LearningPlatform.Application.Identity.Roles;
 using LearningPlatform.Infrastructure.Identity.Authorization;
 using LearningPlatform.Application.Identity.Me.Sessions;
 using LearningPlatform.Application.Common.Localization;
+using LearningPlatform.Application.Platform.CacheGenerations;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Infrastructure.Caching;
 using LearningPlatform.Infrastructure.Email;
 using LearningPlatform.Infrastructure.Identity.AccountTokens;
 using LearningPlatform.Infrastructure.Persistence;
 using LearningPlatform.Infrastructure.Persistence.Interceptors;
+using LearningPlatform.Infrastructure.Platform.CacheGenerations;
 using LearningPlatform.Infrastructure.Platform.DataProtection;
 using LearningPlatform.Infrastructure.Platform.Localization;
 using Microsoft.EntityFrameworkCore;
@@ -85,8 +87,21 @@ public static class DependencyInjection
         services.AddScoped<IAcademicNodeRepository, AcademicNodeRepository>();
         services.AddScoped<IAcademicReadQueries, AcademicReadQueries>();
 
-        // C.1a: the visible academic tree (Student browsing, level by level, scope in SQL; no cache).
-        services.AddScoped<IAcademicTreeReader, AcademicTreeReader>();
+        // C.1a: the visible academic tree (Student browsing, level by level, scope in SQL).
+        // C.1b: its Redis cache, only when StudentAcademicCache:Enabled is true (off by default). The generation token in
+        // platform.settings is always maintained (every academic write rotates it), whether the cache is on or off.
+        services.AddScoped<ICacheGenerationStore, CacheGenerationStore>();
+        StudentAcademicCacheOptions.Register(services, configuration);
+        if (StudentAcademicCacheOptions.IsEnabled(configuration))
+        {
+            services.AddSingleton<StudentAcademicCache>();
+            services.AddScoped<AcademicTreeReader>();
+            services.AddScoped<IAcademicTreeReader, CachedAcademicTreeReader>();
+        }
+        else
+        {
+            services.AddScoped<IAcademicTreeReader, AcademicTreeReader>();
+        }
 
         // S4.2: the reads of the real class scope (ClassAccessService, registered by AddApplication). The development
         // implementation that gave every signed-in session every class is removed (constraint 10).
@@ -114,6 +129,16 @@ public static class DependencyInjection
     public static IServiceCollection AddPermissionCatalogStartupCheck(this IServiceCollection services)
     {
         services.AddHostedService<Identity.Authorization.PermissionCatalogStartupCheck>();
+        return services;
+    }
+
+    /// <summary>
+    /// C.1b: a new Student academic cache generation at API startup (covers data changed outside the API, such as a
+    /// migration). Only the API registers it; a database that is unreachable at startup is logged, never fatal.
+    /// </summary>
+    public static IServiceCollection AddCacheGenerationStartupRotation(this IServiceCollection services)
+    {
+        services.AddHostedService<CacheGenerationStartupRotation>();
         return services;
     }
 

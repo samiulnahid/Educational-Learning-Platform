@@ -219,6 +219,42 @@ All rate limits count **per API instance**: with N instances a client can make u
 
 Account-email links: `{Frontend:BaseUrl}/{bn|en}/reset-password#token=…` and `…/accept-invitation#token=…`. The token is in the URL fragment (never sent to a server by browsers) and never appears in API responses. Tokens are 256-bit random values; only their SHA-256 is stored, a new token supersedes the user's earlier unused token of the same purpose, and a token is consumed atomically once. The email language is the user's preference, else the platform default; templates (English and Bangla, text and HTML) are embedded in Infrastructure (`Email/Templates`).
 
+### Student academic browsing cache (C.1b)
+
+Section `StudentAcademicCache`, validated at startup. **Off by default** (`Enabled: false`); enable it only per
+environment, after measuring that environment (`tests/perf/README.md`).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Enabled` | `false` | Only an explicit `true` registers the cache. When off, browsing never touches Redis |
+| `TtlSeconds` | `300` | Redis memory cleanup only, never a correctness guarantee (10–3600) |
+| `OperationTimeoutMilliseconds` | `250` | The longest wait for one Redis call; beyond it the request reads the database (10–5000) |
+| `MaxValueBytes` | `524288` | Larger values are not cached (1024–4194304) |
+
+- **What is cached:** the visible academic rows of a class's subjects, a subject, its chapters, a chapter and its
+  topics, at page size 20 only. Never authorization, never "not found". Every hit is checked again against the
+  requesting Student's approved classes.
+- **Invalidation:** every key includes the generation token in `platform.settings`
+  (`academic.student_cache_generation`). Every academic write replaces it inside its own transaction, whether the
+  cache is on or off; the API also replaces it at startup.
+- **Redis down, slow or returning bad data:** the request reads the database, with the same answers. After the
+  first Redis failure in a request, the rest of that request skips Redis (other requests are unaffected). An entry
+  that cannot be shown (no text in the request's fallback chain, an unknown subject group) is a miss.
+- **Startup rotation failure:** if PostgreSQL is unavailable when the API starts, the startup rotation is skipped (a
+  warning is logged). Database changes made outside the API, such as a migration applied with the deployment, may
+  then still be answered from older entries until a rotation succeeds (the next academic write, or the manual
+  rotation below) or those entries expire (`TtlSeconds`). Recovery: once PostgreSQL is reachable, run the manual rotation, or restart the API.
+- **Manual SQL changes to academic data** (outside the API, without a restart) must be followed by a rotation, or
+  Students may see the old data until the entries expire. On the affected database only:
+
+  ```sql
+  UPDATE platform.settings SET value = to_jsonb(gen_random_uuid()::text), updated_at = now()
+  WHERE key = 'academic.student_cache_generation';
+  ```
+
+  Deleting the row is also safe (the next request creates a new token). Never delete or flush Redis data to
+  "invalidate": it is not needed and not sufficient.
+
 ### Production and Staging requirements
 
 - **HTTPS only.** TLS ends at Cloudflare / the reverse proxy; the proxy must send `X-Forwarded-Proto: https` and `X-Forwarded-For`, and the API must trust it: `ForwardedHeaders__KnownProxies__0=<proxy IP>` or `ForwardedHeaders__KnownNetworks__0=<CIDR>`. Without it, the API sees every client as the proxy (one shared rate-limit bucket, wrong IPs in sessions and audit), and Antiforgery refuses to issue its `Secure` cookie on what looks like plain HTTP (`GET /auth/csrf` answers 500).

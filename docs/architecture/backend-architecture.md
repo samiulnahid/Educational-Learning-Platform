@@ -158,7 +158,7 @@ Rules:
 | Writes, CRUD, transactional consistency | EF Core (Npgsql), behind module repository interfaces |
 | Standard reads | EF Core projections (`AsNoTracking` + `Select`), behind module read-query interfaces |
 | Complex or performance-sensitive reads (dashboards, progress aggregates, reports) | Dapper over the same connection string, behind module read-query interfaces, returning DTOs directly |
-| Caching of hot, slowly-changing reads (academic tree, plan catalog) | Redis, with explicit invalidation on writes |
+| Caching of hot, slowly-changing reads (academic tree, plan catalog) | Redis, with explicit invalidation on writes (durable generation tokens, §6.2) |
 
 There is **one `AppDbContext`**, with one PostgreSQL **schema per module** (see [database-design-principles.md](database-design-principles.md)).
 
@@ -190,6 +190,28 @@ Infrastructure/Persistence/Configurations/<Module>/   EF entity configurations
 ```
 
 Enforcement follow-up (needs approval, test-only): add `"Microsoft.EntityFrameworkCore"` and `"Dapper"` to the forbidden dependencies in `LayerDependencyTests.Application_DoesNotDependOnInfrastructureOrHosts`.
+
+### 6.2 Caching convention (C.1b, approved 2026-11-28)
+
+The first Redis cache (Student academic browsing) sets the convention for later caches:
+
+- **Redis is a cache only.** Every Redis failure (not connected, timeout, error, unreadable or malformed value) is a
+  miss, and the request reads the database. A cache never decides access and never holds the only copy of anything.
+- **Never cache authorization:** no Student status, email verification, roles, permissions or class access. Cache
+  only results that are the same for every caller allowed to see them, and check every hit again against the
+  request's own scope. Never cache not-found or out-of-scope answers, and keep every cached value bounded (pages, size
+  limit).
+- **Invalidation is durable and transactional.** A cache key includes a generation token stored in PostgreSQL
+  (`platform.settings`, through the Platform-owned `ICacheGenerationStore`). Each write that can change a cached result
+  replaces the token inside its own transaction, so the token and the data commit or roll back together. Readers read
+  the token once per request. An entry written under an older token is unreachable, even if Redis was unavailable
+  during the write and comes back with its old entries. There is no post-commit Redis invalidation, and the TTL is
+  memory cleanup only, never a correctness guarantee.
+- **Out-of-band changes:** the API rotates the token at startup (covering migrations and deployments). A manual SQL
+  change to cached data needs a manual rotation (`backend/README.md`).
+- **Layering:** the rules (key dimensions, cacheable pages, scope re-check) are pure Application code; the Redis input
+  and output and the decorator are in Infrastructure; settings are validated options, and caches are off unless an
+  environment explicitly enables them.
 
 ## 7. API Conventions
 

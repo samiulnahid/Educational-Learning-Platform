@@ -5,6 +5,7 @@ using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Results;
 using LearningPlatform.Application.Identity.Authentication;
 using LearningPlatform.Application.Identity.Authorization;
+using LearningPlatform.Application.Platform.CacheGenerations;
 using LearningPlatform.Contracts.Academic;
 using LearningPlatform.Contracts.Common;
 using LearningPlatform.Domain.Academic;
@@ -67,7 +68,8 @@ public sealed class CreateNodeHandler(
     IAcademicNodeRepository nodes,
     HierarchyCommands commands,
     IAuditLog auditLog,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    ICacheGenerationStore cacheGenerations)
 {
     public async Task<Result<AcademicNodeDetailResponse>> HandleAsync(
         AcademicNodeKind childKind, Guid parentId, CreateAcademicNodeRequest request, CancellationToken cancellationToken = default)
@@ -126,6 +128,8 @@ public sealed class CreateNodeHandler(
                     ["displayOrder"] = node.DisplayOrder,
                 },
             });
+            // C.1b: the Student browsing cache generation changes in this transaction, together with the data.
+            await cacheGenerations.RotateAsync(CacheGeneration.StudentAcademic, token);
             return TransactionOutcome<Result<Guid>>.Commit(node.Id);
         }, cancellationToken);
 
@@ -413,7 +417,8 @@ public sealed class ReorderNodesHandler(
     HierarchyCommands commands,
     IAuditLog auditLog,
     ICurrentUser currentUser,
-    AcademicLanguageContextProvider languageContext)
+    AcademicLanguageContextProvider languageContext,
+    ICacheGenerationStore cacheGenerations)
 {
     public async Task<Result<PagedResponse<AcademicNodeSummaryResponse>>> HandleAsync(
         AcademicNodeKind childKind, Guid parentId, ReorderAcademicNodesRequest request, CancellationToken cancellationToken = default)
@@ -489,6 +494,9 @@ public sealed class ReorderNodesHandler(
                 },
                 Changes = new Dictionary<string, object?> { ["ids"] = request.Items.Select(item => item.Id).ToArray() },
             });
+
+            // C.1b: the Student browsing cache generation changes in this transaction, together with the data.
+            await cacheGenerations.RotateAsync(CacheGeneration.StudentAcademic, token);
             return TransactionOutcome<Result>.Commit(Result.Success());
         }, cancellationToken);
 
