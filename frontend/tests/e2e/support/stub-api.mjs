@@ -37,7 +37,7 @@ import { createServer } from "node:http";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 
 import { DEFAULT_E2E_PORT, DEFAULT_STUB_API_PORT, resolvePort } from "../../../scripts/ports.mjs";
-import { createAcademicStub } from "./stub-academic.mjs";
+import { createAcademicStub, createStudentAcademicStub } from "./stub-academic.mjs";
 import { createClassAccessStub } from "./stub-class-access.mjs";
 
 if (process.env.LP_STUB_API !== "test-only") {
@@ -1231,6 +1231,11 @@ async function control(req, res, url) {
             : undefined;
       return view ? send(res, 200, view) : problem(res, 404, "stub.not_found");
     }
+    if (req.method === "POST" && what === "academic-tree" && !roleName) {
+      const tree = (await readJson(req)) ?? {};
+      if (!Array.isArray(tree.subjects)) return problem(res, 400, "stub.invalid");
+      return send(res, 200, studentAcademic.seed(decodeURIComponent(id), tree));
+    }
     if (req.method === "POST" && what === "faults" && !roleName) {
       const fault = (await readJson(req)) ?? {};
       if (!fault.method || !fault.path || !FAULT_ACTIONS.includes(fault.action)) {
@@ -1273,6 +1278,16 @@ const classAccess = createClassAccessStub({
   send,
   problem,
   readJson,
+});
+
+// C.1c: Student academic browsing (stub-academic.mjs), scoped by the class-access stub's effective classes.
+const studentAcademic = createStudentAcademicStub({
+  worldOf,
+  users,
+  sessionFromAccess,
+  approvedClassIdsOf: (user) => classAccess.meFields(user)?.approvedClassIds ?? [],
+  send,
+  problem,
 });
 
 async function handle(req, res) {
@@ -1330,23 +1345,29 @@ async function handle(req, res) {
   const academicPath = url.pathname.startsWith("/api/v1/academic/");
   // S4.4: the user list and class access (stub-class-access.mjs).
   const classAccessPath = classAccess.isPath(url.pathname);
+  // C.1c: Student academic browsing.
+  const studentAcademicPath = studentAcademic.isPath(url.pathname);
   const route = academicPath
     ? (target) => academic(req, target, cookies, url)
-    : classAccessPath
-      ? (target) => classAccess.handle(req, target, cookies, url)
-      : req.method === "PUT" && roleMatch
-        ? (target) => updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
-        : req.method === "GET" && auditMatch
+    : studentAcademicPath
+      ? (target) => studentAcademic.handle(req, target, cookies, url)
+      : classAccessPath
+        ? (target) => classAccess.handle(req, target, cookies, url)
+        : req.method === "PUT" && roleMatch
           ? (target) =>
-              auditMatch[1] === undefined
-                ? listAuditLogs(req, target, cookies, url)
-                : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
-          : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
+              updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
+          : req.method === "GET" && auditMatch
+            ? (target) =>
+                auditMatch[1] === undefined
+                  ? listAuditLogs(req, target, cookies, url)
+                  : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
+            : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
   if (fault && (await applyFault(fault, req, res, route))) return;
   if (
     (req.method === "PUT" && roleMatch) ||
     (req.method === "GET" && auditMatch) ||
     academicPath ||
+    studentAcademicPath ||
     classAccessPath
   ) {
     return route(res);

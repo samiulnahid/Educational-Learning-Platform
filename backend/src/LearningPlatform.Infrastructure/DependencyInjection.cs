@@ -85,6 +85,9 @@ public static class DependencyInjection
         services.AddScoped<IAcademicNodeRepository, AcademicNodeRepository>();
         services.AddScoped<IAcademicReadQueries, AcademicReadQueries>();
 
+        // C.1a: the visible academic tree (Student browsing, level by level, scope in SQL; no cache).
+        services.AddScoped<IAcademicTreeReader, AcademicTreeReader>();
+
         // S4.2: the reads of the real class scope (ClassAccessService, registered by AddApplication). The development
         // implementation that gave every signed-in session every class is removed (constraint 10).
         services.AddScoped<Application.Identity.Authorization.IClassAccessReadQueries, ClassAccessReadQueries>();

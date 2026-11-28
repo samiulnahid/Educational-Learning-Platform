@@ -333,7 +333,8 @@ function NodeRow({ item }: { item: NodeSummary }) {
   );
 }
 
-function Paging({
+/** Previous/next paging of an academic list (also used by Student browsing). */
+export function Paging({
   page,
   pages,
   total,
@@ -355,6 +356,7 @@ function Paging({
         size="sm"
         disabled={page <= 1}
         onClick={() => onPage(page - 1)}
+        className="focus-visible:ring-ring"
       >
         {t("previous")}
       </Button>
@@ -367,6 +369,7 @@ function Paging({
         size="sm"
         disabled={page >= pages}
         onClick={() => onPage(page + 1)}
+        className="focus-visible:ring-ring"
       >
         {t("next")}
       </Button>

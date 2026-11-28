@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 
 type PageHeaderProps = {
-  title: string;
+  /** Usually a string; a node lets a title carry its own `lang` (e.g. a subject name in its content language). */
+  title: ReactNode;
   description?: ReactNode;
   /** Buttons or links aligned to the end of the header (wraps below the title on small screens). */
   actions?: ReactNode;
