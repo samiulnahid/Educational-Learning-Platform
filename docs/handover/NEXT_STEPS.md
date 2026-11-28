@@ -1,4 +1,4 @@
-# Next Steps (updated 2026-11-27: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, uncommitted; C.1b and free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
+# Next Steps (updated 2026-11-27: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, committed on `feature/s4-student-class-access` (`052a6cc`, `97f13af`, `8a4c803`; PR #2); C.1b and free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
@@ -74,8 +74,8 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 
 ## 3. Future roadmap (do not start any of these without approval)
 
-**Current position (2026-11-27):** **Student academic browsing, the first slice of workstream C, is implemented and verified, uncommitted on `feature/s4-student-class-access`.** It covers C.1a (backend API), C.1c (frontend) and C.1d (final verification); the module record is in [academic-structure.md](../modules/academic-structure.md) §10, and the results are in PROJECT_STATUS "Student academic browsing".
-- **Do not plan or implement it again.** Committing it needs the owner's approval.
+**Current position (2026-11-27):** **Student academic browsing, the first slice of workstream C, is implemented and verified. Committed on `feature/s4-student-class-access` (`052a6cc`, `97f13af`, `8a4c803`; PR #2).** It covers C.1a (backend API), C.1c (frontend) and C.1d (final verification); the module record is in [academic-structure.md](../modules/academic-structure.md) §10, and the results are in PROJECT_STATUS "Student academic browsing".
+- **Do not plan or implement it again.** Merging PR #2 needs the owner's approval.
 - **Next, each only with its own approval:** C.1b (the Redis tree cache, not started); then, by the approved plan, C0 (after OB-36–OB-40) and R (blocked as below).
 - **Free preview lessons:** an approved future requirement of C0 and L2/L3; not started.
 - **Testcontainers:** the integration tests now publish container ports on `127.0.0.1` only. Ryuk, Testcontainers' cleanup container, still publishes on all interfaces unless it is disabled for a run (`backend/README.md`, "Testcontainers isolation").

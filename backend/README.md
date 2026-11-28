@@ -287,8 +287,11 @@ dotnet run --project src/LearningPlatform.Worker
 - **Cleanup when Ryuk is disabled:** each test class's factory removes its own containers when it is disposed, but an
   interrupted run (Ctrl+C, a crash, a closed terminal) can leave containers and their anonymous data volumes behind.
   - Check with `docker ps -a --filter label=org.testcontainers=true`.
-  - Remove only those, together with their anonymous volumes:
-    `docker ps -aq --filter label=org.testcontainers=true | xargs -r docker rm -f -v`.
+  - Remove only those, together with their anonymous volumes. These commands delete only containers labelled
+    `org.testcontainers=true` and the anonymous data volumes attached to them (`-v`); they touch no other container
+    and no named volume.
+    - Bash: `docker ps -aq --filter label=org.testcontainers=true | xargs -r docker rm -f -v`
+    - PowerShell: `docker ps -aq --filter label=org.testcontainers=true | ForEach-Object { docker rm -f -v $_ }`
   - **Never** use `docker volume prune`, `docker system prune` or `docker compose down -v`; they can delete the
     project's persistent volumes (`learning-platform_*`).
 
