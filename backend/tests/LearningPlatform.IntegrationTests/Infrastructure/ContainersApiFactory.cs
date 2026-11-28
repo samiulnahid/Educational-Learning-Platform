@@ -21,15 +21,36 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     public const string PostgresImage = "postgres:18.6-alpine";
     public const string RedisImage = "redis:8.10.3-alpine";
 
+    /// <summary>The only host interface the test containers' ports are published on (never all interfaces).</summary>
+    public const string LoopbackHostIp = "127.0.0.1";
+
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(PostgresImage)
         .WithDatabase("learning_platform_tests")
+        .WithCreateParameterModifier(PublishOnLoopbackOnly)
         .Build();
 
     private readonly RedisContainer? _redis;
 
     public ContainersApiFactory()
     {
-        _redis = StartRedis ? new RedisBuilder(RedisImage).Build() : null;
+        _redis = StartRedis
+            ? new RedisBuilder(RedisImage).WithCreateParameterModifier(PublishOnLoopbackOnly).Build()
+            : null;
+    }
+
+    /// <summary>
+    /// Publishes every port of a test container on <see cref="LoopbackHostIp"/> only. Testcontainers' port API has no
+    /// host-IP parameter, so the Docker create parameters are adjusted after the builder's own configuration.
+    /// </summary>
+    private static void PublishOnLoopbackOnly(Docker.DotNet.Models.CreateContainerParameters parameters)
+    {
+        foreach (var bindings in parameters.HostConfig?.PortBindings?.Values ?? [])
+        {
+            foreach (var binding in bindings)
+            {
+                binding.HostIP = LoopbackHostIp;
+            }
+        }
     }
 
     /// <summary>

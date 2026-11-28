@@ -560,3 +560,252 @@ export function createAcademicStub({
     return problem(res, 404, "stub.not_found");
   };
 }
+
+// ---- Student academic browsing (C.1a contract, C.1c) -----------------------------------------------------
+
+/**
+ * TEST-ONLY: `/api/v1/me/academic/…` for the stub API, mirroring the real C.1a contract the frontend
+ * relies on: Student role only (401 without a session, 403 for every other role), the Student's
+ * effective approved classes only (`approvedClassIdsOf`, the class-access stub's copy of the server
+ * rule), paging validation (`page` ≥ 1, `pageSize` 1–100: 400 `validation.failed`), visibility (an item
+ * and every ancestor Published, not deleted, with a translation in the Student fallback chain: the
+ * interface language, then the platform default and edition language `bn`), exact counts, display
+ * order then id, at most 100 subtopics per topic, the shown text only (`name`, `description`,
+ * `language`, `isFallback`) and the same 404 codes for missing, hidden and out-of-scope items. It reads
+ * the same per-world academic store as the administration stub above. Not production code.
+ */
+export function createStudentAcademicStub({
+  worldOf,
+  users,
+  sessionFromAccess,
+  approvedClassIdsOf,
+  send,
+  problem,
+}) {
+  const nodesOf = (worldName) => {
+    const world = worldOf(worldName);
+    world.academic ??= { nodes: new Map() };
+    return world.academic.nodes;
+  };
+
+  const sorted = (nodes) =>
+    nodes.sort((a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id));
+
+  /** The shown text in the Student fallback chain, or undefined (then the item is not visible). */
+  const textOf = (node, language) => {
+    for (const candidate of [...new Set([language, "bn"])]) {
+      const translation = node.translations[candidate];
+      if (translation) {
+        return {
+          name: translation.name,
+          description: translation.description ?? null,
+          language: candidate,
+          isFallback: candidate !== language,
+        };
+      }
+    }
+    return undefined;
+  };
+
+  function visible(nodes, node, approved, language) {
+    if (!node || node.deleted || node.status !== "Published" || !textOf(node, language))
+      return false;
+    if (node.kind === "Subject") return approved.includes(node.classId);
+    return visible(nodes, nodes.get(node.parentId), approved, language);
+  }
+
+  const childrenOf = (nodes, parentId, kind, approved, language) =>
+    sorted(
+      [...nodes.values()].filter(
+        (node) =>
+          node.kind === kind &&
+          node.parentId === parentId &&
+          visible(nodes, node, approved, language),
+      ),
+    );
+
+  function paging(res, query) {
+    const page = Number(query.get("page") ?? 1);
+    const pageSize = Number(query.get("pageSize") ?? 20);
+    const errors = {};
+    if (!Number.isInteger(page) || page < 1) errors.page = ["'page' must be at least 1."];
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100)
+      errors.pageSize = ["'pageSize' must be between 1 and 100."];
+    if (Object.keys(errors).length > 0) {
+      send(res, 400, {
+        status: 400,
+        title: "validation.failed",
+        code: "validation.failed",
+        errors,
+      });
+      return undefined;
+    }
+    return { page, pageSize };
+  }
+
+  const paged = (items, { page, pageSize }, map) => ({
+    items: items.slice((page - 1) * pageSize, page * pageSize).map(map),
+    page,
+    pageSize,
+    totalCount: items.length,
+    totalPages: Math.ceil(items.length / pageSize),
+  });
+
+  const gradeOf = (classId) => CLASSES.find((schoolClass) => schoolClass.id === classId)?.grade;
+
+  async function handle(req, res, cookies, url) {
+    const session = sessionFromAccess(cookies);
+    if (!session) return problem(res, 401, "auth.unauthenticated");
+    const user = users.get(session.userId);
+    if (user.role !== "Student") return problem(res, 403, "auth.forbidden");
+    if (req.method !== "GET") return problem(res, 404, "stub.not_found");
+    const segments = url.pathname
+      .replace("/api/v1/me/academic/", "")
+      .split("/")
+      .map(decodeURIComponent);
+    const listRoute =
+      (segments[0] === "classes" && (segments.length === 1 || segments[2] === "subjects")) ||
+      (segments[0] === "subjects" && segments[2] === "chapters") ||
+      (segments[0] === "chapters" && segments[2] === "topics");
+    const range = listRoute ? paging(res, url.searchParams) : { page: 1, pageSize: 20 };
+    if (!range) return;
+
+    const approved = approvedClassIdsOf(user);
+    const nodes = nodesOf(user.world);
+    const language = String(req.headers["accept-language"] ?? "bn").startsWith("en") ? "en" : "bn";
+    const text = (node) => textOf(node, language);
+
+    if (segments[0] === "classes" && segments.length === 1) {
+      const classes = CLASSES.filter((schoolClass) => approved.includes(schoolClass.id));
+      return send(
+        res,
+        200,
+        paged(classes, range, (schoolClass) => ({ id: schoolClass.id, grade: schoolClass.grade })),
+      );
+    }
+    if (segments[0] === "classes" && segments[2] === "subjects" && segments.length === 3) {
+      if (!approved.includes(segments[1])) return problem(res, 404, "academic.class.not_found");
+      const subjects = sorted(
+        [...nodes.values()].filter(
+          (node) =>
+            node.kind === "Subject" &&
+            node.classId === segments[1] &&
+            visible(nodes, node, approved, language),
+        ),
+      );
+      return send(
+        res,
+        200,
+        paged(subjects, range, (node) => ({
+          id: node.id,
+          classId: node.classId,
+          text: text(node),
+          groups: node.groups,
+        })),
+      );
+    }
+    if (
+      segments[0] === "subjects" &&
+      (segments.length === 2 || (segments.length === 3 && segments[2] === "chapters"))
+    ) {
+      const subject = nodes.get(segments[1]);
+      if (subject?.kind !== "Subject" || !visible(nodes, subject, approved, language))
+        return problem(res, 404, "academic.subject.not_found");
+      if (segments.length === 2) {
+        return send(res, 200, {
+          id: subject.id,
+          classId: subject.classId,
+          classGrade: gradeOf(subject.classId),
+          text: text(subject),
+          groups: subject.groups,
+        });
+      }
+      const chapters = childrenOf(nodes, subject.id, "Chapter", approved, language);
+      return send(
+        res,
+        200,
+        paged(chapters, range, (node) => ({ id: node.id, text: text(node) })),
+      );
+    }
+    if (
+      segments[0] === "chapters" &&
+      (segments.length === 2 || (segments.length === 3 && segments[2] === "topics"))
+    ) {
+      const chapter = nodes.get(segments[1]);
+      if (chapter?.kind !== "Chapter" || !visible(nodes, chapter, approved, language))
+        return problem(res, 404, "academic.chapter.not_found");
+      const subject = nodes.get(chapter.parentId);
+      if (segments.length === 2) {
+        return send(res, 200, {
+          id: chapter.id,
+          text: text(chapter),
+          subjectId: subject.id,
+          subjectText: text(subject),
+          classId: subject.classId,
+          classGrade: gradeOf(subject.classId),
+        });
+      }
+      const topics = childrenOf(nodes, chapter.id, "Topic", approved, language);
+      return send(
+        res,
+        200,
+        paged(topics, range, (topic) => ({
+          id: topic.id,
+          text: text(topic),
+          subtopics: childrenOf(nodes, topic.id, "Subtopic", approved, language)
+            .slice(0, MAX_CHILDREN)
+            .map((subtopic) => ({ id: subtopic.id, text: text(subtopic) })),
+        })),
+      );
+    }
+    return problem(res, 404, "stub.not_found");
+  }
+
+  /**
+   * Test setup, like direct SQL: writes a tree into a world's academic store. Each node: `names`
+   * ({ bn, en }; leave a language out to leave it untranslated), optional `status` (default
+   * Published), `order`, `groups` and `classId` (subjects), and its children (`chapters`, `topics`,
+   * `subtopics`). Returns the same tree with the new ids.
+   */
+  function seed(worldName, tree) {
+    const nodes = nodesOf(worldName);
+    const now = new Date().toISOString();
+    const add = (kind, spec, parent, index) => {
+      const status = spec.status ?? "Published";
+      const node = {
+        id: randomUUID(),
+        kind,
+        classId: kind === "Subject" ? spec.classId : parent.classId,
+        parentId: parent?.id ?? null,
+        code: kind === "Subject" ? (spec.code ?? `S${nodes.size + 1}`) : null,
+        groups: kind === "Subject" ? (spec.groups ?? []) : [],
+        displayOrder: spec.order ?? index + 1,
+        status,
+        deleted: false,
+        createdAt: now,
+        updatedAt: null,
+        publishedAt: status === "Published" ? now : null,
+        firstPublishedAt: status === "Draft" ? null : now,
+        version: nextVersion(),
+        translations: Object.fromEntries(
+          Object.entries(spec.names ?? {}).map(([language, name]) => [
+            language,
+            { name, description: spec.descriptions?.[language] ?? null, version: nextVersion() },
+          ]),
+        ),
+      };
+      nodes.set(node.id, node);
+      const child = CHILD[kind];
+      const key = child ? `${child.toLowerCase()}s` : undefined;
+      return {
+        id: node.id,
+        ...(key
+          ? { [key]: (spec[key] ?? []).map((childSpec, i) => add(child, childSpec, node, i)) }
+          : {}),
+      };
+    };
+    return { subjects: (tree.subjects ?? []).map((spec, i) => add("Subject", spec, undefined, i)) };
+  }
+
+  return { handle, seed, isPath: (path) => path.startsWith("/api/v1/me/academic/") };
+}

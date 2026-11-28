@@ -52,15 +52,17 @@ Expected **at the pause (before A2):** `learning_platform|18.6`, the two migrati
 
 Expected **since S1.8b A2–A5 (2026-11-11):** `learning_platform|18.6`, **three** migrations (the two above and `20261105062942_Identity_SessionSecurityStamp`) and `1` user (the SuperAdmin).
 
+Expected **since 2026-11-23 (post-S4 merge):** `learning_platform|18.6`, **nine** migrations (from `20261104040248_Platform_AddLanguagesAndSettings` to `20261119114059_Identity_ClassAccess`) and `1` user (the SuperAdmin).
+
 ## 5. Start the API and the frontend
 
 Start the API or the frontend only for an approved step (see [NEXT_STEPS.md](NEXT_STEPS.md)). The Worker is not started in S1.8b. During S1.8b the owner starts and stops them in their own terminals. The commands are:
 
-| What | Command (repository root) | Equivalent | URL |
-|---|---|---|---|
-| API | `npm run api` | `cd backend && dotnet run --project src/LearningPlatform.API --launch-profile http` | http://localhost:15080 (Swagger `/swagger`, `/health/ready`) |
-| Worker | `npm run worker` | `cd backend && dotnet run --project src/LearningPlatform.Worker` | – (needs connection strings: its User Secrets have none) |
-| Frontend dev | `npm run web` | `cd frontend && npm run dev` | http://localhost:15300 |
+| What         | Command (repository root) | Equivalent                                                                          | URL                                                          |
+| ------------ | ------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| API          | `npm run api`             | `cd backend && dotnet run --project src/LearningPlatform.API --launch-profile http` | http://localhost:15080 (Swagger `/swagger`, `/health/ready`) |
+| Worker       | `npm run worker`          | `cd backend && dotnet run --project src/LearningPlatform.Worker`                    | – (needs connection strings: its User Secrets have none)     |
+| Frontend dev | `npm run web`             | `cd frontend && npm run dev`                                                        | http://localhost:15300                                       |
 
 The API reads its connection strings, JWT key and certificate from **User Secrets** (Development). It never applies migrations by itself. Use `localhost`, never `127.0.0.1`, in the browser (CORS compares exact origins: 15300 and 15400 are allowed).
 
@@ -68,14 +70,14 @@ Quick anonymous checks once the API runs: `curl http://localhost:15080/health/li
 
 ## 6. Run tests
 
-| Suite | Command | Needs |
-|---|---|---|
-| Backend build | `cd backend && dotnet restore && dotnet build` | – (warnings are errors) |
-| Backend tests | `cd backend && dotnet test` (or `npm run test:backend`) | **Docker running** (Testcontainers starts its own disposable PostgreSQL/Redis; it does not touch the project database) |
-| Static checks | `npm run check` | – |
-| Frontend unit | `cd frontend && npm run test:unit` | – |
-| Frontend e2e | `cd frontend && npm run test:e2e` (or `npm run test:frontend`) | nothing else: starts the test-only stub API (15480) and the e2e server (15400) itself |
-| Frontend ↔ real API | `cd frontend && npm run test:e2e:api` (the root has the same script name) | the API running on 15080 (anonymous reads only) |
+| Suite               | Command                                                                   | Needs                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Backend build       | `cd backend && dotnet restore && dotnet build`                            | – (warnings are errors)                                                                                                |
+| Backend tests       | `cd backend && dotnet test` (or `npm run test:backend`)                   | **Docker running** (Testcontainers starts its own disposable PostgreSQL/Redis; it does not touch the project database) |
+| Static checks       | `npm run check`                                                           | –                                                                                                                      |
+| Frontend unit       | `cd frontend && npm run test:unit`                                        | –                                                                                                                      |
+| Frontend e2e        | `cd frontend && npm run test:e2e` (or `npm run test:frontend`)            | nothing else: starts the test-only stub API (15480) and the e2e server (15400) itself                                  |
+| Frontend ↔ real API | `cd frontend && npm run test:e2e:api` (the root has the same script name) | the API running on 15080 (anonymous reads only)                                                                        |
 
 First time on a machine: `cd frontend && npx playwright install chromium`.
 
@@ -102,7 +104,7 @@ npm run infra:stop
 1. Open VS Code on `D:\My Dream\Educational-Learning-Platform`.
 2. Start Docker Desktop and wait for "Engine running" (§1).
 3. `npm run infra:up` (§2), then `npm run infra:ps` (§3): both services `healthy`.
-4. Run the read-only check in §4 and compare it with the expected state there (since 2026-11-11: 3 migrations and 1 user).
+4. Run the read-only check in §4 and compare it with the expected state there (since 2026-11-23: 9 migrations and 1 user).
 5. Check the backups (§10.3) and `git status` (read-only).
 6. **Do not** start the API or apply anything without an approved step. Current state and next steps: [PROJECT_STATUS.md](../../PROJECT_STATUS.md) and [NEXT_STEPS.md](NEXT_STEPS.md). (`SESSION_CONTINUATION_PROMPT.md` is a superseded 2026-11-07 snapshot.)
 
@@ -131,15 +133,18 @@ set +C
 
 ### 10.3 Existing backups
 
-| File | Size | SHA256 |
-|---|---|---|
-| `D:\My Dream\backups\learning-platform\learning_platform-pre-S1.8b-20261107T022454Z.dump` | 33,373 bytes | `799C0A7D8D5D1A1727710531BE84506F461C8D4197BCC9FA85E6C35627D0859D` |
-| `D:\My Dream\backups\learning-platform\S1.8b-migration-Identity_Initial-to-Identity_SessionSecurityStamp.sql` (migration SQL, not a backup) | 786 bytes | `B9F9AE776B396C7AF9BFFACF37B8D955D7EA51B783B4A87335168EAF74D88FC0` |
-| `D:\My Dream\backups\learning-platform\learning_platform-post-A2-pre-A3-20261111T140353Z.dump` (after A2, before the bootstrap; 3 migrations, 0 users) | 33,564 bytes | `0AA6783560ED4006C7BF70B9AF388539BB884958A7BC78BD7C082470D2850A15` |
-| `D:\My Dream\backups\learning-platform\learning_platform-pre-M1-20261112T041244Z.dump` (before M1: 3 migrations, 1 SuperAdmin) | 35,495 bytes | `F8A3E7EDFBC473D8C8D1624481BE8015036999D6F091A0AA1C0CAEF04B9C950A` |
-| `D:\My Dream\backups\learning-platform\learning_platform-post-M1-20261112T042141Z.dump` (after M1: 4 migrations, 0 role-permission mappings) | 39,995 bytes | `F013C630B6B789B219591643C0A4E12A2FB11A749363EF1BDF074E0A9DC9880A` |
+| File                                                                                                                                                               | Size         | SHA256                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ | ------------------------------------------------------------------ |
+| `D:\My Dream\backups\learning-platform\learning_platform-pre-S1.8b-20261107T022454Z.dump`                                                                          | 33,373 bytes | `799C0A7D8D5D1A1727710531BE84506F461C8D4197BCC9FA85E6C35627D0859D` |
+| `D:\My Dream\backups\learning-platform\S1.8b-migration-Identity_Initial-to-Identity_SessionSecurityStamp.sql` (migration SQL, not a backup)                        | 786 bytes    | `B9F9AE776B396C7AF9BFFACF37B8D955D7EA51B783B4A87335168EAF74D88FC0` |
+| `D:\My Dream\backups\learning-platform\learning_platform-post-A2-pre-A3-20261111T140353Z.dump` (after A2, before the bootstrap; 3 migrations, 0 users)             | 33,564 bytes | `0AA6783560ED4006C7BF70B9AF388539BB884958A7BC78BD7C082470D2850A15` |
+| `D:\My Dream\backups\learning-platform\learning_platform-pre-M1-20261112T041244Z.dump` (before M1: 3 migrations, 1 SuperAdmin)                                     | 35,495 bytes | `F8A3E7EDFBC473D8C8D1624481BE8015036999D6F091A0AA1C0CAEF04B9C950A` |
+| `D:\My Dream\backups\learning-platform\learning_platform-post-M1-20261112T042141Z.dump` (after M1: 4 migrations, 0 role-permission mappings)                       | 39,995 bytes | `F013C630B6B789B219591643C0A4E12A2FB11A749363EF1BDF074E0A9DC9880A` |
+| `D:\My Dream\backups\learning-platform\learning_platform-pre-M2-20261123T112654Z.dump` (2026-11-23, before M2, M3, OB-59, M4a and M4b: 4 migrations, 1 SuperAdmin) | 41,007 bytes | `DB0291E25BEF9EDCCAAB74AABE6A623E9D65E7713A066FC74FC3E1DC8D7B0AEC` |
 
 Both M1 backups (2026-11-12) were verified with the `PGDMP` signature and `pg_restore --list`. The pre-M1 backup was additionally restored into a disposable PostgreSQL 18.6 container (`--network none`) and compared with the original: migration history, row counts, per-table content hashes and the object inventory were identical.
+
+The pre-M2 backup (2026-11-23) was verified with the `PGDMP` signature and `pg_restore --list` (95 entries), and restored into a disposable PostgreSQL 18.6 container (`--network none`, tmpfs): the migration history (4 entries) and all 16 tables' row counts and content hashes were identical; the schema was identical apart from the CHECK-expression rendering (NEXT_STEPS C8).
 
 Check them with PowerShell: `Get-FileHash -Algorithm SHA256 "D:\My Dream\backups\learning-platform\*"`.
 

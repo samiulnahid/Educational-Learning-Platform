@@ -146,6 +146,18 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   class-access API are refused and the Student's own `studentClassAccess`. The SuperAdmin spec (which runs last,
   because a suspension ends the fake Marketing account's sessions) assigns that account a class on the page, suspends
   and reactivates it through the real API, checks the effective classes and the audit trail, and restores both.
+- C.1d: `real-api-student-academic.spec.ts` checks Student academic browsing end to end against the real API, with
+  nothing mocked.
+  - **Fixture:** the fake SuperAdmin publishes a small test tree through the real admin API and approves one class
+    for the fake Student, restoring the Student's previous classes afterwards.
+  - **API checks:** approved and published items only, exact counts, the chapter-detail route, `no-store`, the
+    translation fallback, paging, and `404` for an unapproved class and its items.
+  - **Page checks:** the Student pages in English and Bangla, with topics loaded per chapter.
+  - **Access checks:** `403` for AcademicAdmin and Marketing, revoked access, and sign-out.
+  - **Sign-in wait:** before its four sign-ins it **waits about 61 seconds**, one fixed window of the API's per-IP
+    sign-in limit. The roles spec just before it uses most of a window, and the wait keeps it and the SuperAdmin spec
+    after it within the limit. A complete `test:e2e:api` run now takes **about 3.4 minutes** (approximate; it depends
+    on the machine and the build).
 - Known stub limitation (S4.4, owner decision D-6): the academic stub applies no class scope (any AcademicAdmin
   sees every class). Stub specs therefore make no class-scope security claims; the real-API academic spec checks
   the server's scope (the AcademicAdmin's own class list, and `404` for an unassigned class).

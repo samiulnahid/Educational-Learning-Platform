@@ -61,7 +61,7 @@ export function ErrorState({
       {onRetry || actions ? (
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {onRetry ? (
-            <Button onClick={onRetry}>
+            <Button onClick={onRetry} className="focus-visible:ring-ring">
               <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
               {t("actions.tryAgain")}
             </Button>

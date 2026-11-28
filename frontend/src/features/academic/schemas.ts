@@ -58,7 +58,7 @@ const detailSchema = z.object({
   ),
 });
 
-const pageOf = <T extends z.ZodType>(item: T) =>
+export const pageOf = <T extends z.ZodType>(item: T) =>
   z.object({
     items: z.array(item),
     page: z.number().int(),
@@ -99,7 +99,7 @@ export const parseClasses = (data: unknown) =>
 export const parseEditions = (data: unknown) =>
   parseOrThrow(pageOf(editionSchema), data) as Page<EditionResponse>;
 
-function parseOrThrow<T>(schema: z.ZodType<T>, data: unknown): T {
+export function parseOrThrow<T>(schema: z.ZodType<T>, data: unknown): T {
   const result = schema.safeParse(data);
   if (result.success) return result.data;
   throw new ApiError({

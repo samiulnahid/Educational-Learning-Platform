@@ -1,6 +1,7 @@
 using FluentValidation;
 using LearningPlatform.Application.Academic.Common;
 using LearningPlatform.Application.Academic.Hierarchy;
+using LearningPlatform.Application.Academic.StudentBrowsing;
 using LearningPlatform.Application.Academic.Subjects;
 using LearningPlatform.Application.Audit.AuditLogs;
 using LearningPlatform.Application.Identity.Authentication.Login;
@@ -92,6 +93,15 @@ public static class DependencyInjection
         services.AddScoped<RemoveSubjectTranslationHandler>();
         services.AddScoped<SubjectLifecycleHandler>();
         services.AddScoped<ReorderSubjectsHandler>();
+
+        // C.1a: Student academic browsing (read-only, the signed-in Student's approved classes only).
+        services.AddScoped<StudentClassScope>();
+        services.AddScoped<ListMyClassesHandler>();
+        services.AddScoped<ListMySubjectsHandler>();
+        services.AddScoped<GetMySubjectHandler>();
+        services.AddScoped<ListMyChaptersHandler>();
+        services.AddScoped<GetMyChapterHandler>();
+        services.AddScoped<ListMyTopicsHandler>();
 
         // L1.2b: chapters, topics and subtopics.
         services.AddScoped<HierarchyCommands>();

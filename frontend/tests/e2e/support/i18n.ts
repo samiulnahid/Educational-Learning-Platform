@@ -11,6 +11,7 @@ import bnNavigation from "../../../messages/bn/navigation.json";
 import bnPanels from "../../../messages/bn/panels.json";
 import bnPublic from "../../../messages/bn/public.json";
 import bnRoles from "../../../messages/bn/roles.json";
+import bnStudentAcademic from "../../../messages/bn/studentAcademic.json";
 import enAcademic from "../../../messages/en/academic.json";
 import enAccount from "../../../messages/en/account.json";
 import enAudit from "../../../messages/en/audit.json";
@@ -22,6 +23,7 @@ import enNavigation from "../../../messages/en/navigation.json";
 import enPanels from "../../../messages/en/panels.json";
 import enPublic from "../../../messages/en/public.json";
 import enRoles from "../../../messages/en/roles.json";
+import enStudentAcademic from "../../../messages/en/studentAcademic.json";
 
 /** Shared helpers for the e2e specs that run in both languages. */
 
@@ -42,6 +44,7 @@ export const catalogs = {
     panels: bnPanels,
     public: bnPublic,
     roles: bnRoles,
+    studentAcademic: bnStudentAcademic,
   },
   en: {
     academic: enAcademic,
@@ -55,6 +58,7 @@ export const catalogs = {
     panels: enPanels,
     public: enPublic,
     roles: enRoles,
+    studentAcademic: enStudentAcademic,
   },
 };
 

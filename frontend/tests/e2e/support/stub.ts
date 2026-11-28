@@ -272,6 +272,35 @@ export const setClassAccess = (
     access,
   );
 
+// ---- Student academic browsing (C.1c) --------------------------------------------------------------
+
+/** A node of a seeded academic tree (test setup): published by default, with names per language. */
+export type SeedNode = {
+  names: { bn?: string; en?: string };
+  descriptions?: { bn?: string; en?: string };
+  status?: "Draft" | "Published" | "Archived";
+  order?: number;
+};
+export type SeedSubtopic = SeedNode;
+export type SeedTopic = SeedNode & { subtopics?: SeedSubtopic[] };
+export type SeedChapter = SeedNode & { topics?: SeedTopic[] };
+export type SeedSubject = SeedNode & {
+  code?: string;
+  classId: string;
+  groups?: string[];
+  chapters?: SeedChapter[];
+};
+export type SeededTree = {
+  subjects: {
+    id: string;
+    chapters: { id: string; topics: { id: string; subtopics: { id: string }[] }[] }[];
+  }[];
+};
+
+/** Writes an academic tree into a world (test setup, like direct SQL) and returns the new ids. */
+export const seedAcademicTree = (world: string, subjects: SeedSubject[]) =>
+  call<SeededTree>("POST", `/worlds/${encodeURIComponent(world)}/academic-tree`, { subjects });
+
 /** A user's stored class access as the stub API answers it. */
 export const classAccessIn = (world: string, userId: string) =>
   call<StubClassAccess>(

@@ -1,0 +1,47 @@
+{
+  "classes": {
+    "metaTitle": "My classes",
+    "title": "My classes",
+    "description": "Choose a class to see its subjects.",
+    "listLabel": "Your classes",
+    "open": "See the subjects",
+    "emptyTitle": "You do not have class access yet",
+    "emptyDescription": "Your classes will appear here after an Academic Admin approves your class access. If you think a class is missing, please contact an Academic Admin."
+  },
+  "class": {
+    "metaTitle": "Subjects",
+    "description": "Choose a subject to see its chapters.",
+    "subjectsHeading": "Subjects",
+    "subjectsLabel": "Subjects of {class}",
+    "emptyTitle": "No subjects yet",
+    "emptyDescription": "The subjects of this class will appear here when they are ready."
+  },
+  "subject": {
+    "metaTitle": "Chapters",
+    "description": "Open a chapter to see its topics.",
+    "chaptersHeading": "Chapters",
+    "chaptersLabel": "Chapters of {subject}",
+    "emptyTitle": "No chapters yet",
+    "emptyDescription": "The chapters of this subject will appear here when they are ready.",
+    "showTopics": "Show topics",
+    "hideTopics": "Hide topics",
+    "topicsLabel": "Topics of {chapter}",
+    "subtopicsLabel": "Subtopics of {topic}",
+    "topicsLoading": "Loading the topics…",
+    "topicsEmpty": "This chapter has no topics yet.",
+    "topicsErrorTitle": "The topics could not be loaded"
+  },
+  "groups": "Group: {groups}",
+  "fallback": "Shown in {language}",
+  "trail": {
+    "label": "You are here"
+  },
+  "states": {
+    "loading": "Loading…",
+    "loadErrorTitle": "This page could not be loaded",
+    "notFoundTitle": "This page is not available",
+    "notFoundDescription": "It may have been moved, or your class access may have changed.",
+    "forbiddenDescription": "This page is only for students.",
+    "backToClasses": "Back to my classes"
+  }
+}

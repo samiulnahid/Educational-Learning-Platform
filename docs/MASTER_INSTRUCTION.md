@@ -1141,6 +1141,8 @@ Enforcement points and test designs: `docs/architecture/business-modules.md` §4
 
 **Done:** F0–F4, S1, S2, L1.
 
+**Approved 2026-11-25:** the owner approved OB-56 (Option B), so the sequence below is the approved order (module-roadmap.md §7); B (S4) was completed on 2026-11-23.
+
 **Proposed sequence (decision OB-56):**
 1. A: this reconciliation.
 2. B: S4 Class Access, revised for open registration and entitlements.

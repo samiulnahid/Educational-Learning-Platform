@@ -104,12 +104,12 @@ Full details: `docs/architecture/backend-architecture.md`, `docs/architecture/da
 - **Business Vision Expansion (approved 2026-11-19; Master Instruction Part 22; design in `docs/architecture/student-access-and-registration.md`):**
   - Public Student self-registration is allowed. It supersedes D11/S1-E. It creates **Student accounts only**, requires email verification, and uses rate limits and risk-based bot protection. Invitations and Admin-created accounts remain.
   - A **declared** class is never an entitlement. Students get only Admin-**approved** class access, possibly several classes. Marketing never changes a Student's approved class or entitlement.
-  - **Premium content needs BOTH** approved class access **and** an active subscription entitlement: two independent checks. Designated public/free content is the exception.
+  - **Premium content needs BOTH** approved class access **and** an active subscription entitlement: two independent checks. Designated public/free content is the exception. **Free preview lessons (owner requirement, 2026-11-25)** are an exception to the entitlement check only: they still need approved class access, an active account and a verified email, and a preview designation never grants other lessons or the course.
   - Minors: data minimization and age-appropriate notices. The guardian-consent policy is behind legal gate LG-1. **Never claim legal compliance.**
   - Registration and recruitment never generate commission; attribution is immutable once locked.
   - Never invent prices, commission percentages, payment providers, refund periods, payout schedules, device limits, RPO/RTO targets or legal claims. Open business choices (OB-1…OB-56, index in `docs/architecture/business-modules.md` §6) go to the owner.
   - The **16 security and business invariants** (Master Instruction §22.12; enforcement and tests in `business-modules.md` §4) apply to every module. Key ones: payment callbacks never grant access before verification; commission comes only from verified eligible sales and is reversed or recovered on refunds; authors never approve their own content; students see only approved, published versions; no duplicate payments, subscriptions, commissions or payouts under retries.
-  - Module boundaries: `business-modules.md` §2. Proposed milestone plan: `docs/modules/module-roadmap.md` §7 (decision OB-56).
+  - Module boundaries: `business-modules.md` §2. Approved milestone plan: `docs/modules/module-roadmap.md` §7 (decision OB-56, Option B, approved 2026-11-25).
 
 ## 4b. Localization Rules (Master Instruction Part 21; design in `docs/architecture/localization.md`)
 
@@ -141,7 +141,7 @@ Full details: `docs/architecture/backend-architecture.md`, `docs/architecture/da
 
 ## 7. Development Workflow
 
-Follow the module order in `docs/modules/module-roadmap.md`: F4 → S1 → S2 → L1 → S4 → S3 → remaining L → P. Functional codes SZ-01…SZ-08 and LZ-01… map onto S1–S4 and L1–L9 (roadmap §1.1). Each module is delivered **end-to-end**: DB → entities/configuration → migration → use cases → API → validation/authorization → frontend → integration → loading/empty/error states → Bangla and English text → tests → docs. A module is complete only when its backend and frontend work together.
+Follow the approved milestone order in `docs/modules/module-roadmap.md` §7 (decision OB-56, Option B, approved 2026-11-25): F4, S1, S2, L1 and S4 (milestone B) are done; **R** (Student registration) and **C** (governed content, in slices, starting with Student academic browsing) are the next workstreams, each only when its dependencies and approval gates are met; **G3** (backup, disaster recovery, monitoring) and **G4** (terms, privacy, legal review) proceed independently where ready, each separately approved; **D** (P1–P5 Subscription) after R, C and G1; **E** (S3 Marketing) later, and before D's go-live if attribution locks at registration (OB-11); **F** (Zone 7 Commission) after D and E are approved; **H** (launch readiness) last. The earlier order (F4 → S1 → S2 → L1 → S4 → S3 → remaining L → P, approved 2026-11-04) is kept as history in roadmap §2. Functional codes SZ-01…SZ-08 and LZ-01… map onto S1–S4 and L1–L9 (roadmap §1.1). Each module is delivered **end-to-end**: DB → entities/configuration → migration → use cases → API → validation/authorization → frontend → integration → loading/empty/error states → Bangla and English text → tests → docs. A module is complete only when its backend and frontend work together.
 
 For each step:
 

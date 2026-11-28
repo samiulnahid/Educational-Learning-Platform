@@ -1,4 +1,5 @@
 import {
+  BookOpenIcon,
   GraduationCapIcon,
   LibraryBigIcon,
   SchoolIcon,
@@ -39,6 +40,8 @@ export type PanelNavItem = NavLink & {
    * never authorization: the page checks the permission on the server, and the API on every request.
    */
   requiredPermission?: string;
+  /** Further path prefixes that belong to this item (marked active there too), e.g. its detail pages. */
+  matches?: string[];
 };
 
 export type PanelNavSection = {
@@ -82,6 +85,12 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
       {
         items: [
           { labelKey: "panels.dashboard", href: "/student", icon: LayoutDashboardIcon },
+          {
+            labelKey: "panels.myClasses",
+            href: "/student/classes",
+            icon: BookOpenIcon,
+            matches: ["/student/subjects"],
+          },
           { labelKey: "panels.security", href: "/student/security", icon: KeyRoundIcon },
         ],
       },
@@ -172,7 +181,10 @@ export function findActiveNavItem(
   const items = config.sections.flatMap((section) => section.items);
   return items
     .filter((item) =>
-      item.href === config.basePath ? pathname === item.href : pathname.startsWith(item.href),
+      item.href === config.basePath
+        ? pathname === item.href
+        : pathname.startsWith(item.href) ||
+          (item.matches ?? []).some((prefix) => pathname.startsWith(prefix)),
     )
     .sort((a, b) => b.href.length - a.href.length)[0];
 }
