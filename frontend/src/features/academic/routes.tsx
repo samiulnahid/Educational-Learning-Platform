@@ -5,7 +5,7 @@ import { getTranslations } from "next-intl/server";
 import type { NodeKind } from "@/features/academic/api";
 import { NodePage } from "@/features/academic/components/node-page";
 import { enableStaticLocale } from "@/i18n/server";
-import { hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
+import { hasAnyContentPermission, hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session.server";
 
 /**
@@ -40,6 +40,7 @@ export async function renderNodeRoute(
       kind={kind}
       id={assertGuid(id)}
       canPublish={hasPermission(user, PERMISSIONS.academicPublish)}
+      canSeeContent={hasAnyContentPermission(user)}
     />
   );
 }

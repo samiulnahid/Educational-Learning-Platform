@@ -1,0 +1,598 @@
+using System.Net;
+using LearningPlatform.Application.Content;
+using LearningPlatform.Application.Identity.Authorization;
+using LearningPlatform.Contracts.Common;
+using LearningPlatform.Contracts.Content;
+using LearningPlatform.Domain.Academic;
+using LearningPlatform.Domain.Identity;
+using LearningPlatform.IntegrationTests.Academic;
+using LearningPlatform.IntegrationTests.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
+using static LearningPlatform.IntegrationTests.Academic.AcademicTestClient;
+
+namespace LearningPlatform.IntegrationTests.Content;
+
+/// <summary>Own container: these tests change the AcademicAdmin role's permissions; content rows are never deleted.</summary>
+public sealed class ContentApiFactory : ContainersApiFactory;
+
+/// <summary>
+/// C0 end to end through the real API: the TextNote workflow (create, draft, submit, retract, revision, one-step
+/// Approve &amp; Publish, supersede, withdraw, restore, archive), reviewer ≠ author for every role (SuperAdmin
+/// included), permissions, class scope (404 like a missing item), the read-access rules, version tokens, the anchor
+/// publishability rule (G8), the I-12 reader, the L1 deletion reference check, rollback of refused actions (no
+/// change, no audit event) and hostile input. Against a DISPOSABLE database.
+/// </summary>
+public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<ContentApiFactory>
+{
+    private const string Items = "/api/v1/content/items";
+    private static readonly Guid Class6 = AcademicReferenceData.ClassId(6);
+    private static readonly Guid Class9 = AcademicReferenceData.ClassId(9);
+
+    private readonly AcademicTestClient _api = new(factory, factory.PostgresConnectionString);
+
+    private string DefaultLanguage => _api.Db.Single("SELECT value #>> '{}' FROM platform.settings WHERE key = 'localization.default_language'");
+
+    private string OtherLanguage => DefaultLanguage == "bn" ? "en" : "bn";
+
+    // ---------------------------------------------------------------- workflow
+
+    [Fact]
+    public async Task Workflow_CreateSubmitPublish_ReviseSupersede_Withdraw_Restore()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var created = await CreateAsync(author, "Class", Class6);
+        Assert.Equal("Active", created.Item.Status);
+        var v1 = Assert.Single(created.Versions);
+        Assert.Equal(("Draft", 1, author.UserId), (v1.State, v1.Number, v1.AuthorId));
+
+        var submitted = await ActAsync(author, created, v1, "submit");
+        Assert.Equal(DefaultLanguage, Version(submitted, 1).RequiredLanguageCode);
+        var published = await ActAsync(reviewer, submitted, Version(submitted, 1), "approve-and-publish");
+        Assert.Equal(Version(published, 1).Id, published.Item.PublishedVersionId);
+        Assert.Equal("Approved", Assert.Single(Version(published, 1).Decisions).Kind);
+
+        // v2 from v1; saving the draft changes its token; approval supersedes v1.
+        var withV2 = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{published.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(published, 1).Id, published.Item.Version)), HttpStatusCode.Created);
+        var draft2 = Version(withV2, 2);
+        Assert.Equal(Version(published, 1).Id, draft2.SourceVersionId);
+        var saved = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Put, $"{Items}/{withV2.Item.Id}/versions/{draft2.Id}", author,
+            new SaveTextNoteDraftRequest(draft2.Version, [new(DefaultLanguage, "  Revised  ", "# Revised\n\nBody")])));
+        Assert.NotEqual(draft2.Version, Version(saved, 2).Version);
+        Assert.Equal("Revised", Assert.Single(Version(saved, 2).Translations).Title);
+        var second = await ActAsync(reviewer, await ActAsync(author, saved, Version(saved, 2), "submit"), null, "approve-and-publish", number: 2);
+        Assert.Equal(("Superseded", "Published"), (Version(second, 1).State, Version(second, 2).State));
+        Assert.Equal(Version(second, 2).Id, second.Item.PublishedVersionId);
+
+        // Withdraw (author allowed) → nothing published; restore v1 (reviewer, not v1's author).
+        var withdrawn = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{second.Item.Id}/versions/{Version(second, 2).Id}/withdraw", author,
+            new WithdrawContentRequest(Version(second, 2).Version, "FactualError", "Wrong date in the second paragraph.")));
+        Assert.Null(withdrawn.Item.PublishedVersionId);
+        Assert.Equal(("Withdrawn", "FactualError"), (Version(withdrawn, 2).State, Version(withdrawn, 2).WithdrawalCategory));
+        var restored = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{withdrawn.Item.Id}/versions/{Version(withdrawn, 1).Id}/restore", reviewer,
+            new RestoreContentRequest(Version(withdrawn, 1).Version, "Version 1 was correct.")));
+        Assert.Equal(Version(restored, 1).Id, restored.Item.PublishedVersionId);
+        Assert.Equal(["Approved", "Restored"], Version(restored, 1).Decisions.Select(decision => decision.Kind));
+
+        // A Withdrawn version is never restored.
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{restored.Item.Id}/versions/{Version(restored, 2).Id}/restore", reviewer,
+            new RestoreContentRequest(Version(restored, 2).Version, "Again.")), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.RestorePublishedVersionExists);
+
+        Assert.Equal(
+            ["content.item_created", "content.version_submitted", "content.version_published", "content.version_created", "content.draft_updated",
+             "content.version_submitted", "content.version_published", "content.version_withdrawn", "content.version_restored"],
+            _api.Db.Column($"SELECT action FROM audit.audit_logs WHERE metadata ->> 'itemId' = '{created.Item.Id}' OR entity_id = '{created.Item.Id}' ORDER BY occurred_at, id"));
+    }
+
+    [Fact]
+    public async Task Retract_IsFinal_AndRevisionRequested_NeedsANewVersion()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var item = await ActAsync(author, await CreateAsync(author, "Class", Class6), null, "submit");
+        var retracted = await ActAsync(author, item, Version(item, 1), "retract");
+        Assert.Equal("Retracted", Version(retracted, 1).State);
+        await AssertProblemAsync(await ActRawAsync(author, retracted, Version(retracted, 1), "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.InvalidTransition);
+        await AssertProblemAsync(await ActRawAsync(reviewer, retracted, Version(retracted, 1), "approve-and-publish"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.InvalidTransition);
+
+        var withV2 = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(retracted, 1).Id, retracted.Item.Version)), HttpStatusCode.Created);
+        var submitted = await ActAsync(author, withV2, Version(withV2, 2), "submit");
+        var revision = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions/{Version(submitted, 2).Id}/request-revision", reviewer,
+            new RequestContentRevisionRequest(Version(submitted, 2).Version, "Add an example.")));
+        Assert.Equal("RevisionRequested", Version(revision, 2).State);
+        Assert.Equal("Add an example.", Assert.Single(Version(revision, 2).Decisions).Text);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Put, $"{Items}/{item.Item.Id}/versions/{Version(revision, 2).Id}", author,
+            new SaveTextNoteDraftRequest(Version(revision, 2).Version, [new(DefaultLanguage, "T", "B")])), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VersionNotEditable);
+    }
+
+    // ---------------------------------------------------------------- I-11: reviewer ≠ author, SuperAdmin included
+
+    [Fact]
+    public async Task SelfReview_IsRefused_ForAcademicAdminAndSuperAdmin_AndChangesNothing()
+    {
+        var (admin, otherAdmin) = await TwoAdminsAsync(Class6);
+        var superAdmin = await TestSessions.CreateAsync(factory);
+
+        foreach (var author in new[] { admin, superAdmin })
+        {
+            var item = await ActAsync(author, await CreateAsync(author, "Class", Class6), null, "submit");
+            var floor = AuditFloor();
+            await AssertProblemAsync(await ActRawAsync(author, item, Version(item, 1), "approve-and-publish"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.SelfReviewForbidden);
+            await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions/{Version(item, 1).Id}/request-revision", author,
+                new RequestContentRevisionRequest(Version(item, 1).Version, "Mine.")), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.SelfReviewForbidden);
+            Assert.Equal("Submitted|0", _api.Db.Single(
+                $"SELECT state || '|' || (SELECT count(*) FROM content.version_decisions WHERE version_id = v.id) FROM content.versions v WHERE id = '{Version(item, 1).Id}'"));
+            Assert.Equal("0", AuditSince(floor));
+
+            // Anyone else with content.review may approve: an AcademicAdmin approves the SuperAdmin's version too.
+            var reviewer = author == admin ? superAdmin : otherAdmin;
+            Assert.Equal("Published", Version(await ActAsync(reviewer, item, Version(item, 1), "approve-and-publish"), 1).State);
+        }
+    }
+
+    [Fact]
+    public async Task Restore_ByTheVersionsAuthor_IsRefused()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var item = await PublishedTwiceThenWithdrawnAsync(author, reviewer);
+
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions/{Version(item, 1).Id}/restore", author,
+            new RestoreContentRequest(Version(item, 1).Version, "Mine.")), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.SelfReviewForbidden);
+    }
+
+    // ---------------------------------------------------------------- permissions
+
+    [Fact]
+    public async Task WithoutContentPermissions_ReadsAndWritesAre403()
+    {
+        ResetPermissions();
+        GrantAcademicAdmin(Permissions.AcademicManage);
+        var admin = await AdminAsync(Class6);
+
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}?anchorKind=Class&anchorId={Class6}", admin), HttpStatusCode.Forbidden, "auth.forbidden");
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{Guid.NewGuid()}", admin), HttpStatusCode.Forbidden, "auth.forbidden");
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, Items, admin, NewNote("Class", Class6)), HttpStatusCode.Forbidden, "auth.forbidden");
+
+        // The handler's 403 is localized like the framework's (auth.forbidden.framework_title).
+        var english = await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{Guid.NewGuid()}", admin, language: "en"), HttpStatusCode.Forbidden, "auth.forbidden");
+        var bangla = await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{Guid.NewGuid()}", admin, language: "bn"), HttpStatusCode.Forbidden, "auth.forbidden");
+        Assert.NotEqual(Title(english), Title(bangla));
+    }
+
+    [Fact]
+    public async Task ReviewOnly_CanReadAndReview_ButNotAuthorOrWithdraw()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var item = await ActAsync(superAdmin, await CreateAsync(superAdmin, "Class", Class6), null, "submit");
+
+        ResetPermissions();
+        GrantAcademicAdmin(Permissions.ContentReview);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, Items, author, NewNote("Class", Class6)), HttpStatusCode.Forbidden, "auth.forbidden");
+        var seen = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Get, $"{Items}/{item.Item.Id}", author));
+        var published = await ActAsync(author, seen, Version(seen, 1), "approve-and-publish");
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions/{Version(published, 1).Id}/withdraw", author,
+            new WithdrawContentRequest(Version(published, 1).Version, "Other", "No.")), HttpStatusCode.Forbidden, "auth.forbidden");
+    }
+
+    // ---------------------------------------------------------------- class scope
+
+    [Fact]
+    public async Task OutsideTheClassScope_EverythingIs404_LikeAMissingItem_AndNothingChanges()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var foreign = await ActAsync(superAdmin, await CreateAsync(superAdmin, "Class", Class9), null, "submit");
+        var version = Version(foreign, 1);
+        var floor = AuditFloor();
+
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, Items, author, NewNote("Class", Class9)), HttpStatusCode.NotFound, ContentErrorCodes.AnchorNotFound);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}?anchorKind=Class&anchorId={Class9}", author), HttpStatusCode.NotFound, ContentErrorCodes.AnchorNotFound);
+        var missing = await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{Guid.NewGuid()}", author), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        var hidden = await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{foreign.Item.Id}", author), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        Assert.Equal(WithoutTrace(missing), WithoutTrace(hidden));
+        foreach (var operation in new[] { "approve-and-publish", "retract", "archive", "submit" })
+        {
+            await AssertProblemAsync(await ActRawAsync(author, foreign, version, operation), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        }
+
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{foreign.Item.Id}/versions/{version.Id}/request-revision", author,
+            new RequestContentRevisionRequest(version.Version, "No.")), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        Assert.Equal("Submitted", _api.Db.Single($"SELECT state FROM content.versions WHERE id = '{version.Id}'"));
+        Assert.Equal("0", AuditSince(floor));
+    }
+
+    // ---------------------------------------------------------------- read access (C0 §6)
+
+    [Fact]
+    public async Task ReadRules_DraftOnlyForItsAuthor_SubmittedForAll_RetractedForReviewersAndTheAuthor()
+    {
+        var (author, colleague) = await TwoAdminsAsync(Class6);
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var draft = await CreateAsync(author, "Class", Class6);
+
+        // A Draft: the author and SuperAdmin see it; another AcademicAdmin (even a reviewer) gets 404 and no list entry.
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{draft.Item.Id}", colleague), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        Assert.DoesNotContain(draft.Item.Id, (await ListAsync(colleague, "Class", Class6)).Items.Select(item => item.Id));
+        Assert.Contains(draft.Item.Id, (await ListAsync(author, "Class", Class6)).Items.Select(item => item.Id));
+        Assert.Equal("Draft", Version(await GetAsync(superAdmin, draft.Item.Id), 1).State);
+        await AssertProblemAsync(await ActRawAsync(colleague, draft, Version(draft, 1), "approve-and-publish"), HttpStatusCode.NotFound, ContentErrorCodes.VersionNotFound);
+
+        // Submitted: visible to every content role.
+        var submitted = await ActAsync(author, draft, Version(draft, 1), "submit");
+        Assert.Equal("Submitted", Version(await GetAsync(colleague, draft.Item.Id), 1).State);
+
+        // Retracted: reviewers and the author; a colleague without content.review no longer sees it.
+        var retracted = await ActAsync(author, submitted, Version(submitted, 1), "retract");
+        Assert.Equal("Retracted", Version(await GetAsync(colleague, draft.Item.Id), 1).State);
+        _api.Db.Execute($"DELETE FROM identity.role_permissions WHERE role_id = '{SystemRoles.AcademicAdminId}' AND permission_id = '{PermissionId(Permissions.ContentReview)}'");
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{draft.Item.Id}", colleague), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        Assert.DoesNotContain(draft.Item.Id, (await ListAsync(colleague, "Class", Class6)).Items.Select(item => item.Id));
+        Assert.Equal("Retracted", Version(await GetAsync(author, retracted.Item.Id), 1).State);
+
+        // An archived Draft is the author's only; an archived Retracted version is visible to reviewers again.
+        var archived = await CreateAsync(author, "Class", Class6);
+        await ActAsync(author, archived, Version(archived, 1), "archive");
+        GrantAcademicAdmin(Permissions.ContentReview);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{archived.Item.Id}", colleague), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+    }
+
+    [Fact]
+    public async Task List_PagesAndCountsOnlyVisibleItems()
+    {
+        var (author, colleague) = await TwoAdminsAsync(Class6);
+        var subject = PublishedSubject(Class6);
+        var drafts = new List<Guid>();
+        for (var i = 0; i < 3; i++)
+        {
+            drafts.Add((await CreateAsync(author, "Subject", subject)).Item.Id);
+        }
+
+        var submitted = await ActAsync(author, await CreateAsync(author, "Subject", subject), null, "submit");
+
+        var authorPage = await ReadAsync<PagedResponse<ContentItemSummaryResponse>>(await _api.SendAsync(HttpMethod.Get, $"{Items}?anchorKind=Subject&anchorId={subject}&pageSize=2", author));
+        Assert.Equal(4, authorPage.TotalCount);
+        Assert.Equal(2, authorPage.Items.Count);
+        var colleagueList = await ListAsync(colleague, "Subject", subject);
+        Assert.Equal([submitted.Item.Id], colleagueList.Items.Select(item => item.Id));
+        Assert.Equal(1, colleagueList.TotalCount);
+        Assert.Equal("Title", colleagueList.Items[0].Title);
+    }
+
+    // ---------------------------------------------------------------- tokens and rules
+
+    [Fact]
+    public async Task StaleTokens_Are409_IncludingASecondSaveWithTheSameDraftToken()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var item = await CreateAsync(author, "Class", Class6);
+        var draft = Version(item, 1);
+        var path = $"{Items}/{item.Item.Id}/versions/{draft.Id}";
+
+        await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Put, path, author, new SaveTextNoteDraftRequest(draft.Version, [new(DefaultLanguage, "One", "Body one")])));
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Put, path, author, new SaveTextNoteDraftRequest(draft.Version, [new(DefaultLanguage, "Two", "Body two")])),
+            HttpStatusCode.Conflict, ContentErrorCodes.VersionConflict);
+        Assert.Equal("One", _api.Db.Single($"SELECT title FROM content.text_note_translations WHERE version_id = '{draft.Id}'"));
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{path}/submit", author, new ContentVersionActionRequest(draft.Version)), HttpStatusCode.Conflict, ContentErrorCodes.VersionConflict);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/archive", author, new ArchiveContentItemRequest("123")),
+            HttpStatusCode.Conflict, ContentErrorCodes.VersionConflict);
+    }
+
+    [Fact]
+    public async Task Submit_WithoutTheDefaultLanguage_Is422_AndOnlyTheAuthorMaySubmit()
+    {
+        var (author, colleague) = await TwoAdminsAsync(Class6);
+        var item = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, Items, author,
+            new CreateTextNoteRequest("Class", Class6, [new(OtherLanguage, "Only other", "Body")])), HttpStatusCode.Created);
+
+        await AssertProblemAsync(await ActRawAsync(author, item, Version(item, 1), "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.TranslationRequiredLanguage);
+
+        var withDefault = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Put, $"{Items}/{item.Item.Id}/versions/{Version(item, 1).Id}", author,
+            new SaveTextNoteDraftRequest(Version(item, 1).Version, [new(OtherLanguage, "Other", "Body"), new(DefaultLanguage, "Default", "Body")])));
+        var submitted = await ActAsync(author, withDefault, Version(withDefault, 1), "submit");
+        Assert.Equal(2, Version(submitted, 1).Translations.Count);
+        await AssertProblemAsync(await ActRawAsync(colleague, submitted, Version(submitted, 1), "retract"), HttpStatusCode.Forbidden, ContentErrorCodes.AuthorOnly);
+    }
+
+    [Fact]
+    public async Task Publish_NeedsThePublishedAnchorChain_AndTheReaderHidesContentWhenTheAnchorIsUnpublished()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var subject = _api.InsertSubject(Class6, $"C0P{Random.Shared.Next(10000, 99999)}");
+        var chapter = _api.InsertChild("chapters", "subject_id", subject);
+        var item = await ActAsync(author, await CreateAsync(author, "Chapter", chapter), null, "submit");
+        var floor = AuditFloor();
+
+        // The chapter is a Draft: refused, nothing changes, no audit event.
+        await AssertProblemAsync(await ActRawAsync(reviewer, item, Version(item, 1), "approve-and-publish"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.AnchorNotPublished);
+        Assert.Equal("Submitted|0", _api.Db.Single($"SELECT state || '|' || (SELECT count(*) FROM content.version_decisions WHERE version_id = v.id) FROM content.versions v WHERE id = '{Version(item, 1).Id}'"));
+        Assert.Equal("0", AuditSince(floor));
+
+        // The chapter published but its subject not: still refused (ancestor rule).
+        Publish("chapters", chapter);
+        await AssertProblemAsync(await ActRawAsync(reviewer, item, Version(item, 1), "approve-and-publish"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.AnchorNotPublished);
+        Publish("subjects", subject);
+        var published = await ActAsync(reviewer, item, Version(item, 1), "approve-and-publish");
+
+        Assert.NotNull(await VisiblePublishedAsync(published.Item.Id));
+        _api.Db.Execute($"UPDATE academic.subjects SET status = 'Draft', published_at = NULL WHERE id = '{subject}'");
+        Assert.Null(await VisiblePublishedAsync(published.Item.Id));
+    }
+
+    [Fact]
+    public async Task L1Delete_OfAnAnchorWithContent_IsRefused()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        GrantAcademicAdmin(Permissions.AcademicManage);
+        var subject = _api.InsertSubject(Class6, $"C0D{Random.Shared.Next(10000, 99999)}");
+        await CreateAsync(author, "Subject", subject);
+        var version = _api.Db.Single($"SELECT xmin::text FROM academic.subjects WHERE id = '{subject}'");
+
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Delete, $"/api/v1/academic/subjects/{subject}?version={version}", author),
+            HttpStatusCode.UnprocessableEntity, "academic.node.referenced");
+        Assert.Equal("false", _api.Db.Single($"SELECT is_deleted::text FROM academic.subjects WHERE id = '{subject}'"));
+    }
+
+    [Fact]
+    public async Task ArchiveItem_NeedsNoOpenOrPublishedVersion_AndIsFinal()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var item = await CreateAsync(author, "Class", Class6);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/archive", author, new ArchiveContentItemRequest(item.Item.Version)),
+            HttpStatusCode.UnprocessableEntity, ContentErrorCodes.ItemHasOpenVersion);
+
+        // Only the author archives the Draft.
+        await AssertProblemAsync(await ActRawAsync(reviewer, item, Version(item, 1), "archive"), HttpStatusCode.NotFound, ContentErrorCodes.VersionNotFound);
+        var draftArchived = await ActAsync(author, item, Version(item, 1), "archive");
+
+        // Now only the author can see the item (its one version was a Draft): for anyone else it does not exist.
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/archive", reviewer, new ArchiveContentItemRequest(draftArchived.Item.Version)),
+            HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        var archived = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/archive", author, new ArchiveContentItemRequest(draftArchived.Item.Version)));
+        Assert.Equal("Archived", archived.Item.Status);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(archived, 1).Id, archived.Item.Version)), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.ItemArchived);
+
+        var published = await ActAsync(reviewer, await ActAsync(author, await CreateAsync(author, "Class", Class6), null, "submit"), null, "approve-and-publish");
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{published.Item.Id}/archive", reviewer, new ArchiveContentItemRequest(published.Item.Version)),
+            HttpStatusCode.UnprocessableEntity, ContentErrorCodes.ItemHasPublishedVersion);
+    }
+
+    // ---------------------------------------------------------------- concurrency
+
+    [Fact]
+    public async Task Concurrent_RetractAndApprove_ExactlyOneWins_AndTheRowsAgree()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        for (var round = 0; round < 5; round++)
+        {
+            var item = await ActAsync(author, await CreateAsync(author, "Class", Class6), null, "submit");
+            var version = Version(item, 1);
+
+            var responses = await Task.WhenAll(ActRawAsync(author, item, version, "retract"), ActRawAsync(reviewer, item, version, "approve-and-publish"));
+
+            Assert.Equal(1, responses.Count(response => response.StatusCode == HttpStatusCode.OK));
+            Assert.All(responses.Where(response => response.StatusCode != HttpStatusCode.OK), response => Assert.Equal(HttpStatusCode.Conflict, response.StatusCode));
+            var state = _api.Db.Single(
+                $"SELECT v.state || '|' || coalesce(i.published_version_id::text, '-') || '|' || (SELECT count(*) FROM content.version_decisions d WHERE d.version_id = v.id) " +
+                $"FROM content.versions v JOIN content.items i ON i.id = v.item_id WHERE v.id = '{version.Id}'");
+            Assert.Contains(state, new[] { "Retracted|-|0", $"Published|{version.Id}|1" });
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_ArchiveItemAndCreateVersion_NeverLeaveAnOpenVersionOnAnArchivedItem()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        for (var round = 0; round < 5; round++)
+        {
+            var created = await CreateAsync(author, "Class", Class6);
+            var item = await ActAsync(author, created, Version(created, 1), "archive");
+
+            var responses = await Task.WhenAll(
+                _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/archive", author, new ArchiveContentItemRequest(item.Item.Version)),
+                _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions", author, new CreateContentVersionRequest(Version(item, 1).Id, item.Item.Version)));
+
+            Assert.Equal(1, responses.Count(response => response.IsSuccessStatusCode));
+            Assert.All(responses.Where(response => !response.IsSuccessStatusCode), response => Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode));
+            Assert.Equal("0", _api.Db.Single(
+                $"SELECT count(*) FROM content.items i JOIN content.versions v ON v.item_id = i.id WHERE i.id = '{item.Item.Id}' AND i.status = 'Archived' AND v.state IN ('Draft', 'Submitted', 'Published')"));
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- hostile and invalid input
+
+    [Theory]
+    [InlineData("""{"anchorKind":"0","anchorId":"00000000-0000-7000-8000-000000001006","translations":[{"languageCode":"bn","title":"T","body":"B"}]}""")]
+    [InlineData("""{"anchorKind":"Class","anchorId":"00000000-0000-7000-8000-000000001006","translations":[]}""")]
+    [InlineData("""{"anchorKind":"Class","anchorId":"00000000-0000-7000-8000-000000001006","translations":[{"languageCode":"xx","title":"T","body":"B"}]}""")]
+    [InlineData("""{"anchorKind":"Class","anchorId":"00000000-0000-7000-8000-000000001006","translations":[{"languageCode":"bn","title":" \t\n","body":"B"}]}""")]
+    [InlineData("""{"anchorKind":"Class","anchorId":"00000000-0000-7000-8000-000000001006","translations":[{"languageCode":"bn","title":"T","body":"   "}]}""")]
+    [InlineData("""{"anchorKind":"Class","anchorId":"00000000-0000-7000-8000-000000001006","translations":[{"languageCode":"bn","title":"T","body":"B"},{"languageCode":"bn","title":"T","body":"B"}]}""")]
+    public async Task Create_InvalidInput_Is400(string json)
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        Assert.Equal(Class6, new Guid("00000000-0000-7000-8000-000000001006"));
+
+        using var response = await _api.SendRawAsync(HttpMethod.Post, Items, author, json);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task HostileMarkdown_IsStoredAsText_AndOversizedBodiesAre400()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        const string hostile = "<script>alert(1)</script>\n[x](javascript:alert(1))\n<img src=x onerror=alert(1)>";
+        var item = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, Items, author,
+            new CreateTextNoteRequest("Class", Class6, [new(DefaultLanguage, "<b>Title</b>", hostile)])), HttpStatusCode.Created);
+
+        // The API stores and returns the text unchanged (the admin preview renders it safely; nothing is HTML here).
+        Assert.Equal(hostile, Assert.Single(Version(item, 1).Translations).Body);
+        using var tooLong = await _api.SendAsync(HttpMethod.Post, Items, author,
+            new CreateTextNoteRequest("Class", Class6, [new(DefaultLanguage, "T", new string('a', 50_001))]));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        using var badCategory = await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions/{Version(item, 1).Id}/withdraw", author,
+            new WithdrawContentRequest(Version(item, 1).Version, "3", "Reason"));
+        Assert.Equal(HttpStatusCode.BadRequest, badCategory.StatusCode);
+    }
+
+    [Fact]
+    public void EveryContentErrorCode_HasATitleAndDetail_InBanglaAndEnglish()
+    {
+        var resources = new System.Resources.ResourceManager("LearningPlatform.API.Resources.ErrorMessages", typeof(Program).Assembly);
+        var codes = typeof(ContentErrorCodes).GetFields().Select(field => (string)field.GetValue(null)!).Where(code => code.StartsWith("content.", StringComparison.Ordinal)).ToArray();
+        foreach (var culture in new[] { "en", "bn" }.Select(System.Globalization.CultureInfo.GetCultureInfo))
+        {
+            foreach (var key in codes.SelectMany(code => new[] { $"{code}.title", $"{code}.detail" }))
+            {
+                var text = resources.GetString(key, culture);
+                Assert.False(string.IsNullOrWhiteSpace(text), $"{culture.Name}: {key}");
+            }
+        }
+
+        // The Bangla texts are not the English ones.
+        Assert.NotEqual(resources.GetString("content.review.self_review_forbidden.detail", System.Globalization.CultureInfo.GetCultureInfo("en")),
+            resources.GetString("content.review.self_review_forbidden.detail", System.Globalization.CultureInfo.GetCultureInfo("bn")));
+    }
+
+    [Fact]
+    public async Task Writes_NeedTheAntiforgeryToken_AndAnAllowedOrigin()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        using var client = factory.CreateClient(new() { BaseAddress = TestFrontend.BaseAddress });
+        var before = _api.Db.Single("SELECT count(*) FROM content.items");
+
+        using (var noCsrf = new HttpRequestMessage(HttpMethod.Post, Items) { Content = System.Net.Http.Json.JsonContent.Create(NewNote("Class", Class6)) })
+        {
+            noCsrf.Headers.Add("Origin", TestFrontend.Origin);
+            noCsrf.Headers.Add("Cookie", author.Cookie);
+            await AssertProblemAsync(await client.SendAsync(noCsrf), HttpStatusCode.Forbidden, "auth.csrf_invalid");
+        }
+
+        var csrf = await TestFrontend.FetchCsrfAsync(client, author.Cookie);
+        using (var foreign = new HttpRequestMessage(HttpMethod.Post, Items) { Content = System.Net.Http.Json.JsonContent.Create(NewNote("Class", Class6)) })
+        {
+            foreign.Headers.Add("Origin", "https://evil.example");
+            foreign.Headers.Add("Cookie", $"{author.Cookie}; {csrf.Cookie}");
+            foreign.Headers.Add("X-CSRF-TOKEN", csrf.RequestToken);
+            await AssertProblemAsync(await client.SendAsync(foreign), HttpStatusCode.Forbidden, "auth.origin_invalid");
+        }
+
+        Assert.Equal(before, _api.Db.Single("SELECT count(*) FROM content.items"));
+    }
+
+    [Fact]
+    public async Task Responses_AreNeverCached()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var created = await CreateAsync(author, "Class", Class6);
+        using var response = await _api.SendAsync(HttpMethod.Get, $"{Items}/{created.Item.Id}", author);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private async Task<(TestSessions.SignedIn Author, TestSessions.SignedIn Reviewer)> TwoAdminsAsync(params Guid[] classes)
+    {
+        ResetPermissions();
+        GrantAcademicAdmin(Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw);
+        return (await AdminAsync(classes), await AdminAsync(classes));
+    }
+
+    private async Task<TestSessions.SignedIn> AdminAsync(params Guid[] classes)
+    {
+        var admin = await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin);
+        var granter = await TestSessions.CreateAsync(factory);
+        TestClassAccess.Assign(_api.Db, admin, granter.UserId, classes);
+        return admin;
+    }
+
+    /// <summary>No AcademicAdmin permissions. Academic rows are never reset here: content references them and is never deleted.</summary>
+    private void ResetPermissions() =>
+        _api.Db.Execute($"DELETE FROM identity.role_permissions WHERE role_id = '{SystemRoles.AcademicAdminId}'");
+
+    private void GrantAcademicAdmin(params string[] codes)
+    {
+        foreach (var code in codes)
+        {
+            _api.Db.Execute(
+                "INSERT INTO identity.role_permissions (role_id, permission_id) " +
+                $"VALUES ('{SystemRoles.AcademicAdminId}', '{PermissionId(code)}') ON CONFLICT DO NOTHING");
+        }
+    }
+
+    private static Guid PermissionId(string code) => Permissions.Catalog.Single(entry => entry.Code == code).Id;
+
+    private CreateTextNoteRequest NewNote(string kind, Guid anchor) => new(kind, anchor, [new(DefaultLanguage, "Title", "# Heading\n\nBody")]);
+
+    private async Task<ContentItemDetailResponse> CreateAsync(TestSessions.SignedIn caller, string kind, Guid anchor) =>
+        await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, Items, caller, NewNote(kind, anchor)), HttpStatusCode.Created);
+
+    private async Task<ContentItemDetailResponse> GetAsync(TestSessions.SignedIn caller, Guid itemId) =>
+        await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Get, $"{Items}/{itemId}", caller));
+
+    private async Task<PagedResponse<ContentItemSummaryResponse>> ListAsync(TestSessions.SignedIn caller, string kind, Guid anchor) =>
+        await ReadAsync<PagedResponse<ContentItemSummaryResponse>>(await _api.SendAsync(HttpMethod.Get, $"{Items}?anchorKind={kind}&anchorId={anchor}", caller));
+
+    /// <summary>A version action with the version's token; <paramref name="version"/> null means the version numbered <paramref name="number"/>.</summary>
+    private async Task<ContentItemDetailResponse> ActAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item, ContentVersionResponse? version, string operation, int number = 1) =>
+        await ReadAsync<ContentItemDetailResponse>(await ActRawAsync(caller, item, version ?? Version(item, number), operation));
+
+    private Task<HttpResponseMessage> ActRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item, ContentVersionResponse version, string operation) =>
+        _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions/{version.Id}/{operation}", caller, new ContentVersionActionRequest(version.Version));
+
+    private static ContentVersionResponse Version(ContentItemDetailResponse item, int number) => item.Versions.Single(version => version.Number == number);
+
+    private async Task<ContentItemDetailResponse> PublishedTwiceThenWithdrawnAsync(TestSessions.SignedIn author, TestSessions.SignedIn reviewer)
+    {
+        var first = await ActAsync(reviewer, await ActAsync(author, await CreateAsync(author, "Class", Class6), null, "submit"), null, "approve-and-publish");
+        var withV2 = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{first.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(first, 1).Id, first.Item.Version)), HttpStatusCode.Created);
+        var second = await ActAsync(reviewer, await ActAsync(author, withV2, Version(withV2, 2), "submit"), null, "approve-and-publish", number: 2);
+        return await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{second.Item.Id}/versions/{Version(second, 2).Id}/withdraw", reviewer,
+            new WithdrawContentRequest(Version(second, 2).Version, "Other", "Outdated.")));
+    }
+
+    private Guid PublishedSubject(Guid classId)
+    {
+        var subject = _api.InsertSubject(classId, $"C0L{Random.Shared.Next(10000, 99999)}");
+        Publish("subjects", subject);
+        return subject;
+    }
+
+    private void Publish(string table, Guid id) =>
+        _api.Db.Execute($"UPDATE academic.{table} SET status = 'Published', published_at = now(), first_published_at = now() WHERE id = '{id}'");
+
+    private async Task<PublishedTextNote?> VisiblePublishedAsync(Guid itemId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IContentReadQueries>().GetVisiblePublishedAsync(itemId);
+    }
+
+    private string AuditFloor() => _api.Db.Single("SELECT coalesce(max(occurred_at), '-infinity')::text FROM audit.audit_logs");
+
+    private string AuditSince(string floor) => _api.Db.Single($"SELECT count(*) FROM audit.audit_logs WHERE action LIKE 'content.%' AND occurred_at > '{floor}'");
+
+    private static string Title(string json)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        return document.RootElement.GetProperty("title").GetString()!;
+    }
+
+    private static string WithoutTrace(string json)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        return string.Join('|', document.RootElement.EnumerateObject()
+            .Where(property => property.Name is not ("traceId" or "correlationId" or "instance"))
+            .Select(property => $"{property.Name}={property.Value}"));
+    }
+}

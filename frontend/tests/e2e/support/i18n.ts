@@ -6,6 +6,7 @@ import bnAudit from "../../../messages/bn/audit.json";
 import bnAuth from "../../../messages/bn/auth.json";
 import bnClassAccess from "../../../messages/bn/classAccess.json";
 import bnCommon from "../../../messages/bn/common.json";
+import bnContent from "../../../messages/bn/content.json";
 import bnDev from "../../../messages/bn/dev.json";
 import bnNavigation from "../../../messages/bn/navigation.json";
 import bnPanels from "../../../messages/bn/panels.json";
@@ -18,6 +19,7 @@ import enAudit from "../../../messages/en/audit.json";
 import enAuth from "../../../messages/en/auth.json";
 import enClassAccess from "../../../messages/en/classAccess.json";
 import enCommon from "../../../messages/en/common.json";
+import enContent from "../../../messages/en/content.json";
 import enDev from "../../../messages/en/dev.json";
 import enNavigation from "../../../messages/en/navigation.json";
 import enPanels from "../../../messages/en/panels.json";
@@ -34,6 +36,7 @@ export type Locale = (typeof LOCALES)[number];
 export const catalogs = {
   bn: {
     academic: bnAcademic,
+    content: bnContent,
     account: bnAccount,
     audit: bnAudit,
     auth: bnAuth,
@@ -48,6 +51,7 @@ export const catalogs = {
   },
   en: {
     academic: enAcademic,
+    content: enContent,
     account: enAccount,
     audit: enAudit,
     auth: enAuth,

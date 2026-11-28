@@ -1,0 +1,246 @@
+using LearningPlatform.Application.Academic;
+using LearningPlatform.Application.Common.Abstractions;
+using LearningPlatform.Application.Common.Auditing;
+using LearningPlatform.Application.Common.Results;
+using LearningPlatform.Application.Content.Versions;
+using LearningPlatform.Application.Platform.Localization;
+using LearningPlatform.Contracts.Common;
+using LearningPlatform.Contracts.Content;
+using LearningPlatform.Domain.Content;
+
+namespace LearningPlatform.Application.Content.Items;
+
+/// <summary>
+/// Creating and archiving content items, and the admin reads (C0). Reading needs any one of the three content
+/// permissions (C0 §6) and the class scope; versions the caller may not see are left out, and an item with no
+/// visible version is answered as not found.
+/// </summary>
+public sealed class ContentItemHandlers(
+    ITransactionRunner transactions,
+    IContentItemRepository items,
+    IAcademicAnchors anchors,
+    ContentAccess access,
+    ContentCommands commands,
+    IAuditLog auditLog,
+    TimeProvider timeProvider,
+    ContentItemReads reads)
+{
+    /// <summary>
+    /// A TextNote item with its first Draft version, anchored to an existing (not deleted) L1 node or a Class in the
+    /// caller's class scope. The anchor need not be published yet: publishing checks it (G8).
+    /// </summary>
+    public async Task<Result<ContentItemDetailResponse>> CreateTextNoteAsync(CreateTextNoteRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ContentWorkflowPolicy.TryParseAnchorKind(request.AnchorKind, out var anchorKind);
+        var nodeKind = ContentWorkflowPolicy.NodeKindOf(anchorKind);
+        var location = await anchors.LocateAsync(nodeKind, request.AnchorId, cancellationToken);
+        if (location is null || !await access.CanAccessClassAsync(location.ClassId, cancellationToken))
+        {
+            return ContentErrors.AnchorNotFound;
+        }
+
+        var translations = ContentTranslations.Normalize(request.Translations);
+        var created = await transactions.ExecuteWithOutcomeAsync<Result<Guid>>(async token =>
+        {
+            // Class lock first (G8), then the anchor again on committed state.
+            if (!await anchors.LockClassAsync(location.ClassId, token)
+                || await anchors.LocateAsync(nodeKind, request.AnchorId, token) is not { } current
+                || current.ClassId != location.ClassId)
+            {
+                return TransactionOutcome<Result<Guid>>.Rollback(ContentErrors.AnchorNotFound);
+            }
+
+            var now = timeProvider.GetUtcNow();
+            var item = new NewContentItem(Guid.CreateVersion7(), location.ClassId, anchorKind, request.AnchorId, ContentType.TextNote, access.UserId, now);
+            var version = new NewContentVersion(Guid.CreateVersion7(), item.Id, 1, access.UserId, null, now);
+            await items.InsertItemAsync(item, token);
+            await items.InsertVersionAsync(version, token);
+            await items.ReplaceTranslationsAsync(version.Id, translations, now, token);
+            auditLog.Record(ContentAudit.Item(ContentAuditEvents.ItemCreated, item.AsRow(), access.Role,
+                new Dictionary<string, object?> { ["versionId"] = version.Id, ["languages"] = ContentAudit.Languages(translations) }));
+            return TransactionOutcome<Result<Guid>>.Commit(item.Id);
+        }, cancellationToken);
+        return created.IsFailure ? created.Error! : await reads.DetailAsync(created.Value, cancellationToken);
+    }
+
+    /// <summary>
+    /// Archives an item (C5): only when it has no Draft, Submitted or Published version; nobody else's version is changed
+    /// (Drafts are archived by their authors, Submitted versions are retracted first). Final; the history stays.
+    /// </summary>
+    public async Task<Result<ContentItemDetailResponse>> ArchiveItemAsync(Guid itemId, ArchiveContentItemRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var result = await commands.RunAsync<bool>(itemId, async (context, token) =>
+        {
+            // An item the caller cannot see (only someone else's Drafts) is answered as missing, as on reads.
+            var viewer = access.Viewer;
+            if (!context.Locked.Versions.Any(version => ContentWorkflowPolicy.CanSee(version.State, version.SubmittedAt is not null, version.AuthorId, viewer)))
+            {
+                return ContentErrors.ItemNotFound;
+            }
+
+            if (context.Item.Status == ContentItemStatus.Archived)
+            {
+                return ContentErrors.ItemArchived;
+            }
+
+            if (!ContentVersionToken.Matches(request.Version, context.Item.Version))
+            {
+                return ContentErrors.VersionConflict;
+            }
+
+            if (context.Item.PublishedVersionId is not null || context.Locked.Versions.Any(version => version.State == ContentVersionState.Published))
+            {
+                return ContentErrors.ItemHasPublishedVersion;
+            }
+
+            if (context.Locked.Versions.Any(version => ContentWorkflowPolicy.IsOpen(version.State)))
+            {
+                return ContentErrors.ItemHasOpenVersion;
+            }
+
+            await items.ArchiveItemAsync(itemId, access.UserId, context.Now, token);
+            auditLog.Record(ContentAudit.Item(ContentAuditEvents.ItemArchived, context.Item, access.Role));
+            return true;
+        }, timeProvider, cancellationToken);
+        return result.IsFailure ? result.Error! : await reads.DetailAsync(itemId, cancellationToken);
+    }
+
+    /// <summary>The items of one anchor the caller may see (any content permission; class scope; read rules).</summary>
+    public async Task<Result<PagedResponse<ContentItemSummaryResponse>>> ListAsync(ContentItemListRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!access.HasAnyContentPermission)
+        {
+            return ContentErrors.Forbidden;
+        }
+
+        ContentWorkflowPolicy.TryParseAnchorKind(request.AnchorKind, out var anchorKind);
+        var location = await anchors.LocateAsync(ContentWorkflowPolicy.NodeKindOf(anchorKind), request.AnchorId!.Value, cancellationToken);
+        if (location is null || !await access.CanAccessClassAsync(location.ClassId, cancellationToken))
+        {
+            return ContentErrors.AnchorNotFound;
+        }
+
+        return await reads.ListAsync(anchorKind, request.AnchorId!.Value, request.Page, request.PageSize, cancellationToken);
+    }
+
+    /// <summary>One item with the versions the caller may see.</summary>
+    public async Task<Result<ContentItemDetailResponse>> GetAsync(Guid itemId, CancellationToken cancellationToken = default)
+    {
+        if (!access.HasAnyContentPermission)
+        {
+            return ContentErrors.Forbidden;
+        }
+
+        var classId = await items.LocateItemAsync(itemId, cancellationToken);
+        return classId is null || !await access.CanAccessClassAsync(classId.Value, cancellationToken)
+            ? ContentErrors.ItemNotFound
+            : await reads.DetailAsync(itemId, cancellationToken);
+    }
+}
+
+/// <summary>Maps the content rows to responses, applying the read-access rules for the caller (C0 §6).</summary>
+public sealed class ContentItemReads(IContentReadQueries queries, ContentAccess access, ILocalizationSettingsReader localization)
+{
+    public async Task<Result<ContentItemDetailResponse>> DetailAsync(Guid itemId, CancellationToken cancellationToken = default)
+    {
+        if (await queries.GetItemAsync(itemId, cancellationToken) is not { } detail)
+        {
+            return ContentErrors.ItemNotFound;
+        }
+
+        var viewer = access.Viewer;
+        var visible = detail.Versions
+            .Where(version => ContentWorkflowPolicy.CanSee(version.State, version.SubmittedAt is not null, version.AuthorId, viewer))
+            .OrderByDescending(version => version.Number)
+            .ToArray();
+        if (visible.Length == 0)
+        {
+            return ContentErrors.ItemNotFound;
+        }
+
+        var languages = await LanguagesAsync(cancellationToken);
+        var versions = visible.Select(version => new ContentVersionResponse(
+            version.Id,
+            version.Number,
+            version.State.ToString(),
+            version.AuthorId,
+            version.SourceVersionId,
+            version.RequiredLanguageCode,
+            version.CreatedAt,
+            version.SubmittedAt,
+            version.RetractedAt,
+            version.PublishedAt,
+            version.SupersededAt,
+            version.WithdrawnAt,
+            version.WithdrawnBy,
+            version.WithdrawalReasonCategory?.ToString(),
+            version.WithdrawalReason,
+            version.ArchivedAt,
+            detail.Translations.Where(translation => translation.VersionId == version.Id)
+                .OrderBy(translation => translation.LanguageCode, StringComparer.Ordinal)
+                .Select(translation => new TextNoteTranslationResponse(translation.LanguageCode, translation.Title, translation.Body))
+                .ToArray(),
+            detail.Decisions.Where(decision => decision.VersionId == version.Id)
+                .OrderBy(decision => decision.CreatedAt)
+                .Select(decision => new ContentDecisionResponse(decision.Id, decision.Kind.ToString(), decision.ActorId, decision.Text, decision.CreatedAt))
+                .ToArray(),
+            ContentVersionToken.Format(version.Version))).ToArray();
+        var titled = Title(visible.Select(version => (version.Id, version.State,
+            detail.Translations.Where(translation => translation.VersionId == version.Id)
+                .Select(translation => new TextNoteContent(translation.LanguageCode, translation.Title, translation.Body)).ToArray() as IReadOnlyList<TextNoteContent>)), detail.Item.PublishedVersionId, languages);
+        return new ContentItemDetailResponse(Summary(detail.Item, titled), versions);
+    }
+
+    public async Task<PagedResponse<ContentItemSummaryResponse>> ListAsync(
+        ContentAnchorKind anchorKind, Guid anchorId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var viewer = access.Viewer;
+        var (rows, total) = await queries.ListItemsAsync(anchorKind, anchorId, viewer, page, pageSize, cancellationToken);
+        var languages = await LanguagesAsync(cancellationToken);
+        var pageItems = rows
+            .Select(row => Summary(row.Item, Title(
+                row.Versions
+                    // The query applied the same rules; checked again here so a query bug cannot widen access.
+                    .Where(version => ContentWorkflowPolicy.CanSee(version.State, version.WasSubmitted, version.AuthorId, viewer))
+                    .Select(version => (version.Id, version.State, version.Translations)),
+                row.Item.PublishedVersionId,
+                languages)))
+            .ToArray();
+        return new PagedResponse<ContentItemSummaryResponse>(pageItems, page, pageSize, total);
+    }
+
+    private static ContentItemSummaryResponse Summary(ContentItem item, (string? Title, string? Language) title) =>
+        new(item.Id, item.ContentType.ToString(), item.AnchorKind.ToString(), item.AnchorId, item.ClassId, item.Status.ToString(),
+            item.PublishedVersionId, title.Title, title.Language, item.CreatedAt, ContentVersionToken.Format(item.Version));
+
+    /// <summary>The title of the published version, else of the newest visible version, in the first available language.</summary>
+    private static (string? Title, string? Language) Title(
+        IEnumerable<(Guid Id, ContentVersionState State, IReadOnlyList<TextNoteContent> Translations)> versions, Guid? publishedVersionId, IReadOnlyList<string> languages)
+    {
+        var ordered = versions.ToArray();
+        var chosen = ordered.FirstOrDefault(version => version.Id == publishedVersionId);
+        if (chosen.Translations is null)
+        {
+            chosen = ordered.FirstOrDefault();
+        }
+
+        if (chosen.Translations is not { Count: > 0 } texts)
+        {
+            return (null, null);
+        }
+
+        var text = languages.Select(language => texts.FirstOrDefault(candidate => candidate.LanguageCode == language)).FirstOrDefault(candidate => candidate is not null)
+            ?? texts.OrderBy(candidate => candidate.LanguageCode, StringComparer.Ordinal).First();
+        return (text.Title, text.LanguageCode);
+    }
+
+    private async Task<IReadOnlyList<string>> LanguagesAsync(CancellationToken cancellationToken)
+    {
+        var settings = await localization.GetAsync(cancellationToken);
+        var interfaceLanguage = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+        return new[] { interfaceLanguage, settings.DefaultLanguage }.Distinct(StringComparer.Ordinal).ToArray();
+    }
+}

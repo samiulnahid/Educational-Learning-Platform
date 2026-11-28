@@ -1,0 +1,336 @@
+using LearningPlatform.Application.Academic;
+using LearningPlatform.Application.Common.Auditing;
+using LearningPlatform.Application.Common.Results;
+using LearningPlatform.Application.Content.Items;
+using LearningPlatform.Application.Identity.Authorization;
+using LearningPlatform.Application.Platform.Localization;
+using LearningPlatform.Contracts.Content;
+using LearningPlatform.Domain.Content;
+
+namespace LearningPlatform.Application.Content.Versions;
+
+/// <summary>
+/// The version actions of C0 (owner decisions OB-36–OB-40, C1–C5). Every action runs through
+/// <see cref="ContentCommands"/> (class lock, then item lock, one transaction, one audit event) and checks, in order:
+/// the version is visible to the caller (otherwise 404, like a missing version), who may act (author only, or an
+/// independent reviewer), the current state, and the version token (409 when stale). The database enforces the state
+/// machine and reviewer ≠ author again.
+/// </summary>
+public sealed class ContentVersionHandlers(
+    ContentCommands commands,
+    IContentItemRepository items,
+    IAcademicAnchors anchors,
+    ContentAccess access,
+    ILocalizationSettingsReader localization,
+    IAuditLog auditLog,
+    TimeProvider timeProvider,
+    ContentItemReads reads)
+{
+    /// <summary>A new Draft version copied from an earlier version of the same item (the item's token).</summary>
+    public async Task<Result<ContentItemDetailResponse>> CreateVersionAsync(Guid itemId, CreateContentVersionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var result = await commands.RunAsync<Guid>(itemId, async (context, token) =>
+        {
+            if (context.Item.Status == ContentItemStatus.Archived)
+            {
+                return ContentErrors.ItemArchived;
+            }
+
+            if (!ContentVersionToken.Matches(request.Version, context.Item.Version))
+            {
+                return ContentErrors.VersionConflict;
+            }
+
+            if (context.Version(request.SourceVersionId) is not { } source || !CanSee(source))
+            {
+                return ContentErrors.VersionNotFound;
+            }
+
+            if (context.Locked.Versions.Any(version => ContentWorkflowPolicy.IsOpen(version.State)))
+            {
+                return ContentErrors.OpenVersionExists;
+            }
+
+            var version = new NewContentVersion(
+                Guid.CreateVersion7(), itemId, context.Locked.Versions.Max(existing => existing.Number) + 1, access.UserId, source.Id, context.Now);
+            await items.InsertVersionAsync(version, token);
+            await items.ReplaceTranslationsAsync(version.Id, source.Translations, context.Now, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionCreated, context.Item, version.Id, version.Number, access.Role,
+                new Dictionary<string, object?> { ["sourceVersionId"] = source.Id, ["languages"] = ContentAudit.Languages(source.Translations) }));
+            return version.Id;
+        }, timeProvider, cancellationToken);
+        return result.IsFailure ? result.Error! : await reads.DetailAsync(itemId, cancellationToken);
+    }
+
+    /// <summary>Replaces the translations of the caller's own Draft.</summary>
+    public Task<Result<ContentItemDetailResponse>> SaveDraftAsync(Guid itemId, Guid versionId, SaveTextNoteDraftRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ActAsync(itemId, versionId, request.Version, VersionActor.Author, async (context, version, token) =>
+        {
+            if (version.State != ContentVersionState.Draft)
+            {
+                return ContentErrors.VersionNotEditable;
+            }
+
+            var translations = ContentTranslations.Normalize(request.Translations);
+            await items.ReplaceTranslationsAsync(version.Id, translations, context.Now, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.DraftUpdated, context.Item, version.Id, version.Number, access.Role,
+                new Dictionary<string, object?> { ["languages"] = ContentAudit.Languages(translations) }));
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Submits the caller's own Draft for review. The platform default language at this moment is stored with the
+    /// version (C1 snapshot) and the version must have a title and body in it; from now on the version is immutable.
+    /// </summary>
+    public Task<Result<ContentItemDetailResponse>> SubmitAsync(Guid itemId, Guid versionId, ContentVersionActionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ActAsync(itemId, versionId, request.Version, VersionActor.Author, async (context, version, token) =>
+        {
+            if (!ContentWorkflowPolicy.IsAllowedTransition(version.State, ContentVersionState.Submitted))
+            {
+                return ContentErrors.InvalidTransition;
+            }
+
+            var required = (await localization.GetAsync(token)).DefaultLanguage;
+            if (!version.Translations.Any(translation => translation.LanguageCode == required))
+            {
+                return ContentErrors.TranslationRequiredLanguage;
+            }
+
+            await items.SubmitAsync(version.Id, required, context.Now, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionSubmitted, context.Item, version.Id, version.Number, access.Role,
+                new Dictionary<string, object?> { ["requiredLanguage"] = required, ["languages"] = ContentAudit.Languages(version.Translations) }));
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>The author withdraws their own Submitted version from review (C2): final, never edited or resubmitted.</summary>
+    public Task<Result<ContentItemDetailResponse>> RetractAsync(Guid itemId, Guid versionId, ContentVersionActionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ActAsync(itemId, versionId, request.Version, VersionActor.Author, async (context, version, token) =>
+        {
+            if (!ContentWorkflowPolicy.IsAllowedTransition(version.State, ContentVersionState.Retracted))
+            {
+                return ContentErrors.InvalidTransition;
+            }
+
+            await items.RetractAsync(version.Id, context.Now, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionRetracted, context.Item, version.Id, version.Number, access.Role));
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>An independent reviewer requests a revision (final for the version; the author starts a new version).</summary>
+    public Task<Result<ContentItemDetailResponse>> RequestRevisionAsync(Guid itemId, Guid versionId, RequestContentRevisionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ActAsync(itemId, versionId, request.Version, VersionActor.Reviewer, async (context, version, token) =>
+        {
+            if (!ContentWorkflowPolicy.IsAllowedTransition(version.State, ContentVersionState.RevisionRequested))
+            {
+                return ContentErrors.InvalidTransition;
+            }
+
+            var decision = new NewContentDecision(Guid.CreateVersion7(), version.Id, version.AuthorId, access.UserId,
+                ContentDecisionKind.RevisionRequested, TextNoteText.NormalizeDecisionText(request.Comment), context.Now);
+            await items.InsertDecisionAsync(decision, token);
+            await items.RequestRevisionAsync(version.Id, decision.Id, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.RevisionRequested, context.Item, version.Id, version.Number, access.Role,
+                new Dictionary<string, object?> { ["decisionId"] = decision.Id, ["comment"] = decision.Text }));
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The one-step Approve &amp; Publish (OB-38) by an independent reviewer: refused when the anchor or any required
+    /// ancestor is not published or its edition is not active (G8, read under the class lock). The current Published
+    /// version becomes Superseded and the pointer moves, in one transaction.
+    /// </summary>
+    public Task<Result<ContentItemDetailResponse>> ApproveAndPublishAsync(Guid itemId, Guid versionId, ContentVersionActionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ActAsync(itemId, versionId, request.Version, VersionActor.Reviewer, async (context, version, token) =>
+        {
+            if (!ContentWorkflowPolicy.IsAllowedTransition(version.State, ContentVersionState.Published))
+            {
+                return ContentErrors.InvalidTransition;
+            }
+
+            if (await PublishableAsync(context.Item, token) is { } refused)
+            {
+                return refused;
+            }
+
+            var decision = new NewContentDecision(Guid.CreateVersion7(), version.Id, version.AuthorId, access.UserId, ContentDecisionKind.Approved, null, context.Now);
+            await items.InsertDecisionAsync(decision, token);
+            await items.PublishAsync(context.Item.Id, version.Id, context.Item.PublishedVersionId, decision.Id, context.Now, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionPublished, context.Item, version.Id, version.Number, access.Role,
+                new Dictionary<string, object?> { ["decisionId"] = decision.Id, ["supersededVersionId"] = context.Item.PublishedVersionId }));
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Emergency withdrawal (OB-40) of the Published version, by a <c>content.withdraw</c> holder (authors included;
+    /// no reviewer needed), with a category and a reason. Nothing is restored automatically: the item shows nothing.
+    /// </summary>
+    public Task<Result<ContentItemDetailResponse>> WithdrawAsync(Guid itemId, Guid versionId, WithdrawContentRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ActAsync(itemId, versionId, request.Version, VersionActor.Anyone, async (context, version, token) =>
+        {
+            if (!ContentWorkflowPolicy.IsAllowedTransition(version.State, ContentVersionState.Withdrawn) || context.Item.PublishedVersionId != version.Id)
+            {
+                return ContentErrors.InvalidTransition;
+            }
+
+            var reason = TextNoteText.NormalizeDecisionText(request.Reason);
+            if (!ContentWorkflowPolicy.TryParseCategory(request.Category, out var category) || reason is null)
+            {
+                return ContentErrors.WithdrawalReasonRequired;
+            }
+
+            await items.WithdrawAsync(context.Item.Id, version.Id, access.UserId, category, reason, context.Now, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionWithdrawn, context.Item, version.Id, version.Number, access.Role,
+                new Dictionary<string, object?> { ["category"] = category.ToString(), ["reason"] = reason }));
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Restores an earlier approved (Superseded, never withdrawn) version while nothing is published (owner decision 2),
+    /// by a reviewer who is not that version's author, with a reason. The anchor must be publishable, as for a publish.
+    /// </summary>
+    public Task<Result<ContentItemDetailResponse>> RestoreAsync(Guid itemId, Guid versionId, RestoreContentRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ActAsync(itemId, versionId, request.Version, VersionActor.Reviewer, async (context, version, token) =>
+        {
+            if (context.Item.Status == ContentItemStatus.Archived)
+            {
+                return ContentErrors.ItemArchived;
+            }
+
+            if (context.Item.PublishedVersionId is not null)
+            {
+                return ContentErrors.RestorePublishedVersionExists;
+            }
+
+            if (version.State != ContentVersionState.Superseded)
+            {
+                return ContentErrors.RestoreTargetNotRestorable;
+            }
+
+            if (await PublishableAsync(context.Item, token) is { } refused)
+            {
+                return refused;
+            }
+
+            var decision = new NewContentDecision(Guid.CreateVersion7(), version.Id, version.AuthorId, access.UserId,
+                ContentDecisionKind.Restored, TextNoteText.NormalizeDecisionText(request.Reason), context.Now);
+            await items.InsertDecisionAsync(decision, token);
+            await items.RestoreAsync(context.Item.Id, version.Id, decision.Id, context.Now, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionRestored, context.Item, version.Id, version.Number, access.Role,
+                new Dictionary<string, object?> { ["decisionId"] = decision.Id, ["reason"] = decision.Text }));
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>The author archives their own Draft or Retracted version (C5); its history stays.</summary>
+    public Task<Result<ContentItemDetailResponse>> ArchiveVersionAsync(Guid itemId, Guid versionId, ContentVersionActionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ActAsync(itemId, versionId, request.Version, VersionActor.Author, async (context, version, token) =>
+        {
+            if (!ContentWorkflowPolicy.IsAllowedTransition(version.State, ContentVersionState.Archived))
+            {
+                return ContentErrors.InvalidTransition;
+            }
+
+            await items.ArchiveVersionAsync(version.Id, access.UserId, context.Now, token);
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionArchived, context.Item, version.Id, version.Number, access.Role,
+                new Dictionary<string, object?> { ["from"] = version.State.ToString() }));
+            return true;
+        }, cancellationToken);
+    }
+
+    // ---- Shared ----
+
+    private enum VersionActor
+    {
+        /// <summary>Only the version's author.</summary>
+        Author,
+
+        /// <summary>Anyone but the version's author (I-11), SuperAdmin included.</summary>
+        Reviewer,
+
+        /// <summary>Anyone holding the action's permission (withdrawal; authors included).</summary>
+        Anyone,
+    }
+
+    private async Task<Result<ContentItemDetailResponse>> ActAsync(
+        Guid itemId,
+        Guid versionId,
+        string? versionToken,
+        VersionActor actor,
+        Func<ContentWriteContext, ContentVersionRow, CancellationToken, Task<Result<bool>>> change,
+        CancellationToken cancellationToken)
+    {
+        var result = await commands.RunAsync<bool>(itemId, async (context, token) =>
+        {
+            if (context.Version(versionId) is not { } version || !CanSee(version))
+            {
+                return ContentErrors.VersionNotFound;
+            }
+
+            if (actor == VersionActor.Author && version.AuthorId != access.UserId)
+            {
+                return ContentErrors.AuthorOnly;
+            }
+
+            if (actor == VersionActor.Reviewer && !ContentWorkflowPolicy.IsIndependent(access.UserId, version.AuthorId))
+            {
+                return ContentErrors.SelfReviewForbidden;
+            }
+
+            if (!ContentVersionToken.Matches(versionToken, version.Version))
+            {
+                return ContentErrors.VersionConflict;
+            }
+
+            return await change(context, version, token);
+        }, timeProvider, cancellationToken);
+        return result.IsFailure ? result.Error! : await reads.DetailAsync(itemId, cancellationToken);
+    }
+
+    private bool CanSee(ContentVersionRow version) =>
+        ContentWorkflowPolicy.CanSee(version.State, version.SubmittedAt is not null, version.AuthorId, access.Viewer);
+
+    private async Task<Error?> PublishableAsync(ContentItemRow item, CancellationToken cancellationToken) =>
+        await anchors.CheckPublishableAsync(ContentWorkflowPolicy.NodeKindOf(item.AnchorKind), item.AnchorId, cancellationToken) switch
+        {
+            AnchorPublishability.Publishable => null,
+            AnchorPublishability.EditionNotActive => ContentErrors.AnchorEditionNotActive,
+            AnchorPublishability.NotFound => ContentErrors.AnchorNotFound,
+            _ => ContentErrors.AnchorNotPublished,
+        };
+}
+
+/// <summary>The normalized translations of a request (the validators already rejected invalid ones).</summary>
+public static class ContentTranslations
+{
+    public static TextNoteContent[] Normalize(IReadOnlyList<TextNoteTranslationInput> translations) =>
+        translations
+            .Select(translation => new TextNoteContent(
+                translation.LanguageCode,
+                TextNoteText.NormalizeTitle(translation.Title) ?? throw new ArgumentException("Invalid title.", nameof(translations)),
+                TextNoteText.NormalizeBody(translation.Body) ?? throw new ArgumentException("Invalid body.", nameof(translations))))
+            .OrderBy(translation => translation.LanguageCode, StringComparer.Ordinal)
+            .ToArray();
+}

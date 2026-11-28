@@ -51,7 +51,7 @@ import bnNavigation from "../../messages/bn/navigation.json";
 import enNavigation from "../../messages/en/navigation.json";
 import { BASE_URL } from "./support/fake-api";
 
-/** The 32 action codes recorded in PROJECT_STATUS.md (S2.3, L1.2, S4.3; test fixture, not production data). */
+/** The 43 action codes recorded in PROJECT_STATUS.md (S2.3, L1.2, S4.3, C0; test fixture, not production data). */
 const BACKEND_ACTIONS = [
   "academic.children_reordered",
   "academic.node_archived",
@@ -74,6 +74,17 @@ const BACKEND_ACTIONS = [
   "auth.sign_in",
   "auth.sign_in_failed",
   "auth.sign_out",
+  "content.draft_updated",
+  "content.item_archived",
+  "content.item_created",
+  "content.revision_requested",
+  "content.version_archived",
+  "content.version_created",
+  "content.version_published",
+  "content.version_restored",
+  "content.version_retracted",
+  "content.version_submitted",
+  "content.version_withdrawn",
   "identity.class_access_changed",
   "identity.invitation_accept_failed",
   "identity.invitation_accepted",
@@ -125,9 +136,9 @@ const invalid = (error: unknown) =>
 // ---- Labels (decision D5) ----------------------------------------------------------------------
 
 test.describe("action, outcome and entity-type labels", () => {
-  test("the frontend knows exactly the 32 backend action codes", () => {
+  test("the frontend knows exactly the 43 backend action codes", () => {
     expect([...AUDIT_ACTIONS]).toEqual(BACKEND_ACTIONS);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(32);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(43);
   });
 
   test("every action has a label in both languages, and nothing else is in the catalog", () => {
@@ -138,8 +149,8 @@ test.describe("action, outcome and entity-type labels", () => {
       for (const value of Object.values(catalog.actions)) expect(value.trim()).not.toBe("");
     }
     // Labels are distinct, so the filter's options and the list never show two equal names.
-    expect(new Set(Object.values(enAudit.actions)).size).toBe(32);
-    expect(new Set(Object.values(bnAudit.actions)).size).toBe(32);
+    expect(new Set(Object.values(enAudit.actions)).size).toBe(43);
+    expect(new Set(Object.values(bnAudit.actions)).size).toBe(43);
     // Bangla labels are in Bangla script; English labels have none.
     for (const value of Object.values(bnAudit.actions)) expect(value).toMatch(/[ঀ-৿]/);
     for (const value of Object.values(enAudit.actions)) expect(value).not.toMatch(/[ঀ-৿]/);

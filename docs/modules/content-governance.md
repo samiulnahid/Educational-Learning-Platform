@@ -1,12 +1,17 @@
 # Content Governance, Question Bank and Video Security (Learning & Content, L2–L9; Business Vision Expansion, 2026-11-19)
 
-**Status: planned, not implemented. Design proposed, awaiting approval.**
+**Status: C0 (the workflow framework, versions and permissions, with the TextNote content type) is implemented and
+verified in the working tree (2026-11-28/29; uncommitted; its migration `Content_Initial` is not applied to the
+development database); §7 and [the implementation notes](content-governance-c0-implementation.md). The owner decided the C0 governance
+decisions OB-36–OB-40 on 2026-11-28 (§6). Every L2–L9 slice needs its own approval; the L2–L9 designs remain
+proposals and are not implemented. No Student content endpoint and no Student lesson access exist.**
 - **Business rules:** [MASTER_INSTRUCTION.md](../MASTER_INSTRUCTION.md) Part 22.9–22.10.
 - **Boundary:** [business-modules.md](../architecture/business-modules.md) §2.3.
 - **Invariants:** I-11–I-13.
 - **Scope:** student-facing educational content of L2–L9. The **academic structure** (L1: classes, subjects, chapters,
   topics, subtopics) keeps its implemented lifecycle (Draft, Published, Archived; `academic.manage` and
-  `academic.publish`). Whether structure changes also need independent review is OB-37.
+  `academic.publish`). Whether structure changes also need independent review is OB-37 (**decided 2026-11-28: no**;
+  L1 keeps its lifecycle and shipped workflows, separate from C0; §6).
 
 ## 1. Workflow (approved states)
 
@@ -28,7 +33,9 @@ Archived ◀──archive── (any non-draft state, authorized)               
 - **Emergency withdrawal:**
   - An authorized user can immediately unpublish (withdraw) a version, for example after an error report. It is
     audited with a reason.
-  - The item then shows nothing, or the previous approved version if policy allows (OB-40).
+  - The item then shows nothing, or the previous approved version if policy allows (OB-40). **Decided 2026-11-28:**
+    it shows nothing; an older version is never restored automatically. Restoring an earlier eligible version is a
+    separate, audited action, approved by someone other than that version's author.
   - Corrections follow the normal workflow.
 - **Results and history:**
   - Student attempts and results reference the exact version they used, so later corrections never rewrite history.
@@ -49,14 +56,23 @@ scoped permissions and reviewer assignment suffice.
 | (b) **Scoped permissions** (`content.author`, `content.review`, `content.publish`), delegable to AcademicAdmin, combined with class scope (S4) | Fits the existing permission model (S2) and class scope; no new role | On its own it does not stop one person holding both permissions from self-approving |
 | (c) (b) plus a **per-version independence rule** (reviewer ≠ author of that version, enforced in the domain **and** by a database check), with an optional **reviewer assignment** queue | Guarantees independence regardless of permissions; assignment allows workload control | Small teams need at least two people per subject to publish |
 
-**Recommendation: (c), decision OB-36.**
+**Recommendation: (c), decision OB-36.** **Approved by the owner on 2026-11-28** (§6): option (c) without a reviewer
+assignment queue in C0; each version has exactly one author.
 - The permissions decide **what** a user may do; class scope decides **where**; the independence rule decides **who
   else**.
 - Approve and publish happen in one step ("Approved & Published") by the reviewer, unless OB-38 separates them.
+  **OB-38 decided 2026-11-28:** one step; no separate publication permission and no scheduled publishing in C0.
 - SuperAdmin is also bound by the independence rule.
 
 **Permission catalog impact:** the new content permissions would join the catalog (seeded by a migration, checked at
-startup, delegable to AcademicAdmin) when L2 starts. This is not part of S4.
+startup, delegable to AcademicAdmin) when L2 starts. This is not part of S4. **Decided 2026-11-28 (OB-36, OB-38,
+OB-40):**
+- the permissions are `content.author`, `content.review` (the one-step Approve & Publish) and `content.withdraw`;
+- they are delegable to AcademicAdmin only;
+- SuperAdmin holds them implicitly but is bound by the independence rule.
+
+When they join the catalog is part of the implementation plan of the first content slice, which needs its own
+approval.
 
 ## 3. Audit
 
@@ -101,12 +117,60 @@ is audited with the item and version ids, the actor and the reason, in the same 
 
 | # | Decision |
 |---|---|
-| OB-36 | The reviewer model: (c) scoped permissions plus database-enforced reviewer ≠ author, with an optional assignment queue (recommended) |
-| OB-37 | Whether L1 academic-structure changes also need independent review |
-| OB-38 | Whether "approve" and "publish" are one step or separate permissions |
-| OB-39 | How many superseded published versions are kept, and for how long (retention) |
-| OB-40 | Emergency withdrawal: who may do it, and whether the previous approved version is restored automatically |
+| OB-36 | The reviewer model: (c) scoped permissions plus database-enforced reviewer ≠ author, with an optional assignment queue (recommended). **Decided 2026-11-28: option (c).** Scoped `content.author` and `content.review` permissions. Each content version has exactly one author. A reviewer never approves or requests revision on their own version, SuperAdmin included, enforced in the domain/application layer and in PostgreSQL. No reviewer assignment queue in C0 |
+| OB-37 | Whether L1 academic-structure changes also need independent review. **Decided 2026-11-28: option (a).** L1 academic structure management and its Draft/Published/Archived lifecycle stay separate from C0; the shipped L1 workflows are not changed |
+| OB-38 | Whether "approve" and "publish" are one step or separate permissions. **Decided 2026-11-28: option (a).** One independent-review action, Approve & Publish (`content.review`); no separate publication permission and no scheduled publishing in C0 |
+| OB-39 | How many superseded published versions are kept, and for how long (retention). **Decided 2026-11-28: option (a).** All content version records are retained indefinitely in C0; audit history and version records are never purged under this decision. Media-file retention and purge rules are decided with L2/L3 |
+| OB-40 | Emergency withdrawal: who may do it, and whether the previous approved version is restored automatically. **Decided 2026-11-28: option (a).** A `content.withdraw` permission and a mandatory withdrawal reason; no older version is restored automatically. Restoring an earlier eligible version is a separate audited action, approved by someone other than that version's author |
 | OB-41 | The duplicate-detection approach and threshold for questions |
 | OB-42 | Exam randomization rules, and re-grading after corrected answer keys |
 | OB-43 | The watermarking approach (visible or forensic, depending on provider capability) |
 | OB-44 | Concurrent playback limits |
+| OB-61 | **Open (recorded 2026-11-28).** The file-storage approach and provider for content assets (lesson attachments, notes, PDFs, images), outside video, which uses Cloudflare Stream. It covers private storage, short-lived authorized access, lifecycle and backups, and development and test setup. Recording this entry selects no provider and authorizes no implementation; it is decided before L2 |
+
+- **Permission eligibility (decided 2026-11-28):** `content.author`, `content.review` and `content.withdraw` are
+  delegable to AcademicAdmin only. SuperAdmin holds them implicitly and remains subject to the reviewer ≠ author rule.
+- **OB-7** ([student-access-and-registration.md](../architecture/student-access-and-registration.md) §8: the answer when
+  an in-scope lesson is requested without an entitlement) stays open. **Owner, 2026-11-28:** it is a prerequisite for
+  L2 Student lesson access, not a blocker for C0.
+
+## 7. C0 as implemented (2026-11-28/29; uncommitted)
+
+The approved decisions above (OB-36–OB-40, the database directions G1–G8, the rulings C1–C5, the corrected decision
+model and the read rules) are implemented without change. Files, schema details and limitations:
+[content-governance-c0-implementation.md](content-governance-c0-implementation.md). In short:
+
+- **Content type:** TextNote: a title and a Markdown body per content language; the platform default language is
+  required to submit (C1), other languages are optional. Anchored to a Class (C3) or an L1 subject, chapter, topic or
+  subtopic; the item's class never changes.
+- **Version states:** Draft → Submitted → Published, RevisionRequested (final for that version; the author starts a new
+  version) or Retracted (C2: only the author, final); Published → Superseded (by a newer approval) or Withdrawn;
+  Superseded → Published again only by restore; Draft and Retracted → Archived (only the author). A submitted version
+  is never edited (G7). The §1 diagram is the general model; these are its C0 states.
+- **Permissions:** `content.author` (create, edit own drafts, submit, retract, archive own versions, start a new
+  version), `content.review` (request revision, Approve & Publish in one step, restore), `content.withdraw`
+  (emergency withdrawal with a category and a reason, item archival). Any one of them opens the admin views. All three
+  are delegable to AcademicAdmin only; SuperAdmin holds them implicitly. **Reviewer ≠ author for every role,
+  SuperAdmin included** (`422 content.review.self_review_forbidden`, and a PostgreSQL CHECK through a composite key).
+- **Read rules (C0 §6 model):** a Draft (and a version archived from Draft) only for its author and SuperAdmin;
+  Retracted only for the author and `content.review` holders; every other state for any content role; class scope
+  always applies; anything not visible is answered like a missing item (404).
+- **Withdrawal and restore (OB-40):** withdrawing leaves nothing published; restore is a separate audited action by a
+  non-author with `content.review`, only while nothing is published, and only for a Superseded (never a Withdrawn)
+  version. Publishing and restoring need the anchor and every ancestor Published and the edition Active (G8); the
+  I-12 reader re-checks the chain, so an L1 unpublish hides published content.
+- **History (OB-39):** versions, translations of submitted versions and decisions are never deleted; decisions are
+  append-only; approval and revision references are write-once. Every action writes one audit event in the same
+  transaction.
+- **PostgreSQL enforcement:** composite keys, partial unique indexes, row triggers (state machine with per-transition
+  columns, immutability, draft-only translation changes, submit-language check) and a deferred pointer key plus
+  deferred constraint triggers checked at COMMIT (backend-architecture.md §6.3).
+- **Markdown:** `react-markdown` exactly `10.1.0`; `skipHtml`; the element allowlist of C4 with `unwrapDisallowed`;
+  only absolute `http:`, `https:` and `mailto:` links, with `rel="noopener noreferrer nofollow"`; no images, no
+  `rehype-raw`, no `remark-gfm`, no raw HTML injection; author headings render below the page outline (h4–h6).
+- **Still open:** OB-61 (file storage; decided before L2), OB-7 (prerequisite for L2 Student lesson access), OB-41–
+  OB-44. Free preview lessons are not implemented. Follow-ups: navigation for content-only roles (today the entry is
+  on the academic pages, which need `academic.manage`).
+- **Next approvals:** committing C0; applying `Content_Initial` to the development database (until then the API's
+  permission catalog startup check fails against that database); then L2 only after OB-61 (and OB-7 for Student
+  lesson access).

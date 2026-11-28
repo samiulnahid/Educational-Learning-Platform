@@ -1,0 +1,257 @@
+using FluentValidation;
+using LearningPlatform.Application.Common.Auditing;
+using LearningPlatform.Application.Common.Localization;
+using LearningPlatform.Application.Content;
+using LearningPlatform.Application.Identity.Authorization;
+using LearningPlatform.Application.Platform.Localization;
+using LearningPlatform.Contracts.Content;
+using LearningPlatform.Domain.Content;
+
+namespace LearningPlatform.UnitTests.Application.Content;
+
+/// <summary>C0 rules without a database: the state machine, the read rules (C0 §6), reviewer independence, strict enum parsing, tokens, text normalization and the request validators.</summary>
+public sealed class ContentRulesTests
+{
+    private static readonly Guid Author = Guid.NewGuid();
+    private static readonly Guid Other = Guid.NewGuid();
+
+    // ---------------------------------------------------------------- state machine
+
+    public static TheoryData<ContentVersionState, ContentVersionState> Allowed => new()
+    {
+        { ContentVersionState.Draft, ContentVersionState.Submitted },
+        { ContentVersionState.Draft, ContentVersionState.Archived },
+        { ContentVersionState.Submitted, ContentVersionState.Retracted },
+        { ContentVersionState.Submitted, ContentVersionState.RevisionRequested },
+        { ContentVersionState.Submitted, ContentVersionState.Published },
+        { ContentVersionState.Retracted, ContentVersionState.Archived },
+        { ContentVersionState.Published, ContentVersionState.Superseded },
+        { ContentVersionState.Published, ContentVersionState.Withdrawn },
+        { ContentVersionState.Superseded, ContentVersionState.Published },
+    };
+
+    [Theory]
+    [MemberData(nameof(Allowed))]
+    public void IsAllowedTransition_Whitelisted_IsTrue(ContentVersionState from, ContentVersionState to) =>
+        Assert.True(ContentWorkflowPolicy.IsAllowedTransition(from, to));
+
+    [Fact]
+    public void IsAllowedTransition_EverythingElse_IsFalse()
+    {
+        var allowed = Allowed.Select(row => ((ContentVersionState)row[0], (ContentVersionState)row[1])).ToHashSet();
+        foreach (var from in Enum.GetValues<ContentVersionState>())
+        {
+            foreach (var to in Enum.GetValues<ContentVersionState>())
+            {
+                Assert.Equal(allowed.Contains((from, to)), ContentWorkflowPolicy.IsAllowedTransition(from, to));
+            }
+        }
+
+        // Final states have no way out.
+        foreach (var final in new[] { ContentVersionState.Withdrawn, ContentVersionState.Archived, ContentVersionState.RevisionRequested })
+        {
+            Assert.All(Enum.GetValues<ContentVersionState>(), to => Assert.False(ContentWorkflowPolicy.IsAllowedTransition(final, to)));
+        }
+    }
+
+    [Theory]
+    [InlineData(ContentVersionState.Draft, true)]
+    [InlineData(ContentVersionState.Submitted, true)]
+    [InlineData(ContentVersionState.Retracted, false)]
+    [InlineData(ContentVersionState.Published, false)]
+    [InlineData(ContentVersionState.Archived, false)]
+    public void IsOpen_OnlyDraftAndSubmitted(ContentVersionState state, bool open) => Assert.Equal(open, ContentWorkflowPolicy.IsOpen(state));
+
+    // ---------------------------------------------------------------- independence (I-11)
+
+    [Fact]
+    public void IsIndependent_TheAuthorAndAnAnonymousCaller_AreNever()
+    {
+        Assert.False(ContentWorkflowPolicy.IsIndependent(Author, Author));
+        Assert.False(ContentWorkflowPolicy.IsIndependent(Guid.Empty, Author));
+        Assert.True(ContentWorkflowPolicy.IsIndependent(Other, Author));
+    }
+
+    // ---------------------------------------------------------------- read rules (C0 §6)
+
+    [Theory]
+    [InlineData(ContentVersionState.Draft, false, false, false)]
+    [InlineData(ContentVersionState.Draft, false, true, false)]
+    [InlineData(ContentVersionState.Archived, false, true, false)]
+    [InlineData(ContentVersionState.Archived, true, true, true)]
+    [InlineData(ContentVersionState.Archived, true, false, false)]
+    [InlineData(ContentVersionState.Retracted, true, true, true)]
+    [InlineData(ContentVersionState.Retracted, true, false, false)]
+    [InlineData(ContentVersionState.Submitted, true, false, true)]
+    [InlineData(ContentVersionState.RevisionRequested, true, false, true)]
+    [InlineData(ContentVersionState.Published, true, false, true)]
+    [InlineData(ContentVersionState.Superseded, true, false, true)]
+    [InlineData(ContentVersionState.Withdrawn, true, false, true)]
+    public void CanSee_SomeoneElse_FollowsTheReadRules(ContentVersionState state, bool wasSubmitted, bool canReview, bool visible) =>
+        Assert.Equal(visible, ContentWorkflowPolicy.CanSee(state, wasSubmitted, Author, new ContentViewer(Other, IsSuperAdmin: false, canReview)));
+
+    [Fact]
+    public void CanSee_TheAuthorAndSuperAdmin_SeeEverything()
+    {
+        foreach (var state in Enum.GetValues<ContentVersionState>())
+        {
+            Assert.True(ContentWorkflowPolicy.CanSee(state, false, Author, new ContentViewer(Author, false, false)));
+            Assert.True(ContentWorkflowPolicy.CanSee(state, false, Author, new ContentViewer(Other, true, false)));
+        }
+    }
+
+    [Fact]
+    public void HasAnyContentPermission_AnyOfTheThree()
+    {
+        Assert.False(ContentWorkflowPolicy.HasAnyContentPermission(null));
+        Assert.False(ContentWorkflowPolicy.HasAnyContentPermission([Permissions.AcademicManage]));
+        foreach (var permission in new[] { Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw })
+        {
+            Assert.True(ContentWorkflowPolicy.HasAnyContentPermission([permission]));
+        }
+    }
+
+    [Fact]
+    public void Catalog_TheContentPermissions_AreDelegableToAcademicAdminOnly()
+    {
+        var content = Permissions.Catalog.Where(entry => entry.Group == PermissionGroups.Content).ToArray();
+        Assert.Equal([Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw], content.Select(entry => entry.Code));
+        Assert.All(content, entry => Assert.Equal([LearningPlatform.Domain.Identity.SystemRoles.AcademicAdminId], entry.DelegableTo));
+    }
+
+    // ---------------------------------------------------------------- parsing and tokens
+
+    [Theory]
+    [InlineData("Class", true)]
+    [InlineData("Subtopic", true)]
+    [InlineData("class", false)]
+    [InlineData(" Class", false)]
+    [InlineData("0", false)]
+    [InlineData("1", false)]
+    [InlineData("Class,Subject", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void TryParseAnchorKind_OnlyExactNames(string? value, bool valid) =>
+        Assert.Equal(valid, ContentWorkflowPolicy.TryParseAnchorKind(value, out _));
+
+    [Theory]
+    [InlineData("FactualError", true)]
+    [InlineData("Other", true)]
+    [InlineData("3", false)]
+    [InlineData("other", false)]
+    [InlineData("Copyright, Other", false)]
+    public void TryParseCategory_OnlyExactNames(string value, bool valid) =>
+        Assert.Equal(valid, ContentWorkflowPolicy.TryParseCategory(value, out _));
+
+    [Theory]
+    [InlineData("123", true)]
+    [InlineData("4294967295", true)]
+    [InlineData("4294967296", false)]
+    [InlineData("-1", false)]
+    [InlineData(" 1", false)]
+    [InlineData("1e3", false)]
+    [InlineData(null, false)]
+    public void VersionToken_IsAnUnsigned32BitDecimal(string? value, bool valid) => Assert.Equal(valid, ContentVersionToken.IsValid(value));
+
+    [Fact]
+    public void VersionToken_RoundTrips()
+    {
+        Assert.True(ContentVersionToken.Matches(ContentVersionToken.Format(42), 42));
+        Assert.False(ContentVersionToken.Matches("41", 42));
+    }
+
+    // ---------------------------------------------------------------- text rules
+
+    [Fact]
+    public void Normalize_TrimsAndComposesToNfc_KeepsInnerLineBreaks()
+    {
+        Assert.Equal("Café", TextNoteText.NormalizeTitle("  Café \t"));
+        Assert.Equal("# A\n\n  indented", TextNoteText.NormalizeBody("\n# A\n\n  indented\n\n"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \t\r\n")]
+    [InlineData("  ")]
+    public void Normalize_BlankIsInvalid(string? value)
+    {
+        Assert.Null(TextNoteText.NormalizeTitle(value));
+        Assert.Null(TextNoteText.NormalizeBody(value));
+        Assert.Null(TextNoteText.NormalizeDecisionText(value));
+    }
+
+    [Fact]
+    public void Normalize_LimitsAreInclusive()
+    {
+        Assert.NotNull(TextNoteText.NormalizeTitle(new string('a', TextNoteText.TitleMaxLength)));
+        Assert.Null(TextNoteText.NormalizeTitle(new string('a', TextNoteText.TitleMaxLength + 1)));
+        Assert.NotNull(TextNoteText.NormalizeBody(new string('a', TextNoteText.BodyMaxLength)));
+        Assert.Null(TextNoteText.NormalizeBody(new string('a', TextNoteText.BodyMaxLength + 1)));
+        Assert.Null(TextNoteText.NormalizeDecisionText(new string('a', TextNoteText.DecisionTextMaxLength + 1)));
+    }
+
+    // ---------------------------------------------------------------- validators
+
+    [Fact]
+    public async Task CreateValidator_AValidRequest_Passes()
+    {
+        var result = await CreateValidator().ValidateAsync(new CreateTextNoteRequest("Class", Guid.NewGuid(), [new("bn", "শিরোনাম", "# নোট")]));
+        Assert.True(result.IsValid, string.Join(", ", result.Errors));
+    }
+
+    public static TheoryData<CreateTextNoteRequest> InvalidCreates => new()
+    {
+        new CreateTextNoteRequest("0", Guid.NewGuid(), [new("bn", "T", "B")]),
+        new CreateTextNoteRequest("Class", Guid.Empty, [new("bn", "T", "B")]),
+        new CreateTextNoteRequest("Class", Guid.NewGuid(), []),
+        new CreateTextNoteRequest("Class", Guid.NewGuid(), [new("fr", "T", "B")]),
+        new CreateTextNoteRequest("Class", Guid.NewGuid(), [new("bn", "T", "B"), new("bn", "T2", "B2")]),
+        new CreateTextNoteRequest("Class", Guid.NewGuid(), [new("bn", " ", "B")]),
+        new CreateTextNoteRequest("Class", Guid.NewGuid(), [new("bn", "T", new string('x', TextNoteText.BodyMaxLength + 1))]),
+        new CreateTextNoteRequest("Class", Guid.NewGuid(), [null!]),
+        new CreateTextNoteRequest("Class", Guid.NewGuid(), null!),
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidCreates))]
+    public async Task CreateValidator_InvalidRequests_Fail(CreateTextNoteRequest request) =>
+        Assert.False((await CreateValidator().ValidateAsync(request)).IsValid);
+
+    [Fact]
+    public async Task OtherValidators_CheckTokensTextsAndCategories()
+    {
+        Assert.False((await new WithdrawContentRequestValidator().ValidateAsync(new WithdrawContentRequest("1", "1", "Reason"))).IsValid);
+        Assert.False((await new WithdrawContentRequestValidator().ValidateAsync(new WithdrawContentRequest("1", "Other", "  "))).IsValid);
+        Assert.True((await new WithdrawContentRequestValidator().ValidateAsync(new WithdrawContentRequest("1", "Copyright", "Licence expired."))).IsValid);
+        Assert.False((await new RequestContentRevisionRequestValidator().ValidateAsync(new RequestContentRevisionRequest("x", "Fix"))).IsValid);
+        Assert.False((await new RestoreContentRequestValidator().ValidateAsync(new RestoreContentRequest("1", ""))).IsValid);
+        Assert.False((await new CreateContentVersionRequestValidator().ValidateAsync(new CreateContentVersionRequest(Guid.Empty, "1"))).IsValid);
+        Assert.False((await new ContentItemListRequestValidator().ValidateAsync(new ContentItemListRequest { AnchorKind = "Class", AnchorId = Guid.NewGuid(), PageSize = 101 })).IsValid);
+        Assert.False((await new ContentItemListRequestValidator().ValidateAsync(new ContentItemListRequest { AnchorKind = "Class" })).IsValid);
+        Assert.True((await new ContentItemListRequestValidator().ValidateAsync(new ContentItemListRequest { AnchorKind = "Topic", AnchorId = Guid.NewGuid() })).IsValid);
+    }
+
+    // ---------------------------------------------------------------- codes and audit actions
+
+    [Fact]
+    public void ErrorCodesAndAuditActions_AreWellFormed()
+    {
+        var codes = typeof(ContentErrorCodes).GetFields().Select(field => (string)field.GetValue(null)!).Where(code => code.StartsWith("content.", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(codes);
+        Assert.All(codes, code => Assert.Matches("^content\\.[a-z_]+\\.[a-z_]+$", code));
+        Assert.Equal(codes.Length, codes.Distinct().Count());
+
+        var actions = typeof(ContentAuditEvents).GetFields().Select(field => (string)field.GetValue(null)!).Where(value => value.StartsWith("content.", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(11, actions.Length);
+        Assert.All(actions, action => Assert.True(AuditEvent.IsValidAction(action), action));
+    }
+
+    private static IValidator<CreateTextNoteRequest> CreateValidator() => new CreateTextNoteRequestValidator(new Settings());
+
+    private sealed class Settings : ILocalizationSettingsReader
+    {
+        public Task<LocalizationSettings> GetAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LocalizationSettings("bn", SupportedLanguages.All));
+    }
+}

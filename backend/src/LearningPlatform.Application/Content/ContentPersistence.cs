@@ -1,0 +1,107 @@
+using LearningPlatform.Domain.Content;
+
+namespace LearningPlatform.Application.Content;
+
+/// <summary>
+/// Writes of the content module (Decision I3; C0). Implemented in Infrastructure with explicit, ordered SQL statements:
+/// the version-state and pointer changes must run in a fixed order inside the caller's transaction (no batching), and
+/// the database checks the invariants (immediately, or at commit for the deferred ones). Rules for callers:
+/// <list type="bullet">
+/// <item>Every method except <see cref="LocateItemAsync"/> runs inside <c>ITransactionRunner</c>.</item>
+/// <item>Lock order: the academic class lock (<c>IAcademicAnchors.LockClassAsync</c>) first, then
+/// <see cref="LockItemAsync"/>, for every content write (G8).</item>
+/// <item>Nothing here checks permissions, scope or the workflow rules; the handlers do, and the database again.</item>
+/// </list>
+/// </summary>
+public interface IContentItemRepository
+{
+    /// <summary>The class of an item, without a lock; <c>null</c> when it does not exist.</summary>
+    Task<Guid?> LocateItemAsync(Guid itemId, CancellationToken cancellationToken = default);
+
+    /// <summary>Locks the item row (<c>SELECT … FOR UPDATE</c>) and returns it with its versions; <c>null</c> when it does not exist.</summary>
+    Task<LockedContentItem?> LockItemAsync(Guid itemId, CancellationToken cancellationToken = default);
+
+    Task InsertItemAsync(NewContentItem item, CancellationToken cancellationToken = default);
+
+    Task InsertVersionAsync(NewContentVersion version, CancellationToken cancellationToken = default);
+
+    /// <summary>Replaces every translation of a Draft version (the languages not given are removed).</summary>
+    Task ReplaceTranslationsAsync(Guid versionId, IReadOnlyList<TextNoteContent> translations, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    Task InsertDecisionAsync(NewContentDecision decision, CancellationToken cancellationToken = default);
+
+    Task SubmitAsync(Guid versionId, string requiredLanguageCode, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    Task RetractAsync(Guid versionId, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    Task RequestRevisionAsync(Guid versionId, Guid decisionId, CancellationToken cancellationToken = default);
+
+    /// <summary>In this order: the current Published version (if any) becomes Superseded, the version becomes Published, the pointer moves.</summary>
+    Task PublishAsync(Guid itemId, Guid versionId, Guid? currentPublishedVersionId, Guid decisionId, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    /// <summary>The Published version becomes Withdrawn and the pointer is cleared.</summary>
+    Task WithdrawAsync(Guid itemId, Guid versionId, Guid by, WithdrawalReasonCategory category, string reason, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    /// <summary>A Superseded version becomes Published again (with its restore decision) and the pointer moves to it.</summary>
+    Task RestoreAsync(Guid itemId, Guid versionId, Guid decisionId, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    Task ArchiveVersionAsync(Guid versionId, Guid by, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    Task ArchiveItemAsync(Guid itemId, Guid by, DateTimeOffset at, CancellationToken cancellationToken = default);
+}
+
+/// <summary>Reads of the content module for the admin API (no tracking, projected).</summary>
+public interface IContentReadQueries
+{
+    /// <summary>
+    /// The items of one anchor that have at least one version <paramref name="viewer"/> may see (the read rules of
+    /// <see cref="ContentWorkflowPolicy.CanSee"/>, applied in SQL), newest first, paged in SQL, each with those visible
+    /// versions only (newest first). The count is exact for the same rules.
+    /// </summary>
+    Task<(IReadOnlyList<ContentItemListRow> Items, int TotalCount)> ListItemsAsync(
+        ContentAnchorKind anchorKind, Guid anchorId, ContentViewer viewer, int page, int pageSize, CancellationToken cancellationToken = default);
+
+    /// <summary>One item with all its versions, translations and decisions; <c>null</c> when it does not exist.</summary>
+    Task<ContentItemDetailRow?> GetItemAsync(Guid itemId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// I-12: the current published version of an item, only when the item is Active, its pointer names a Published
+    /// version and its whole anchor chain is visible now (an L1 node and every ancestor Published, edition Active), so
+    /// a later L1 unpublish hides it. <c>null</c> otherwise. The only published-content read; no Student endpoint
+    /// uses it in C0.
+    /// </summary>
+    Task<PublishedTextNote?> GetVisiblePublishedAsync(Guid itemId, CancellationToken cancellationToken = default);
+}
+
+/// <summary>A TextNote title and Markdown body in one language (normalized).</summary>
+public sealed record TextNoteContent(string LanguageCode, string Title, string Body);
+
+public sealed record NewContentItem(
+    Guid Id, Guid ClassId, ContentAnchorKind AnchorKind, Guid AnchorId, ContentType ContentType, Guid CreatedBy, DateTimeOffset CreatedAt);
+
+public sealed record NewContentVersion(Guid Id, Guid ItemId, int Number, Guid AuthorId, Guid? SourceVersionId, DateTimeOffset CreatedAt);
+
+public sealed record NewContentDecision(
+    Guid Id, Guid VersionId, Guid AuthorId, Guid ActorId, ContentDecisionKind Kind, string? Text, DateTimeOffset CreatedAt);
+
+/// <summary>The locked item with its versions (translations included), read inside the write transaction.</summary>
+public sealed record LockedContentItem(ContentItemRow Item, IReadOnlyList<ContentVersionRow> Versions);
+
+public sealed record ContentItemRow(
+    Guid Id, Guid ClassId, ContentAnchorKind AnchorKind, Guid AnchorId, ContentType ContentType, ContentItemStatus Status,
+    Guid? PublishedVersionId, uint Version);
+
+public sealed record ContentVersionRow(
+    Guid Id, int Number, ContentVersionState State, Guid AuthorId, string? RequiredLanguageCode, DateTimeOffset? SubmittedAt,
+    DateTimeOffset? RetractedAt, uint Version, IReadOnlyList<TextNoteContent> Translations);
+
+public sealed record ContentItemListRow(ContentItem Item, IReadOnlyList<ContentVersionListRow> Versions);
+
+/// <summary>A version as a list needs it: enough to apply the read rules and pick a title.</summary>
+public sealed record ContentVersionListRow(
+    Guid Id, int Number, ContentVersionState State, Guid AuthorId, bool WasSubmitted, IReadOnlyList<TextNoteContent> Translations);
+
+public sealed record ContentItemDetailRow(
+    ContentItem Item, IReadOnlyList<ContentVersion> Versions, IReadOnlyList<TextNoteTranslation> Translations, IReadOnlyList<ContentVersionDecision> Decisions);
+
+public sealed record PublishedTextNote(Guid ItemId, Guid VersionId, IReadOnlyList<TextNoteContent> Translations);

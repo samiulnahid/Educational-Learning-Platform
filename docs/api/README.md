@@ -105,6 +105,36 @@ infrastructure) behaved as documented for every case exercised by
 
 No contract change was needed.
 
+### Content governance (C0, admin only)
+
+Paths below are relative to `/api/v1/content/items` (`...` is `/{itemId}/versions/{versionId}`); session required; writes need a frontend Origin and a CSRF token and carry the
+current opaque `version` token (`409 content.version.version_conflict` when stale). Items outside the caller's class
+scope, and versions the caller may not see (C0 §6: a Draft only for its author and SuperAdmin; a Retracted or
+Retracted-then-Archived version only for the author and `content.review` holders), are answered exactly like missing
+ones (`404`). Every write is audited in the same transaction (`content.*` actions, entity types `content_item` and
+`content_version`). No Student endpoint exists in C0.
+
+| Method | Path | Permission | Response | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/content/items?anchorKind=&anchorId=&page=&pageSize=` | any content permission | `PagedResponse<ContentItemSummaryResponse>` | Items of one Class, Subject, Chapter, Topic or Subtopic with a visible version, newest first. `404 content.anchor.not_found` |
+| POST | `/api/v1/content/items` | `content.author` | `201 ContentItemDetailResponse` | Body `CreateTextNoteRequest`: a TextNote item and its first Draft. The anchor need not be published yet |
+| GET | `/{itemId}` | any content permission | `ContentItemDetailResponse` | The item with its visible versions, translations and review decisions |
+| POST | `/{itemId}/archive` | `content.withdraw` | `ContentItemDetailResponse` | Final. `422 content.item.has_open_version`, `422 content.item.has_published_version` |
+| POST | `/{itemId}/versions` | `content.author` | `201 ContentItemDetailResponse` | Body `{ sourceVersionId, version }` (the item's token): a new Draft copied from a visible version. `409 content.item.open_version_exists`, `422 content.item.archived` |
+| PUT | `/{itemId}/versions/{versionId}` | `content.author`, the author | `ContentItemDetailResponse` | Body `{ version, translations }`: replaces the Draft's translations. `422 content.version.not_editable` |
+| POST | `/{itemId}/versions/{versionId}/submit` | `content.author`, the author | `ContentItemDetailResponse` | Draft → Submitted; snapshots the platform default language, which must be present (`422 content.translation.required_language`) |
+| POST | `.../retract` | `content.author`, the author | `ContentItemDetailResponse` | Submitted → Retracted (final) |
+| POST | `.../request-revision` | `content.review`, not the author | `ContentItemDetailResponse` | Body `{ version, comment }` |
+| POST | `.../approve-and-publish` | `content.review`, not the author | `ContentItemDetailResponse` | One step (OB-38). The previous Published version becomes Superseded. `422 content.anchor.not_published`, `422 content.anchor.edition_not_active` |
+| POST | `.../withdraw` | `content.withdraw` | `ContentItemDetailResponse` | Body `{ version, category, reason }`; category `FactualError`, `Inappropriate`, `Copyright` or `Other` |
+| POST | `.../restore` | `content.review`, not the author | `ContentItemDetailResponse` | Body `{ version, reason }`: a Superseded version is published again while nothing is published. `422 content.restore.published_version_exists`, `422 content.restore.target_not_restorable` |
+| POST | `.../archive` | `content.author`, the author | `ContentItemDetailResponse` | Draft or Retracted → Archived (final) |
+
+Reviewer ≠ author holds for every role, SuperAdmin included: `422 content.review.self_review_forbidden` (and the
+database refuses it again). Other codes: `403 content.version.author_only`, `422 content.version.invalid_transition`,
+`422 content.item.archived`, `404 content.item.not_found`, `404 content.version.not_found`, `403 auth.forbidden`
+(no content permission). Deleting an L1 node that content is anchored to is refused with `422 academic.node.referenced`.
+
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 
 Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, every unusable reset or invitation link: unknown, expired, used, superseded, other purpose, or an account that can no longer use it), `auth.email_unavailable` (503, email delivery is not configured; returned for every request), `identity.account.email_taken` (409), `identity.invitation.type_forbidden` (403), `identity.invitation.not_found` (404). Sessions and password (S1.6): `auth.session_not_found` (404), `auth.password_incorrect` (400; the same answer for a wrong password and a locked-out account). User management (S1.5): `identity.user.not_found` (404), `identity.user.self_change_forbidden` (422), `identity.user.last_superadmin` (422), `identity.user.superadmin_protected` (422), `identity.user.unblock_forbidden` (403). A password rejected by the policy is `400 validation.failed` with the message on `newPassword` / `password`. Full behavior: [security-zone.md §5.8](../modules/security-zone.md#58-as-implemented-in-s14cs14e-account-tokens-email-password-reset-invitations).

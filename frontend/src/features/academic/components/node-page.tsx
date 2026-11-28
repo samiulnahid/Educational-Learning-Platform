@@ -23,6 +23,7 @@ import type { Locale } from "@/i18n/locales";
 import { localizeHref } from "@/i18n/paths";
 import { formatDate } from "@/lib/format";
 import { isApiError } from "@/lib/api/errors";
+import { ContentEntry } from "@/features/content/components/content-entry";
 
 /**
  * Admin › Academic structure › one subject, chapter, topic or subtopic (L1.3). The route has already
@@ -35,10 +36,13 @@ export function NodePage({
   kind,
   id,
   canPublish,
+  canSeeContent = false,
 }: {
   kind: NodeKind;
   id: string;
   canPublish: boolean;
+  /** Any content permission (C0): shows the way to this item's learning content. */
+  canSeeContent?: boolean;
 }) {
   const t = useTranslations("academic");
   const tKinds = useTranslations("academic.kinds");
@@ -145,6 +149,9 @@ export function NodePage({
         />
       ) : null}
       <TranslationEditor detail={detail} />
+      {canSeeContent && item.status !== "Archived" ? (
+        <ContentEntry anchorKind={kind} anchorId={item.id} />
+      ) : null}
       {child ? (
         <NodeList
           parent={{

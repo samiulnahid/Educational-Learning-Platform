@@ -349,4 +349,112 @@
   <data name="academic.node.parent_archived.detail" xml:space="preserve">
     <value>The item above this one is archived. Restore it first.</value>
   </data>
+  <data name="content.item.not_found.title" xml:space="preserve">
+    <value>Content not found</value>
+  </data>
+  <data name="content.item.not_found.detail" xml:space="preserve">
+    <value>This content item does not exist or is outside your classes.</value>
+  </data>
+  <data name="content.version.not_found.title" xml:space="preserve">
+    <value>Version not found</value>
+  </data>
+  <data name="content.version.not_found.detail" xml:space="preserve">
+    <value>This version does not exist or you cannot see it.</value>
+  </data>
+  <data name="content.anchor.not_found.title" xml:space="preserve">
+    <value>Academic item not found</value>
+  </data>
+  <data name="content.anchor.not_found.detail" xml:space="preserve">
+    <value>The class, subject, chapter, topic or subtopic does not exist or is outside your classes.</value>
+  </data>
+  <data name="content.anchor.not_published.title" xml:space="preserve">
+    <value>Academic item not published</value>
+  </data>
+  <data name="content.anchor.not_published.detail" xml:space="preserve">
+    <value>The academic item or one of the items above it is not published. Publish it first.</value>
+  </data>
+  <data name="content.anchor.edition_not_active.title" xml:space="preserve">
+    <value>Edition not active</value>
+  </data>
+  <data name="content.anchor.edition_not_active.detail" xml:space="preserve">
+    <value>The curriculum edition of this academic item is not active.</value>
+  </data>
+  <data name="content.item.archived.title" xml:space="preserve">
+    <value>Content archived</value>
+  </data>
+  <data name="content.item.archived.detail" xml:space="preserve">
+    <value>This content item is archived and cannot be changed.</value>
+  </data>
+  <data name="content.item.open_version_exists.title" xml:space="preserve">
+    <value>Working version exists</value>
+  </data>
+  <data name="content.item.open_version_exists.detail" xml:space="preserve">
+    <value>This item already has a draft or a submitted version. Finish or archive it first.</value>
+  </data>
+  <data name="content.item.has_open_version.title" xml:space="preserve">
+    <value>Working version exists</value>
+  </data>
+  <data name="content.item.has_open_version.detail" xml:space="preserve">
+    <value>This item still has a draft or a submitted version. Archive the draft or retract the submission first.</value>
+  </data>
+  <data name="content.item.has_published_version.title" xml:space="preserve">
+    <value>Content is published</value>
+  </data>
+  <data name="content.item.has_published_version.detail" xml:space="preserve">
+    <value>This item has a published version. Withdraw it first.</value>
+  </data>
+  <data name="content.version.not_editable.title" xml:space="preserve">
+    <value>Version cannot be edited</value>
+  </data>
+  <data name="content.version.not_editable.detail" xml:space="preserve">
+    <value>Only a draft can be changed. Create a new version to make changes.</value>
+  </data>
+  <data name="content.version.invalid_transition.title" xml:space="preserve">
+    <value>Action not possible</value>
+  </data>
+  <data name="content.version.invalid_transition.detail" xml:space="preserve">
+    <value>This action is not possible in the version's current state.</value>
+  </data>
+  <data name="content.version.version_conflict.title" xml:space="preserve">
+    <value>Changed by someone else</value>
+  </data>
+  <data name="content.version.version_conflict.detail" xml:space="preserve">
+    <value>This content was changed after you loaded it. Reload it and try again.</value>
+  </data>
+  <data name="content.version.author_only.title" xml:space="preserve">
+    <value>Author only</value>
+  </data>
+  <data name="content.version.author_only.detail" xml:space="preserve">
+    <value>Only the author of this version can do this.</value>
+  </data>
+  <data name="content.review.self_review_forbidden.title" xml:space="preserve">
+    <value>Independent review required</value>
+  </data>
+  <data name="content.review.self_review_forbidden.detail" xml:space="preserve">
+    <value>You cannot review, approve or restore a version you wrote. Another reviewer must do it.</value>
+  </data>
+  <data name="content.restore.published_version_exists.title" xml:space="preserve">
+    <value>Content is published</value>
+  </data>
+  <data name="content.restore.published_version_exists.detail" xml:space="preserve">
+    <value>This item already has a published version. Withdraw it before restoring an earlier one.</value>
+  </data>
+  <data name="content.restore.target_not_restorable.title" xml:space="preserve">
+    <value>Version cannot be restored</value>
+  </data>
+  <data name="content.restore.target_not_restorable.detail" xml:space="preserve">
+    <value>Only an earlier approved version that was never withdrawn can be restored.</value>
+  </data>
+  <data name="content.withdrawal.reason_required.title" xml:space="preserve">
+    <value>Reason required</value>
+  </data>
+  <data name="content.withdrawal.reason_required.detail" xml:space="preserve">
+    <value>Choose a category and write a reason for the withdrawal.</value>
+  </data>
+  <data name="content.translation.required_language.title" xml:space="preserve">
+    <value>Translation required</value>
+  </data>
+  <data name="content.translation.required_language.detail" xml:space="preserve">
+    <value>The version needs a title and body in the platform default language before it is submitted.</value>
+  </data>
 </root>

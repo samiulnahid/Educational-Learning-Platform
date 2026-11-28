@@ -29,10 +29,25 @@ public static class Permissions
     /// </summary>
     public const string UsersManageClassAccess = "users.manage-class-access";
 
+    /// <summary>
+    /// C0 (OB-36): author content (create items and versions, edit and submit one's own Drafts, retract and archive
+    /// one's own versions). Each version has exactly one author.
+    /// </summary>
+    public const string ContentAuthor = "content.author";
+
+    /// <summary>
+    /// C0 (OB-36, OB-38, OB-40): review content: request a revision, the one-step Approve &amp; Publish, and restore an
+    /// earlier approved version. Never on one's own version (I-11), SuperAdmin included.
+    /// </summary>
+    public const string ContentReview = "content.review";
+
+    /// <summary>C0 (OB-40, C5): withdraw a Published version (with a reason; authors included) and archive items.</summary>
+    public const string ContentWithdraw = "content.withdraw";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersRead, UsersInvite, UsersManageStatus, RolesManage, SessionsManage, AuditRead, MarketingManage, SettingsManage,
-        AcademicManage, AcademicPublish, UsersManageClassAccess,
+        AcademicManage, AcademicPublish, UsersManageClassAccess, ContentAuthor, ContentReview, ContentWithdraw,
     ];
 
     /// <summary>
@@ -80,6 +95,17 @@ public static class Permissions
         // S4.1b (S4-D2, OB-2): SuperAdmin only, so no eligibility row exists and no role can be granted it (OB-59).
         PermissionDefinition.SuperAdminOnly(
             new Guid("00000000-0000-7000-8000-000000000111"), UsersManageClassAccess, PermissionGroups.Users, "Grant and revoke class access."),
+        // C0 (owner decisions 2026-11-28): the content permissions go to AcademicAdmin only (OB-59); no role mapping is
+        // seeded (SuperAdmin grants them). SuperAdmin holds them implicitly but stays bound by reviewer ≠ author (I-11).
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000112"), ContentAuthor, PermissionGroups.Content, "Author learning content.",
+            SystemRoles.AcademicAdminId),
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000113"), ContentReview, PermissionGroups.Content, "Review, approve and publish learning content.",
+            SystemRoles.AcademicAdminId),
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000114"), ContentWithdraw, PermissionGroups.Content, "Withdraw published learning content and archive content items.",
+            SystemRoles.AcademicAdminId),
     ];
 }
 
@@ -93,8 +119,9 @@ public static class PermissionGroups
     public const string Marketing = "marketing";
     public const string Settings = "settings";
     public const string Academic = "academic";
+    public const string Content = "content";
 
-    public static IReadOnlyList<string> All { get; } = [Users, Sessions, Roles, Audit, Marketing, Settings, Academic];
+    public static IReadOnlyList<string> All { get; } = [Users, Sessions, Roles, Audit, Marketing, Settings, Academic, Content];
 }
 
 /// <summary>

@@ -24,6 +24,9 @@ export const CATALOG = [
   ["academic.manage", "academic", true, ["AcademicAdmin"]],
   ["academic.publish", "academic", true, ["AcademicAdmin"]],
   ["users.manage-class-access", "users", false, []], // S4.1b: SuperAdmin only
+  ["content.author", "content", true, ["AcademicAdmin"]], // C0: AcademicAdmin only (OB-59)
+  ["content.review", "content", true, ["AcademicAdmin"]],
+  ["content.withdraw", "content", true, ["AcademicAdmin"]],
 ] as const;
 
 /** Whether SuperAdmin may grant `code` to `role` (OB-59). */
@@ -40,6 +43,7 @@ export const GROUPS = [
   "marketing",
   "settings",
   "academic",
+  "content",
 ] as const;
 export const NOT_EFFECTIVE_YET = ["users.read", "users.manage-status", "marketing.manage"];
 

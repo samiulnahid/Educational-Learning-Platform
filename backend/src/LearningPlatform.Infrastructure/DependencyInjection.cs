@@ -87,6 +87,12 @@ public static class DependencyInjection
         services.AddScoped<IAcademicNodeRepository, AcademicNodeRepository>();
         services.AddScoped<IAcademicReadQueries, AcademicReadQueries>();
 
+        // C0: content governance persistence, the academic anchors it uses, and its L1 deletion reference check.
+        services.AddScoped<IAcademicAnchors, AcademicAnchors>();
+        services.AddScoped<Application.Content.IContentItemRepository, Content.ContentItemRepository>();
+        services.AddScoped<Application.Content.IContentReadQueries, Content.ContentReadQueries>();
+        services.AddScoped<IAcademicReferenceCheck, Content.ContentAcademicReferenceCheck>();
+
         // C.1a: the visible academic tree (Student browsing, level by level, scope in SQL).
         // C.1b: its Redis cache, only when StudentAcademicCache:Enabled is true (off by default). The generation token in
         // platform.settings is always maintained (every academic write rotates it), whether the cache is on or off.

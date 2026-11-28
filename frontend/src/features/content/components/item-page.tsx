@@ -1,0 +1,666 @@
+"use client";
+
+import { useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+
+import { ErrorState } from "@/components/shared/error-state";
+import { FormField } from "@/components/shared/form-field";
+import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
+import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { ConfirmButton } from "@/features/academic/components/confirm-button";
+import {
+  type VersionOperation,
+  WITHDRAWAL_CATEGORIES,
+  type WithdrawalCategory,
+} from "@/features/content/api";
+import { ItemStatusBadge, VersionStateBadge } from "@/features/content/components/badges";
+import { MarkdownPreview } from "@/features/content/components/markdown-preview";
+import { type ActionMessage, TextNoteEditor } from "@/features/content/components/text-note-editor";
+import { type ContentAbilities, contentErrorMessage } from "@/features/content/labels";
+import {
+  useArchiveItem,
+  useContentItem,
+  useCreateVersion,
+  useRequestRevision,
+  useRestore,
+  useSaveDraft,
+  useVersionOperation,
+  useWithdraw,
+} from "@/features/content/queries";
+import {
+  type ContentItemDetail,
+  type ContentVersion,
+  createDecisionTextSchema,
+  DECISION_TEXT_MAX_LENGTH,
+} from "@/features/content/schemas";
+import type { Locale } from "@/i18n/locales";
+import { formatDate } from "@/lib/format";
+import { isApiError } from "@/lib/api/errors";
+
+/**
+ * Admin › Learning content › one TextNote (C0): its versions (newest first, only those the caller may
+ * see), their texts rendered by the safe Markdown renderer, their review decisions, and the actions the
+ * caller is offered. The offers follow the API's rules (author-only actions for the author; reviewing,
+ * approving and restoring only for someone who is not the author — SuperAdmin included), but the API
+ * decides every request and explains every refusal.
+ */
+export function ContentItemPage({
+  itemId,
+  abilities,
+  languages,
+  defaultLanguage,
+}: {
+  itemId: string;
+  abilities: ContentAbilities;
+  languages: readonly string[];
+  defaultLanguage: string;
+}) {
+  const t = useTranslations("content");
+  const tApi = useTranslations("common.apiErrors");
+  const item = useContentItem(itemId);
+  const archive = useArchiveItem();
+  const [message, setMessage] = useState<ActionMessage>();
+
+  if (item.isError && !item.data) {
+    const notFound = isApiError(item.error) && item.error.status === 404;
+    return (
+      <ErrorState
+        headingLevel="h1"
+        title={notFound ? t("view.notFoundTitle") : t("view.loadErrorTitle")}
+        message={contentErrorMessage(item.error, t, (key) => tApi(key))}
+        onRetry={notFound ? undefined : () => void item.refetch()}
+      />
+    );
+  }
+  if (!item.data) return <LoadingSkeleton variant="page" label={t("view.loading")} />;
+
+  const detail = item.data;
+  const summary = detail.item;
+  const archived = summary.status === "Archived";
+  const hasOpen = detail.versions.some(
+    (version) => version.state === "Draft" || version.state === "Submitted",
+  );
+  const report = (next: ActionMessage) => setMessage(next);
+  const fail = (error: unknown) =>
+    setMessage({ tone: "error", text: contentErrorMessage(error, t, (key) => tApi(key)) });
+
+  return (
+    <div className="grid gap-6">
+      <PageHeader
+        title={
+          <span lang={summary.titleLanguage ?? undefined}>
+            {summary.title ?? t("list.untitled")}
+          </span>
+        }
+        description={t("item.description", { kind: t(`anchorKinds.${summary.anchorKind}`) })}
+      />
+      <div
+        className="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label={t("item.stateLabel")}
+      >
+        <ItemStatusBadge status={summary.status} published={Boolean(summary.publishedVersionId)} />
+      </div>
+      {message ? (
+        <Alert
+          variant={message.tone === "success" ? "success" : "destructive"}
+          role={message.tone === "success" ? "status" : "alert"}
+        >
+          <AlertDescription>{message.text}</AlertDescription>
+        </Alert>
+      ) : null}
+      {abilities.canWithdraw && !archived ? (
+        <section
+          aria-labelledby="item-actions-heading"
+          className="grid gap-2 rounded-xl border bg-card p-4"
+        >
+          <h2 id="item-actions-heading" className="text-lg font-semibold">
+            {t("item.actionsTitle")}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t("item.archiveHelp")}</p>
+          <div>
+            <ConfirmButton
+              label={t("actions.archiveItem")}
+              title={t("confirm.archiveItemTitle")}
+              description={t("confirm.archiveItemDescription")}
+              confirmLabel={t("actions.archiveItem")}
+              destructive
+              disabled={archive.isPending}
+              onConfirm={() =>
+                void archive
+                  .mutateAsync({ itemId, version: summary.version })
+                  .then(() => report({ tone: "success", text: t("done.archiveItem") }), fail)
+              }
+            />
+          </div>
+        </section>
+      ) : null}
+      <section aria-labelledby="versions-heading" className="grid gap-4">
+        <h2 id="versions-heading" className="text-lg font-semibold">
+          {t("item.versionsHeading")}
+        </h2>
+        <ol className="grid gap-4">
+          {detail.versions.map((version) => (
+            <li key={version.id}>
+              <VersionCard
+                detail={detail}
+                version={version}
+                abilities={abilities}
+                languages={languages}
+                defaultLanguage={defaultLanguage}
+                canStartVersion={abilities.canAuthor && !archived && !hasOpen}
+                onDone={report}
+                onError={fail}
+              />
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
+}
+
+function VersionCard({
+  detail,
+  version,
+  abilities,
+  languages,
+  defaultLanguage,
+  canStartVersion,
+  onDone,
+  onError,
+}: {
+  detail: ContentItemDetail;
+  version: ContentVersion;
+  abilities: ContentAbilities;
+  languages: readonly string[];
+  defaultLanguage: string;
+  canStartVersion: boolean;
+  onDone: (message: ActionMessage) => void;
+  onError: (error: unknown) => void;
+}) {
+  const t = useTranslations("content");
+  const locale = useLocale() as Locale;
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<"revision" | "withdraw" | "restore">();
+  const operation = useVersionOperation();
+  const save = useSaveDraft();
+  const createVersion = useCreateVersion();
+  const revision = useRequestRevision();
+  const withdraw = useWithdraw();
+  const restore = useRestore();
+  const itemId = detail.item.id;
+  const mine = version.authorId === abilities.userId;
+  const state = version.state;
+  const busy =
+    operation.isPending ||
+    save.isPending ||
+    createVersion.isPending ||
+    revision.isPending ||
+    withdraw.isPending ||
+    restore.isPending;
+  const nothingPublished = !detail.item.publishedVersionId;
+
+  const run = (name: VersionOperation, done: string) =>
+    void operation
+      .mutateAsync({ itemId, versionId: version.id, operation: name, version: version.version })
+      .then(() => onDone({ tone: "success", text: t(`done.${done}`) }), onError);
+
+  const headingId = `version-${version.id}-heading`;
+  return (
+    <article
+      aria-labelledby={headingId}
+      className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6"
+    >
+      <header className="flex flex-wrap items-center gap-2">
+        <h3 id={headingId} className="font-semibold">
+          {t("version.title", { number: version.number })}
+        </h3>
+        <VersionStateBadge state={state} />
+        {mine ? <span className="text-xs text-muted-foreground">{t("version.yours")}</span> : null}
+      </header>
+      <dl className="grid gap-1 text-sm sm:grid-cols-2">
+        <Meta
+          label={t("version.createdAt")}
+          value={formatDate(version.createdAt, locale, "long")}
+        />
+        {version.submittedAt ? (
+          <Meta
+            label={t("version.submittedAt")}
+            value={formatDate(version.submittedAt, locale, "long")}
+          />
+        ) : null}
+        {version.publishedAt ? (
+          <Meta
+            label={t("version.publishedAt")}
+            value={formatDate(version.publishedAt, locale, "long")}
+          />
+        ) : null}
+        {version.withdrawnAt ? (
+          <Meta
+            label={t("version.withdrawnAt")}
+            value={formatDate(version.withdrawnAt, locale, "long")}
+          />
+        ) : null}
+        {version.withdrawalCategory ? (
+          <Meta
+            label={t("version.withdrawalCategory")}
+            value={t(`categories.${version.withdrawalCategory}`)}
+          />
+        ) : null}
+        {version.requiredLanguageCode ? (
+          <Meta
+            label={t("version.requiredLanguage")}
+            value={t(`languages.${version.requiredLanguageCode}`)}
+          />
+        ) : null}
+      </dl>
+      {version.withdrawalReason ? (
+        <p className="text-sm">
+          <span className="font-medium">{t("version.withdrawalReason")}: </span>
+          <span>{version.withdrawalReason}</span>
+        </p>
+      ) : null}
+
+      {editing ? (
+        <TextNoteEditor
+          idPrefix={`edit-${version.id}`}
+          languages={languages}
+          defaultLanguage={defaultLanguage}
+          initial={version.translations}
+          submitLabel={t("actions.saveDraft")}
+          busy={busy}
+          onCancel={() => setEditing(false)}
+          onSubmit={async (translations) => {
+            try {
+              await save.mutateAsync({
+                itemId,
+                versionId: version.id,
+                version: version.version,
+                translations,
+              });
+              setEditing(false);
+              onDone({ tone: "success", text: t("done.saveDraft") });
+            } catch (error) {
+              onError(error);
+            }
+          }}
+        />
+      ) : (
+        <div className="grid gap-4">
+          {version.translations.map((translation) => (
+            <section
+              key={translation.languageCode}
+              aria-label={t(`languages.${translation.languageCode}`)}
+              className="grid gap-2 rounded-lg border p-3"
+            >
+              <p className="text-xs text-muted-foreground">
+                {t(`languages.${translation.languageCode}`)}
+              </p>
+              <h4 lang={translation.languageCode} className="font-semibold">
+                {translation.title}
+              </h4>
+              <MarkdownPreview markdown={translation.body} lang={translation.languageCode} />
+            </section>
+          ))}
+        </div>
+      )}
+
+      {version.decisions.length > 0 ? (
+        <section aria-label={t("version.decisions")} className="grid gap-2">
+          <p className="text-sm font-medium">{t("version.decisions")}</p>
+          <ul className="grid gap-1 text-sm">
+            {version.decisions.map((decision) => (
+              <li key={decision.id}>
+                <span className="font-medium">{t(`decisions.${decision.kind}`)}</span>
+                {" · "}
+                <span className="text-muted-foreground">
+                  {formatDate(decision.createdAt, locale, "long")}
+                </span>
+                {decision.text ? <p className="whitespace-pre-wrap">{decision.text}</p> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {!editing ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label={t("version.actions")}>
+          {state === "Draft" && mine && abilities.canAuthor ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setEditing(true)}
+                className="focus-visible:ring-ring"
+              >
+                {t("actions.edit")}
+              </Button>
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => run("submit", "submit")}
+                className="focus-visible:ring-ring"
+              >
+                {t("actions.submit")}
+              </Button>
+            </>
+          ) : null}
+          {state === "Submitted" && mine && abilities.canAuthor ? (
+            <ConfirmButton
+              label={t("actions.retract")}
+              title={t("confirm.retractTitle")}
+              description={t("confirm.retractDescription")}
+              confirmLabel={t("actions.retract")}
+              disabled={busy}
+              onConfirm={() => run("retract", "retract")}
+            />
+          ) : null}
+          {state === "Submitted" && !mine && abilities.canReview ? (
+            <>
+              <ConfirmButton
+                label={t("actions.approveAndPublish")}
+                title={t("confirm.publishTitle")}
+                description={t("confirm.publishDescription")}
+                confirmLabel={t("actions.approveAndPublish")}
+                disabled={busy}
+                onConfirm={() => run("approve-and-publish", "publish")}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setForm("revision")}
+                className="focus-visible:ring-ring"
+              >
+                {t("actions.requestRevision")}
+              </Button>
+            </>
+          ) : null}
+          {state === "Submitted" && mine && abilities.canReview ? (
+            <p className="text-sm text-muted-foreground">{t("version.ownSubmission")}</p>
+          ) : null}
+          {state === "Published" && abilities.canWithdraw ? (
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy}
+              onClick={() => setForm("withdraw")}
+              className="focus-visible:ring-ring"
+            >
+              {t("actions.withdraw")}
+            </Button>
+          ) : null}
+          {state === "Superseded" && !mine && abilities.canReview && nothingPublished ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setForm("restore")}
+              className="focus-visible:ring-ring"
+            >
+              {t("actions.restore")}
+            </Button>
+          ) : null}
+          {(state === "Draft" || state === "Retracted") && mine && abilities.canAuthor ? (
+            <ConfirmButton
+              label={t("actions.archiveVersion")}
+              title={t("confirm.archiveVersionTitle")}
+              description={t("confirm.archiveVersionDescription")}
+              confirmLabel={t("actions.archiveVersion")}
+              disabled={busy}
+              onConfirm={() => run("archive", "archiveVersion")}
+            />
+          ) : null}
+          {canStartVersion ? (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              className="focus-visible:ring-ring"
+              onClick={() =>
+                void createVersion
+                  .mutateAsync({
+                    itemId,
+                    sourceVersionId: version.id,
+                    version: detail.item.version,
+                  })
+                  .then(() => onDone({ tone: "success", text: t("done.newVersion") }), onError)
+              }
+            >
+              {t("actions.newVersionFrom", { number: version.number })}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {form === "revision" ? (
+        <DecisionForm
+          id={`revision-${version.id}`}
+          label={t("forms.revisionComment")}
+          submitLabel={t("actions.requestRevision")}
+          busy={busy}
+          onCancel={() => setForm(undefined)}
+          onSubmit={(comment) =>
+            revision
+              .mutateAsync({ itemId, versionId: version.id, version: version.version, comment })
+              .then(() => {
+                setForm(undefined);
+                onDone({ tone: "success", text: t("done.requestRevision") });
+              }, onError)
+          }
+        />
+      ) : null}
+      {form === "restore" ? (
+        <DecisionForm
+          id={`restore-${version.id}`}
+          label={t("forms.restoreReason")}
+          submitLabel={t("actions.restore")}
+          busy={busy}
+          onCancel={() => setForm(undefined)}
+          onSubmit={(reason) =>
+            restore
+              .mutateAsync({ itemId, versionId: version.id, version: version.version, reason })
+              .then(() => {
+                setForm(undefined);
+                onDone({ tone: "success", text: t("done.restore") });
+              }, onError)
+          }
+        />
+      ) : null}
+      {form === "withdraw" ? (
+        <WithdrawForm
+          id={`withdraw-${version.id}`}
+          busy={busy}
+          onCancel={() => setForm(undefined)}
+          onSubmit={(category, reason) =>
+            withdraw
+              .mutateAsync({
+                itemId,
+                versionId: version.id,
+                version: version.version,
+                category,
+                reason,
+              })
+              .then(() => {
+                setForm(undefined);
+                onDone({ tone: "success", text: t("done.withdraw") });
+              }, onError)
+          }
+        />
+      ) : null}
+    </article>
+  );
+}
+
+function Meta({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex gap-1">
+      <dt className="text-muted-foreground">{label}:</dt>
+      <dd>{value}</dd>
+    </div>
+  );
+}
+
+/** A required text (revision comment, restore reason), validated like the API (1–2,000 characters). */
+function DecisionForm({
+  id,
+  label,
+  submitLabel,
+  busy,
+  onSubmit,
+  onCancel,
+}: {
+  id: string;
+  label: string;
+  submitLabel: string;
+  busy: boolean;
+  onSubmit: (text: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const t = useTranslations("content");
+  const tValidation = useTranslations("content.validation");
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string>();
+  return (
+    <form
+      noValidate
+      className="grid gap-3 rounded-lg border p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const parsed = createDecisionTextSchema((key) => tValidation(key)).safeParse(text);
+        if (!parsed.success) {
+          setError(parsed.error.issues[0]?.message);
+          return;
+        }
+        setError(undefined);
+        void onSubmit(parsed.data);
+      }}
+    >
+      <FormField id={id} label={label} required error={error}>
+        {(control) => (
+          <Textarea
+            {...control}
+            rows={4}
+            maxLength={DECISION_TEXT_MAX_LENGTH}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+        )}
+      </FormField>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy} className="focus-visible:ring-ring">
+          {submitLabel}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={onCancel}
+          className="focus-visible:ring-ring"
+        >
+          {t("actions.cancel")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Emergency withdrawal: a category and a reason are both required (OB-40). */
+function WithdrawForm({
+  id,
+  busy,
+  onSubmit,
+  onCancel,
+}: {
+  id: string;
+  busy: boolean;
+  onSubmit: (category: WithdrawalCategory, reason: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const t = useTranslations("content");
+  const tValidation = useTranslations("content.validation");
+  const [category, setCategory] = useState<WithdrawalCategory | "">("");
+  const [reason, setReason] = useState("");
+  const [errors, setErrors] = useState<{ category?: string; reason?: string }>({});
+  return (
+    <form
+      noValidate
+      className="grid gap-3 rounded-lg border border-destructive/40 p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const parsed = createDecisionTextSchema((key) => tValidation(key)).safeParse(reason);
+        const next = {
+          category: category ? undefined : tValidation("categoryRequired"),
+          reason: parsed.success ? undefined : parsed.error.issues[0]?.message,
+        };
+        setErrors(next);
+        if (!category || !parsed.success) return;
+        void onSubmit(category, parsed.data);
+      }}
+    >
+      <p className="text-sm text-muted-foreground">{t("forms.withdrawHelp")}</p>
+      <FormField
+        id={`${id}-category`}
+        label={t("forms.withdrawCategory")}
+        required
+        error={errors.category}
+      >
+        {(control) => (
+          <select
+            {...control}
+            value={category}
+            onChange={(event) => setCategory(event.target.value as WithdrawalCategory | "")}
+            className="h-9 rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <option value="">{t("forms.chooseCategory")}</option>
+            {WITHDRAWAL_CATEGORIES.map((value) => (
+              <option key={value} value={value}>
+                {t(`categories.${value}`)}
+              </option>
+            ))}
+          </select>
+        )}
+      </FormField>
+      <FormField
+        id={`${id}-reason`}
+        label={t("forms.withdrawReason")}
+        required
+        error={errors.reason}
+      >
+        {(control) => (
+          <Textarea
+            {...control}
+            rows={4}
+            maxLength={DECISION_TEXT_MAX_LENGTH}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        )}
+      </FormField>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="submit"
+          variant="destructive"
+          disabled={busy}
+          className="focus-visible:ring-ring"
+        >
+          {t("actions.withdraw")}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={onCancel}
+          className="focus-visible:ring-ring"
+        >
+          {t("actions.cancel")}
+        </Button>
+      </div>
+    </form>
+  );
+}

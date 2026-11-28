@@ -213,6 +213,30 @@ The first Redis cache (Student academic browsing) sets the convention for later 
   and output and the decorator are in Infrastructure; settings are validated options, and caches are off unless an
   environment explicitly enables them.
 
+### 6.3 Database-enforced workflow invariants (C0, 2026-11-28)
+
+Content governance (C0) is the first module whose cross-row rules are held by PostgreSQL itself, not only by the
+handlers. The pattern, for later modules with the same needs:
+
+- **Composite keys carry the facts a rule compares.** Example: a review decision copies its version's author through
+  the foreign key `(version_id, author_id) → versions (id, author_id)`, so "reviewer ≠ author" is a plain row CHECK
+  (`actor_id <> author_id`). Write-once references use a constant "kind" column in the key (`(decision_id, id, kind)
+  → decisions (id, version_id, kind)`), so a reference can only name a decision of the same row and the right kind.
+- **A pointer that changes together with the rows it points at** (the item's published version) is a `DEFERRABLE
+  INITIALLY DEFERRED` composite foreign key to `(item_id, id, state)` with the constant state `'Published'`, plus a
+  deferred constraint trigger for the other direction. One change runs ordered statements and is checked at
+  `COMMIT`; a failing check fails the commit and the whole transaction rolls back.
+- **Row triggers** whitelist the state transitions and, per transition, the columns it may change (`to_jsonb(NEW) -
+  allowed` must equal the same for `OLD`), keep immutable columns immutable and refuse deletes. They raise SQLSTATE
+  `23514` with a message naming the rule.
+- **Writes are explicit SQL in Infrastructure**, run one by one in the `ITransactionRunner` transaction in a fixed order
+  (EF change tracking would reorder and batch them). Reads stay EF projections. Lock order is the academic class lock,
+  then the item row (`FOR UPDATE`); triggers that read another table take `FOR SHARE` so they decide on committed
+  state.
+- Application still checks every rule first, so callers get the documented `4xx` codes; a database refusal is a bug
+  path (`500`) that leaves nothing changed. The SQL lives next to the migration (`*_Content_Initial.Sql.cs`) and is
+  tested with direct SQL against disposable PostgreSQL (`ContentSchemaTests`).
+
 ## 7. API Conventions
 
 ### 7.1 URLs and verbs

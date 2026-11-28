@@ -349,4 +349,112 @@
   <data name="academic.node.parent_archived.detail" xml:space="preserve">
     <value>এর উপরের আইটেমটি আর্কাইভ করা আছে। আগে সেটি পুনরুদ্ধার করুন।</value>
   </data>
+  <data name="content.item.not_found.title" xml:space="preserve">
+    <value>কনটেন্ট পাওয়া যায়নি</value>
+  </data>
+  <data name="content.item.not_found.detail" xml:space="preserve">
+    <value>এই কনটেন্ট আইটেমটি নেই অথবা আপনার শ্রেণিগুলোর বাইরে।</value>
+  </data>
+  <data name="content.version.not_found.title" xml:space="preserve">
+    <value>সংস্করণ পাওয়া যায়নি</value>
+  </data>
+  <data name="content.version.not_found.detail" xml:space="preserve">
+    <value>এই সংস্করণটি নেই অথবা আপনি এটি দেখতে পারবেন না।</value>
+  </data>
+  <data name="content.anchor.not_found.title" xml:space="preserve">
+    <value>একাডেমিক আইটেম পাওয়া যায়নি</value>
+  </data>
+  <data name="content.anchor.not_found.detail" xml:space="preserve">
+    <value>শ্রেণি, বিষয়, অধ্যায়, টপিক বা সাবটপিকটি নেই অথবা আপনার শ্রেণিগুলোর বাইরে।</value>
+  </data>
+  <data name="content.anchor.not_published.title" xml:space="preserve">
+    <value>একাডেমিক আইটেম প্রকাশিত নয়</value>
+  </data>
+  <data name="content.anchor.not_published.detail" xml:space="preserve">
+    <value>একাডেমিক আইটেমটি বা এর উপরের কোনো আইটেম প্রকাশিত নয়। আগে সেটি প্রকাশ করুন।</value>
+  </data>
+  <data name="content.anchor.edition_not_active.title" xml:space="preserve">
+    <value>সংস্করণ সক্রিয় নয়</value>
+  </data>
+  <data name="content.anchor.edition_not_active.detail" xml:space="preserve">
+    <value>এই একাডেমিক আইটেমের পাঠ্যক্রম সংস্করণটি সক্রিয় নয়।</value>
+  </data>
+  <data name="content.item.archived.title" xml:space="preserve">
+    <value>কনটেন্ট আর্কাইভ করা</value>
+  </data>
+  <data name="content.item.archived.detail" xml:space="preserve">
+    <value>এই কনটেন্ট আইটেমটি আর্কাইভ করা হয়েছে এবং পরিবর্তন করা যাবে না।</value>
+  </data>
+  <data name="content.item.open_version_exists.title" xml:space="preserve">
+    <value>কাজের সংস্করণ আছে</value>
+  </data>
+  <data name="content.item.open_version_exists.detail" xml:space="preserve">
+    <value>এই আইটেমের ইতিমধ্যে একটি খসড়া বা জমা দেওয়া সংস্করণ আছে। আগে সেটি শেষ বা আর্কাইভ করুন।</value>
+  </data>
+  <data name="content.item.has_open_version.title" xml:space="preserve">
+    <value>কাজের সংস্করণ আছে</value>
+  </data>
+  <data name="content.item.has_open_version.detail" xml:space="preserve">
+    <value>এই আইটেমের এখনও একটি খসড়া বা জমা দেওয়া সংস্করণ আছে। আগে খসড়াটি আর্কাইভ করুন বা জমা প্রত্যাহার করুন।</value>
+  </data>
+  <data name="content.item.has_published_version.title" xml:space="preserve">
+    <value>কনটেন্ট প্রকাশিত</value>
+  </data>
+  <data name="content.item.has_published_version.detail" xml:space="preserve">
+    <value>এই আইটেমের একটি প্রকাশিত সংস্করণ আছে। আগে সেটি প্রত্যাহার করুন।</value>
+  </data>
+  <data name="content.version.not_editable.title" xml:space="preserve">
+    <value>সংস্করণ সম্পাদনা করা যাবে না</value>
+  </data>
+  <data name="content.version.not_editable.detail" xml:space="preserve">
+    <value>শুধু খসড়া পরিবর্তন করা যায়। পরিবর্তনের জন্য একটি নতুন সংস্করণ তৈরি করুন।</value>
+  </data>
+  <data name="content.version.invalid_transition.title" xml:space="preserve">
+    <value>কাজটি সম্ভব নয়</value>
+  </data>
+  <data name="content.version.invalid_transition.detail" xml:space="preserve">
+    <value>সংস্করণের বর্তমান অবস্থায় এই কাজটি সম্ভব নয়।</value>
+  </data>
+  <data name="content.version.version_conflict.title" xml:space="preserve">
+    <value>অন্য কেউ পরিবর্তন করেছেন</value>
+  </data>
+  <data name="content.version.version_conflict.detail" xml:space="preserve">
+    <value>আপনি লোড করার পর এই কনটেন্ট পরিবর্তিত হয়েছে। আবার লোড করে চেষ্টা করুন।</value>
+  </data>
+  <data name="content.version.author_only.title" xml:space="preserve">
+    <value>শুধু লেখক</value>
+  </data>
+  <data name="content.version.author_only.detail" xml:space="preserve">
+    <value>শুধু এই সংস্করণের লেখক এটি করতে পারেন।</value>
+  </data>
+  <data name="content.review.self_review_forbidden.title" xml:space="preserve">
+    <value>স্বাধীন পর্যালোচনা প্রয়োজন</value>
+  </data>
+  <data name="content.review.self_review_forbidden.detail" xml:space="preserve">
+    <value>আপনার লেখা সংস্করণ আপনি পর্যালোচনা, অনুমোদন বা পুনরুদ্ধার করতে পারবেন না। অন্য একজন পর্যালোচককে এটি করতে হবে।</value>
+  </data>
+  <data name="content.restore.published_version_exists.title" xml:space="preserve">
+    <value>কনটেন্ট প্রকাশিত</value>
+  </data>
+  <data name="content.restore.published_version_exists.detail" xml:space="preserve">
+    <value>এই আইটেমের ইতিমধ্যে একটি প্রকাশিত সংস্করণ আছে। আগের সংস্করণ পুনরুদ্ধারের আগে সেটি প্রত্যাহার করুন।</value>
+  </data>
+  <data name="content.restore.target_not_restorable.title" xml:space="preserve">
+    <value>সংস্করণ পুনরুদ্ধার করা যাবে না</value>
+  </data>
+  <data name="content.restore.target_not_restorable.detail" xml:space="preserve">
+    <value>শুধু আগের এমন একটি অনুমোদিত সংস্করণ পুনরুদ্ধার করা যায় যা কখনও প্রত্যাহার করা হয়নি।</value>
+  </data>
+  <data name="content.withdrawal.reason_required.title" xml:space="preserve">
+    <value>কারণ প্রয়োজন</value>
+  </data>
+  <data name="content.withdrawal.reason_required.detail" xml:space="preserve">
+    <value>প্রত্যাহারের জন্য একটি বিভাগ বেছে নিন এবং কারণ লিখুন।</value>
+  </data>
+  <data name="content.translation.required_language.title" xml:space="preserve">
+    <value>অনুবাদ প্রয়োজন</value>
+  </data>
+  <data name="content.translation.required_language.detail" xml:space="preserve">
+    <value>জমা দেওয়ার আগে সংস্করণটিতে প্ল্যাটফর্মের ডিফল্ট ভাষায় শিরোনাম ও মূল লেখা থাকতে হবে।</value>
+  </data>
 </root>

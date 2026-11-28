@@ -893,6 +893,391 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AnchorKind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("anchor_kind");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<Guid?>("ArchivedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("archived_by");
+
+                    b.Property<Guid?>("ChapterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chapter_id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("content_type");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("PublishedState")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Published")
+                        .HasColumnName("published_state");
+
+                    b.Property<Guid?>("PublishedVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("published_version_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<Guid?>("SubtopicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subtopic_id");
+
+                    b.Property<Guid?>("TopicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("topic_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_items");
+
+                    b.HasIndex("ArchivedBy")
+                        .HasDatabaseName("ix_items_archived_by");
+
+                    b.HasIndex("ChapterId")
+                        .HasDatabaseName("ix_items_chapter_id");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_items_class_id");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_items_created_by");
+
+                    b.HasIndex("PublishedVersionId")
+                        .HasDatabaseName("ix_items_published_version_id");
+
+                    b.HasIndex("SubjectId")
+                        .HasDatabaseName("ix_items_subject_id");
+
+                    b.HasIndex("SubtopicId")
+                        .HasDatabaseName("ix_items_subtopic_id");
+
+                    b.HasIndex("TopicId")
+                        .HasDatabaseName("ix_items_topic_id");
+
+                    b.ToTable("items", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_items_anchor_columns", "(anchor_kind = 'Class' AND subject_id IS NULL AND chapter_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Subject' AND subject_id IS NOT NULL AND chapter_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Chapter' AND chapter_id IS NOT NULL AND subject_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Topic' AND topic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Subtopic' AND subtopic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND topic_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_items_anchor_kind", "anchor_kind IN ('Class', 'Subject', 'Chapter', 'Topic', 'Subtopic')");
+
+                            t.HasCheckConstraint("ck_items_archived", "(status = 'Active' AND archived_at IS NULL AND archived_by IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL AND archived_by IS NOT NULL AND published_version_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_items_content_type", "content_type IN ('TextNote')");
+
+                            t.HasCheckConstraint("ck_items_published_state", "published_state = 'Published'");
+
+                            t.HasCheckConstraint("ck_items_status", "status IN ('Active', 'Archived')");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ApprovalDecisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approval_decision_id");
+
+                    b.Property<string>("ApprovalKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Approved")
+                        .HasColumnName("approval_kind");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<Guid?>("ArchivedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("archived_by");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<string>("RequiredLanguageCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("required_language_code");
+
+                    b.Property<Guid?>("RestoreDecisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("restore_decision_id");
+
+                    b.Property<string>("RestoreKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("Restored")
+                        .HasColumnName("restore_kind");
+
+                    b.Property<DateTimeOffset?>("RetractedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retracted_at");
+
+                    b.Property<Guid?>("RevisionDecisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_decision_id");
+
+                    b.Property<string>("RevisionKind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("RevisionRequested")
+                        .HasColumnName("revision_kind");
+
+                    b.Property<Guid?>("SourceVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_version_id");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("state");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("WithdrawalReason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("withdrawal_reason");
+
+                    b.Property<string>("WithdrawalReasonCategory")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("withdrawal_reason_category");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("withdrawn_at");
+
+                    b.Property<Guid?>("WithdrawnBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("withdrawn_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_versions");
+
+                    b.HasIndex("ArchivedBy")
+                        .HasDatabaseName("ix_versions_archived_by");
+
+                    b.HasIndex("AuthorId")
+                        .HasDatabaseName("ix_versions_author_id");
+
+                    b.HasIndex("RequiredLanguageCode")
+                        .HasDatabaseName("ix_versions_required_language_code");
+
+                    b.HasIndex("WithdrawnBy")
+                        .HasDatabaseName("ix_versions_withdrawn_by");
+
+                    b.HasIndex("ItemId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ux_versions_item_id_number");
+
+                    b.HasIndex(new[] { "ItemId" }, "ux_versions_item_id_open")
+                        .IsUnique()
+                        .HasDatabaseName("ux_versions_item_id_open")
+                        .HasFilter("state IN ('Draft', 'Submitted')");
+
+                    b.HasIndex(new[] { "ItemId" }, "ux_versions_item_id_published")
+                        .IsUnique()
+                        .HasDatabaseName("ux_versions_item_id_published")
+                        .HasFilter("state = 'Published'");
+
+                    b.ToTable("versions", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_versions_decision_kinds", "approval_kind = 'Approved' AND revision_kind = 'RevisionRequested' AND restore_kind = 'Restored'");
+
+                            t.HasCheckConstraint("ck_versions_number", "number >= 1");
+
+                            t.HasCheckConstraint("ck_versions_state", "state IN ('Draft', 'Submitted', 'Retracted', 'RevisionRequested', 'Published', 'Superseded', 'Withdrawn', 'Archived')");
+
+                            t.HasCheckConstraint("ck_versions_state_fields", "(state = 'Draft' AND submitted_at IS NULL AND required_language_code IS NULL AND approval_decision_id IS NULL AND revision_decision_id IS NULL AND restore_decision_id IS NULL AND retracted_at IS NULL AND published_at IS NULL AND superseded_at IS NULL AND withdrawn_at IS NULL AND archived_at IS NULL) OR (state = 'Submitted' AND submitted_at IS NOT NULL AND required_language_code IS NOT NULL AND approval_decision_id IS NULL AND revision_decision_id IS NULL AND retracted_at IS NULL AND published_at IS NULL AND withdrawn_at IS NULL AND archived_at IS NULL) OR (state = 'Retracted' AND submitted_at IS NOT NULL AND retracted_at IS NOT NULL AND approval_decision_id IS NULL AND revision_decision_id IS NULL AND published_at IS NULL AND withdrawn_at IS NULL AND archived_at IS NULL) OR (state = 'RevisionRequested' AND submitted_at IS NOT NULL AND revision_decision_id IS NOT NULL AND approval_decision_id IS NULL AND published_at IS NULL AND withdrawn_at IS NULL AND archived_at IS NULL) OR (state = 'Published' AND submitted_at IS NOT NULL AND approval_decision_id IS NOT NULL AND revision_decision_id IS NULL AND published_at IS NOT NULL AND withdrawn_at IS NULL AND archived_at IS NULL) OR (state = 'Superseded' AND approval_decision_id IS NOT NULL AND revision_decision_id IS NULL AND published_at IS NOT NULL AND superseded_at IS NOT NULL AND withdrawn_at IS NULL AND archived_at IS NULL) OR (state = 'Withdrawn' AND approval_decision_id IS NOT NULL AND revision_decision_id IS NULL AND published_at IS NOT NULL AND withdrawn_at IS NOT NULL AND withdrawn_by IS NOT NULL AND withdrawal_reason_category IS NOT NULL AND withdrawal_reason IS NOT NULL AND archived_at IS NULL) OR (state = 'Archived' AND archived_at IS NOT NULL AND archived_by IS NOT NULL AND approval_decision_id IS NULL AND revision_decision_id IS NULL AND published_at IS NULL AND withdrawn_at IS NULL AND (submitted_at IS NULL OR retracted_at IS NOT NULL))");
+
+                            t.HasCheckConstraint("ck_versions_withdrawal_category", "withdrawal_reason_category IS NULL OR withdrawal_reason_category IN ('FactualError', 'Inappropriate', 'Copyright', 'Other')");
+
+                            t.HasCheckConstraint("ck_versions_withdrawal_reason", "withdrawal_reason IS NULL OR (withdrawal_reason ~ '[^[:space:]]' AND char_length(withdrawal_reason) <= 2000)");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentVersionDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_version_decisions");
+
+                    b.HasIndex("ActorId")
+                        .HasDatabaseName("ix_version_decisions_actor_id");
+
+                    b.HasIndex("VersionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_version_decisions_version_id_outcome")
+                        .HasFilter("kind IN ('Approved', 'RevisionRequested')");
+
+                    b.ToTable("version_decisions", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_version_decisions_actor_not_author", "actor_id <> author_id");
+
+                            t.HasCheckConstraint("ck_version_decisions_kind", "kind IN ('Approved', 'RevisionRequested', 'Restored')");
+
+                            t.HasCheckConstraint("ck_version_decisions_text", "(kind = 'Approved' AND text IS NULL) OR (kind IN ('RevisionRequested', 'Restored') AND text IS NOT NULL AND text ~ '[^[:space:]]' AND char_length(text) <= 2000)");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.TextNoteTranslation", b =>
+                {
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.Property<string>("LanguageCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("language_code");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("VersionId", "LanguageCode")
+                        .HasName("pk_text_note_translations");
+
+                    b.HasIndex("LanguageCode")
+                        .HasDatabaseName("ix_text_note_translations_language_code");
+
+                    b.ToTable("text_note_translations", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_text_note_translations_body", "body ~ '[^[:space:]]' AND char_length(body) <= 50000");
+
+                            t.HasCheckConstraint("ck_text_note_translations_title", "title ~ '[^[:space:]]'");
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Identity.AccountToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1072,6 +1457,30 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                             Description = "Grant and revoke class access.",
                             Group = "users",
                             IsDelegable = false
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000112"),
+                            Code = "content.author",
+                            Description = "Author learning content.",
+                            Group = "content",
+                            IsDelegable = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000113"),
+                            Code = "content.review",
+                            Description = "Review, approve and publish learning content.",
+                            Group = "content",
+                            IsDelegable = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000114"),
+                            Code = "content.withdraw",
+                            Description = "Withdraw published learning content and archive content items.",
+                            Group = "content",
+                            IsDelegable = true
                         });
                 });
 
@@ -1120,6 +1529,21 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         new
                         {
                             PermissionId = new Guid("00000000-0000-7000-8000-000000000110"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000112"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000113"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000114"),
                             RoleId = new Guid("00000000-0000-7000-8000-000000000002")
                         });
                 });
@@ -2067,6 +2491,115 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_topic_translations_topics_topic_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentItem", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ArchivedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_items_users_archived_by");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Chapter", null)
+                        .WithMany()
+                        .HasForeignKey("ChapterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_items_chapters_chapter_id");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Class", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_items_classes_class_id");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_items_users_created_by");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_items_subjects_subject_id");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Subtopic", null)
+                        .WithMany()
+                        .HasForeignKey("SubtopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_items_subtopics_subtopic_id");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Topic", null)
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_items_topics_topic_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentVersion", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ArchivedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_versions_users_archived_by");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_versions_users_author_id");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_versions_items_item_id");
+
+                    b.HasOne("LearningPlatform.Domain.Platform.Language", null)
+                        .WithMany()
+                        .HasForeignKey("RequiredLanguageCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_versions_languages_required_language_code");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("WithdrawnBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_versions_users_withdrawn_by");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentVersionDecision", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_version_decisions_users_actor_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.TextNoteTranslation", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Platform.Language", null)
+                        .WithMany()
+                        .HasForeignKey("LanguageCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_text_note_translations_languages_language_code");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_text_note_translations_versions_version_id");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Identity.AccountToken", b =>

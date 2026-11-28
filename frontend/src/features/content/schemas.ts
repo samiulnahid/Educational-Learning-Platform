@@ -1,0 +1,186 @@
+import { z } from "@/lib/zod";
+
+import { parseOrThrow } from "@/features/academic/schemas";
+
+/**
+ * Runtime checks of the content API's answers (as the academic module does): a response of the wrong
+ * shape becomes `client.invalid_response`, so a page shows its error state instead of a partial view.
+ * Then the form schemas, mirroring the API's request validation (the API stays the authority).
+ */
+
+const nullableString = z.string().nullable().optional();
+
+const anchorKind = z.enum(["Class", "Subject", "Chapter", "Topic", "Subtopic"]);
+const versionState = z.enum([
+  "Draft",
+  "Submitted",
+  "Retracted",
+  "RevisionRequested",
+  "Published",
+  "Superseded",
+  "Withdrawn",
+  "Archived",
+]);
+
+const itemSummarySchema = z.object({
+  id: z.string().min(1),
+  contentType: z.literal("TextNote"),
+  anchorKind,
+  anchorId: z.string().min(1),
+  classId: z.string().min(1),
+  status: z.enum(["Active", "Archived"]),
+  publishedVersionId: nullableString,
+  title: nullableString,
+  titleLanguage: nullableString,
+  createdAt: z.string(),
+  version: z.string().min(1),
+});
+
+const versionSchema = z.object({
+  id: z.string().min(1),
+  number: z.number().int().min(1),
+  state: versionState,
+  authorId: z.string().min(1),
+  sourceVersionId: nullableString,
+  requiredLanguageCode: nullableString,
+  createdAt: z.string(),
+  submittedAt: nullableString,
+  retractedAt: nullableString,
+  publishedAt: nullableString,
+  supersededAt: nullableString,
+  withdrawnAt: nullableString,
+  withdrawnBy: nullableString,
+  withdrawalCategory: z
+    .enum(["FactualError", "Inappropriate", "Copyright", "Other"])
+    .nullable()
+    .optional(),
+  withdrawalReason: nullableString,
+  archivedAt: nullableString,
+  translations: z.array(
+    z.object({ languageCode: z.string().min(1), title: z.string(), body: z.string() }),
+  ),
+  decisions: z.array(
+    z.object({
+      id: z.string().min(1),
+      kind: z.enum(["Approved", "RevisionRequested", "Restored"]),
+      actorId: z.string().min(1),
+      text: nullableString,
+      createdAt: z.string(),
+    }),
+  ),
+  version: z.string().min(1),
+});
+
+const itemDetailSchema = z.object({ item: itemSummarySchema, versions: z.array(versionSchema) });
+
+const itemPageSchema = z.object({
+  items: z.array(itemSummarySchema),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  totalCount: z.number().int(),
+  totalPages: z.number().int(),
+});
+
+export type ContentItemSummary = z.infer<typeof itemSummarySchema>;
+export type ContentVersion = z.infer<typeof versionSchema>;
+export type ContentItemDetail = z.infer<typeof itemDetailSchema>;
+export type ContentItemPage = z.infer<typeof itemPageSchema>;
+
+export const parseItemDetail = (data: unknown) => parseOrThrow(itemDetailSchema, data);
+export const parseItemPage = (data: unknown) => parseOrThrow(itemPageSchema, data);
+
+// ---- Forms (the API's limits: TextNoteText) ----------------------------------------------------------
+
+export const TITLE_MAX_LENGTH = 200;
+export const BODY_MAX_LENGTH = 50_000;
+export const DECISION_TEXT_MAX_LENGTH = 2000;
+
+export type ContentValidationKey =
+  | "titleRequired"
+  | "titleTooLong"
+  | "bodyRequired"
+  | "bodyTooLong"
+  | "textRequired"
+  | "textTooLong"
+  | "translationIncomplete"
+  | "defaultLanguageRequired"
+  | "categoryRequired";
+
+/** Characters as the API counts them: after trimming and Unicode NFC normalization. */
+export const normalized = (value: string) => value.trim().normalize("NFC");
+
+/** One language of a TextNote; both fields empty means "no translation in this language". */
+const languageSchema = z.object({ title: z.string(), body: z.string() });
+
+/**
+ * The editor: one title and Markdown body per content language. A language is either complete (title and
+ * body) or left empty; the platform default language is required (it is needed to submit), the
+ * others are optional (C1).
+ */
+export function createTextNoteSchema(
+  t: (key: ContentValidationKey) => string,
+  languages: readonly string[],
+  defaultLanguage: string,
+) {
+  return z
+    .object({ translations: z.record(z.string(), languageSchema) })
+    .superRefine((values, context) => {
+      for (const language of languages) {
+        const entry = values.translations[language] ?? { title: "", body: "" };
+        const title = normalized(entry.title);
+        const body = normalized(entry.body);
+        const empty = title.length === 0 && body.length === 0;
+        if (empty && language !== defaultLanguage) continue;
+        if (title.length === 0) {
+          context.addIssue({
+            code: "custom",
+            path: ["translations", language, "title"],
+            message: t(
+              language === defaultLanguage && empty ? "defaultLanguageRequired" : "titleRequired",
+            ),
+          });
+        } else if (title.length > TITLE_MAX_LENGTH) {
+          context.addIssue({
+            code: "custom",
+            path: ["translations", language, "title"],
+            message: t("titleTooLong"),
+          });
+        }
+        if (body.length === 0) {
+          context.addIssue({
+            code: "custom",
+            path: ["translations", language, "body"],
+            message: t("bodyRequired"),
+          });
+        } else if (body.length > BODY_MAX_LENGTH) {
+          context.addIssue({
+            code: "custom",
+            path: ["translations", language, "body"],
+            message: t("bodyTooLong"),
+          });
+        }
+      }
+    });
+}
+
+export type TextNoteFormValues = { translations: Record<string, { title: string; body: string }> };
+
+/** The translations to send: every complete language, normalized as the API normalizes them. */
+export function toTranslationInputs(values: TextNoteFormValues, languages: readonly string[]) {
+  return languages.flatMap((languageCode) => {
+    const entry = values.translations[languageCode];
+    if (!entry) return [];
+    const title = normalized(entry.title);
+    const body = normalized(entry.body);
+    return title.length > 0 && body.length > 0 ? [{ languageCode, title, body }] : [];
+  });
+}
+
+/** A reason or comment (1–2,000 characters after normalization). */
+export function createDecisionTextSchema(t: (key: ContentValidationKey) => string) {
+  return z
+    .string()
+    .transform(normalized)
+    .refine((value) => value.length > 0, t("textRequired"))
+    .refine((value) => value.length <= DECISION_TEXT_MAX_LENGTH, t("textTooLong"));
+}

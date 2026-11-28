@@ -14,6 +14,7 @@ import { AcademicTrail } from "@/features/academic/components/trail";
 import { academicErrorMessage, classHref, classLabelKey } from "@/features/academic/labels";
 import { useClasses, useEditions } from "@/features/academic/queries";
 import { Link } from "@/i18n/link";
+import { ContentEntry } from "@/features/content/components/content-entry";
 
 /**
  * Admin › Academic structure (L1.3): the curriculum edition (NCTB Bangla Version only; the initial
@@ -137,7 +138,13 @@ function ClassCard({ schoolClass }: { schoolClass: ClassSummary }) {
  * Admin › Academic structure › one class: its subjects of the (single) active edition, with filters,
  * creation and reordering. An unknown class or one outside the caller's class scope is not found.
  */
-export function ClassPage({ classId }: { classId: string }) {
+export function ClassPage({
+  classId,
+  canSeeContent = false,
+}: {
+  classId: string;
+  canSeeContent?: boolean;
+}) {
   const t = useTranslations("academic");
   const tApi = useTranslations("common.apiErrors");
   const classes = useClasses();
@@ -191,6 +198,7 @@ export function ClassPage({ classId }: { classId: string }) {
         }}
         heading={t("kindsPlural.Subject")}
       />
+      {canSeeContent ? <ContentEntry anchorKind="Class" anchorId={schoolClass.id} /> : null}
     </div>
   );
 }

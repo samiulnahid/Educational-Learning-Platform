@@ -72,12 +72,26 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 | C18 | (A5) Teeing the API log with `Tee-Object` can lose the final line on Ctrl+C | Limitation of the capture method; the A5 shutdown message was not captured (process exit verified). It was captured in both A4 runs and in A6 V2 |
 | C19 | (S4.1b, 2026-11-19; low priority, test stability) The smoke test "internal links on every page resolve and use the right URL shape" (`frontend/tests/e2e/smoke.spec.ts`, desktop) failed by exceeding its 30 s limit in three S4.1b runs: (1) the first full frontend e2e run, after 44.6 s (the failing request was not identified in the report); (2) a rerun of five spec files (not a full-suite run); (3) the final full frontend e2e run, at `GET /marketing`. It passed 3 of 3 times alone (9.7–17.3 s), and it already needed 23.6 s in the last passing full run before S4.1. | Open. The cause is **not proven** (load-sensitivity is suspected, a regression is not ruled out). To establish it, run the full suite at commit `150b708` in a separate worktree under the same conditions and compare. The timeout is unchanged; any change to it needs approval |
 
+- **C0 follow-ups (2026-11-29):** a role with only content permissions has no navigation to content pages (the entry
+  is on the academic pages, which need `academic.manage`); L1 soft deletes are guarded by the application reference
+  check, not re-checked by the database; the submit-time default-language snapshot can lag a settings change by up to
+  60 seconds (approved C1). Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
+  minimum (dark, …)" fails intermittently (PROJECT_STATUS "C0: Content governance").
+
 ## 3. Future roadmap (do not start any of these without approval)
 
 **Current position (2026-11-28):** **Student academic browsing, the first slice of workstream C, is implemented, verified and merged into `main` through PR #2 (merge commit `a7212dc`; commits `052a6cc`, `97f13af`, `8a4c803`).** It covers C.1a (backend API), C.1c (frontend) and C.1d (final verification); the module record is in [academic-structure.md](../modules/academic-structure.md) §10, and the results are in PROJECT_STATUS "Student academic browsing".
 - **Do not plan or implement it again.**
 - **C.1b (the Redis cache):** implemented and verified on 2026-11-28, uncommitted, **off by default** (PROJECT_STATUS "C.1b"; academic-structure.md §10). Committing it, and enabling it per environment after measurement, each need the owner's approval.
-- **Next, each only with its own approval:** by the approved plan, C0 (after OB-36–OB-40) and R (blocked as below).
+- **Next, each only with its own approval:** by the approved plan, C0 and R (blocked as below).
+  - **C0:** its governance decisions OB-36–OB-40 were decided on 2026-11-28 (content-governance.md §6), its
+    database design directions were approved, and **C0 is implemented and verified in the working tree
+    (2026-11-28/29; uncommitted)**: content-governance.md §7 and
+    [the implementation notes](../modules/content-governance-c0-implementation.md). **Needs the owner's approval:** committing it, and
+    applying the migration `Content_Initial` to the local database (not applied; until then the API's permission
+    catalog startup check fails against that database). No Student content endpoint or Student lesson access.
+  - **L2:** needs the open file-storage decision OB-61, recorded 2026-11-28 (no provider selected; L2 not authorized),
+    and OB-7 before Student lesson access.
 - **Free preview lessons:** an approved future requirement of C0 and L2/L3; not started.
 - **Testcontainers:** the integration tests now publish container ports on `127.0.0.1` only. Ryuk, Testcontainers' cleanup container, still publishes on all interfaces unless it is disabled for a run (`backend/README.md`, "Testcontainers isolation").
 

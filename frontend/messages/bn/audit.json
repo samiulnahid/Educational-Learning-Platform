@@ -112,6 +112,17 @@
     "auth_sign_in": "লগ ইন করেছেন",
     "auth_sign_in_failed": "লগ ইন ব্যর্থ হয়েছে",
     "auth_sign_out": "লগ আউট করেছেন",
+    "content_draft_updated": "কনটেন্টের খসড়া সংরক্ষণ করা হয়েছে",
+    "content_item_archived": "কনটেন্ট আইটেম আর্কাইভ করা হয়েছে",
+    "content_item_created": "কনটেন্ট আইটেম তৈরি করা হয়েছে",
+    "content_revision_requested": "কনটেন্ট সংশোধনের অনুরোধ করা হয়েছে",
+    "content_version_archived": "কনটেন্ট সংস্করণ আর্কাইভ করা হয়েছে",
+    "content_version_created": "কনটেন্ট সংস্করণ তৈরি করা হয়েছে",
+    "content_version_published": "কনটেন্ট অনুমোদিত ও প্রকাশিত হয়েছে",
+    "content_version_restored": "কনটেন্ট সংস্করণ পুনরুদ্ধার করা হয়েছে",
+    "content_version_retracted": "কনটেন্ট জমা প্রত্যাহার করা হয়েছে",
+    "content_version_submitted": "কনটেন্ট পর্যালোচনার জন্য জমা দেওয়া হয়েছে",
+    "content_version_withdrawn": "প্রকাশিত কনটেন্ট প্রত্যাহার করা হয়েছে",
     "identity_class_access_changed": "শ্রেণির প্রবেশাধিকার পরিবর্তন করা হয়েছে",
     "identity_invitation_accept_failed": "আমন্ত্রণ গ্রহণ ব্যর্থ হয়েছে",
     "identity_invitation_accepted": "আমন্ত্রণ গ্রহণ করা হয়েছে",
@@ -135,6 +146,8 @@
     "chapter": "অধ্যায়",
     "topic": "টপিক",
     "subtopic": "সাব-টপিক",
-    "class": "শ্রেণি"
+    "class": "শ্রেণি",
+    "content_item": "কনটেন্ট আইটেম",
+    "content_version": "কনটেন্ট সংস্করণ"
   }
 }

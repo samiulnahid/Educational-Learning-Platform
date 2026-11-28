@@ -226,8 +226,8 @@ Permissions (staff) and scope (classes) stay independent, as do scope and entitl
 | I-8 | Marketing cannot arbitrarily change attribution or hierarchy | Attribution locked and immutable (no update path); hierarchy changes only by administrative permission; the database two-level constraint | Attempts by Students, Layer 1 and Layer 2 to replace attribution or move members are refused and audited |
 | I-9 | Commission is sale-based, never recruitment-based | Commission entries are created only from `PaymentVerified` of an eligible sale; no other source event exists | Registration, member creation, link or coupon creation create no ledger entry |
 | I-10 | Refunds and chargebacks reverse or recover commission | `RefundSettled` and chargeback events create reversal or recovery entries (§5 of marketing-commission.md) | A refund before approval, after approval, after payout, and a partial refund each produce the correct ledger state |
-| I-11 | An author cannot approve their own content | The domain rule plus a database check (reviewer ≠ author of the submitted version) | Self-approval is refused even for holders of every permission, including SuperAdmin (OB-36) |
-| I-12 | Only approved and published content is student-visible | Student queries read only the current published version | Draft, under-review, revision-requested, withdrawn and archived items are invisible; a new draft does not replace the live version |
+| I-11 | An author cannot approve their own content | The domain rule plus a database check (reviewer ≠ author of the submitted version). **C0 (2026-11-28/29, uncommitted):** `CHECK actor_id <> author_id` on `content.version_decisions`, with the author copied through a composite foreign key | Self-approval is refused even for holders of every permission, including SuperAdmin (OB-36); covered by C0's schema and API tests |
+| I-12 | Only approved and published content is student-visible | Student queries read only the current published version. **C0:** the single published-content reader follows the item's published pointer (a deferred composite key) and re-checks the anchor chain; no Student endpoint uses it yet | Draft, under-review, revision-requested, withdrawn and archived items are invisible; a new draft does not replace the live version |
 | I-13 | Every sensitive administrative action is auditable | Audit in the same transaction; append-only (implemented for Security and L1) | Per module: each sensitive action writes exactly one audit event; audit failure rolls back the change |
 | I-14 | Anonymous, missing-user, invalid-session and Worker contexts fail closed | Scope and entitlement services return none without a verified user; the Worker runs only as a system actor with explicit, narrow purposes | Composition tests (S4) and Worker-context tests per service |
 | I-15 | Expired, suspended, revoked or invalid access is denied | Status and validity are checked per request; leaving Active revokes sessions (implemented) | Each status and each expired or revoked state is denied on the next request |
@@ -260,7 +260,9 @@ Permissions (staff) and scope (classes) stay independent, as do scope and entitl
 - **OB-1 to OB-17:** [student-access-and-registration.md](student-access-and-registration.md) §8 (OB-17: the verification channel).
 - **OB-18 to OB-27:** [subscription-payment.md](../modules/subscription-payment.md) §9.
 - **OB-28 to OB-35:** [marketing-commission.md](../modules/marketing-commission.md) §8.
-- **OB-36 to OB-44:** [content-governance.md](../modules/content-governance.md) §6.
+- **OB-36 to OB-44:** [content-governance.md](../modules/content-governance.md) §6. **OB-36 to OB-40 decided
+  2026-11-28** (the C0 governance decisions) and **implemented in C0 on 2026-11-28/29** (uncommitted; §7 there);
+  OB-41 to OB-44 are open.
 - **OB-45 to OB-55:** [operations-governance.md](operations-governance.md) §9.
 - **OB-56:** the reconciled milestone order, [module-roadmap.md](../modules/module-roadmap.md) §7. **Approved 2026-11-25 (Option B); it also resolves OB-15 (registration's placement).**
 - **OB-57 to OB-60** (from the implementation impact audit, 2026-11-19):
@@ -268,5 +270,7 @@ Permissions (staff) and scope (classes) stay independent, as do scope and entitl
   - **OB-58 (open):** a distributed rate limiter before public launch (today: per instance, D14).
   - **OB-59 (approved and implemented 2026-11-19):** a per-role permission delegation policy. Academic structure permissions (and future content author, review and publish permissions) go to AcademicAdmin only; Marketing receives only its explicitly defined marketing permissions (`marketing.manage`); `users.read` and `users.manage-status` go to AcademicAdmin only; SuperAdmin's authority is unchanged. Enforced by the database (`identity.permission_role_eligibility` plus a composite foreign key), the API (`422 identity.role.permission_not_delegable_to_role`), the startup check and the Roles page. Existing forbidden grants make the migration fail and stop. Details: [security-zone.md](../modules/security-zone.md) §7.
   - **OB-60 (open):** how background jobs appear as the actor in audit events (system actor type and job id).
+- **OB-61 (open, recorded 2026-11-28):** the file-storage approach and provider for content assets, outside video;
+  [content-governance.md](../modules/content-governance.md) §6. No provider is selected; it is decided before L2.
 
 Each module document lists its own decisions with options and a recommendation.

@@ -454,7 +454,7 @@ public sealed class ClassAccessSchemaTests(ClassAccessSchemaApiFactory factory) 
         await MigrateAsync(null);
         Assert.Equal(
             [DeclaredClassMigration, ClassAccessMigration],
-            Db.Column("SELECT migration_id FROM public.__ef_migrations_history ORDER BY migration_id DESC LIMIT 2").Order().ToArray());
+            Db.Column($"SELECT migration_id FROM public.__ef_migrations_history WHERE migration_id <= '{ClassAccessMigration}' ORDER BY migration_id DESC LIMIT 2").Order().ToArray());
         Assert.Equal("0|0|<null>", string.Join("|", Db.Rows(
             "SELECT (SELECT count(*) FROM identity.user_class_access), (SELECT count(*) FROM identity.student_class_access), " +
             $"(SELECT primary_class_id FROM identity.student_profiles WHERE user_id = '{student}')").Single()));

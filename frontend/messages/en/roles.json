@@ -44,7 +44,8 @@
     "audit": "Audit",
     "marketing": "Marketing",
     "settings": "Settings",
-    "academic": "Academic"
+    "academic": "Academic",
+    "content": "Content"
   },
   "permissions": {
     "users_read": {
@@ -90,6 +91,18 @@
     "users_manage_class_access": {
       "label": "Manage class access",
       "description": "Assign classes to academic admin and marketing accounts, and approve or revoke students' classes."
+    },
+    "content_author": {
+      "label": "Author learning content",
+      "description": "Create learning content, edit your own drafts, submit them for review and retract them."
+    },
+    "content_review": {
+      "label": "Review and publish learning content",
+      "description": "Review other authors' submitted content, request revisions, approve and publish it, and restore an earlier approved version. Nobody reviews their own content."
+    },
+    "content_withdraw": {
+      "label": "Withdraw learning content",
+      "description": "Withdraw published content in an emergency, with a reason, and archive content items."
     }
   },
   "badges": {

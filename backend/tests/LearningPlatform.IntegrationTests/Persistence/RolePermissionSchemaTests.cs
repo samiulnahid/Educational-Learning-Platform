@@ -62,7 +62,7 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
             "SELECT id::text || '|' || code || '|' || \"group\" || '|' || CASE WHEN is_delegable THEN 'True' ELSE 'False' END || '|' || description FROM identity.permissions");
 
         Assert.Equal(expected, actual.OrderBy(row => row, StringComparer.Ordinal).ToList());
-        Assert.Equal(new[] { Permissions.UsersManageStatus, Permissions.UsersRead, Permissions.MarketingManage, Permissions.AcademicManage, Permissions.AcademicPublish }.Order(StringComparer.Ordinal),
+        Assert.Equal(new[] { Permissions.UsersManageStatus, Permissions.UsersRead, Permissions.MarketingManage, Permissions.AcademicManage, Permissions.AcademicPublish, Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw }.Order(StringComparer.Ordinal),
             (await ListAsync("SELECT code FROM identity.permissions WHERE is_delegable")).Order(StringComparer.Ordinal));
         Assert.Equal(["false"], await ListAsync($"SELECT is_delegable::text FROM identity.permissions WHERE code = '{Permissions.AuditRead}'"));
     }
@@ -79,7 +79,7 @@ public sealed class RolePermissionSchemaTests(RolePermissionSchemaApiFactory fac
         var actual = await ListAsync("SELECT permission_id::text || '|' || role_id::text FROM identity.permission_role_eligibility");
 
         Assert.Equal(expected, actual.Order(StringComparer.Ordinal).ToList());
-        Assert.Equal(["5"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility"));
+        Assert.Equal(["8"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility"));
     }
 
     [Theory]

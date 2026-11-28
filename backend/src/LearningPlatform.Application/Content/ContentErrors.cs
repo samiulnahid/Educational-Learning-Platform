@@ -1,0 +1,71 @@
+using LearningPlatform.Application.Common.Results;
+
+namespace LearningPlatform.Application.Content;
+
+/// <summary>The stable error codes of the content module (<c>content.&lt;entity&gt;.&lt;reason&gt;</c>), localized in the API resources.</summary>
+public static class ContentErrorCodes
+{
+    public const string ItemNotFound = "content.item.not_found";
+    public const string VersionNotFound = "content.version.not_found";
+    public const string AnchorNotFound = "content.anchor.not_found";
+    public const string AnchorNotPublished = "content.anchor.not_published";
+    public const string AnchorEditionNotActive = "content.anchor.edition_not_active";
+    public const string ItemArchived = "content.item.archived";
+    public const string OpenVersionExists = "content.item.open_version_exists";
+    public const string ItemHasOpenVersion = "content.item.has_open_version";
+    public const string ItemHasPublishedVersion = "content.item.has_published_version";
+    public const string VersionNotEditable = "content.version.not_editable";
+    public const string InvalidTransition = "content.version.invalid_transition";
+    public const string VersionConflict = "content.version.version_conflict";
+    public const string AuthorOnly = "content.version.author_only";
+    public const string SelfReviewForbidden = "content.review.self_review_forbidden";
+    public const string RestorePublishedVersionExists = "content.restore.published_version_exists";
+    public const string RestoreTargetNotRestorable = "content.restore.target_not_restorable";
+    public const string WithdrawalReasonRequired = "content.withdrawal.reason_required";
+    public const string TranslationRequiredLanguage = "content.translation.required_language";
+    public const string Forbidden = "auth.forbidden";
+}
+
+/// <summary>The expected failures of the content module; the messages are English fallbacks of the localized texts.</summary>
+public static class ContentErrors
+{
+    public static readonly Error ItemNotFound = Error.NotFound(ContentErrorCodes.ItemNotFound, "The content item was not found.");
+    public static readonly Error VersionNotFound = Error.NotFound(ContentErrorCodes.VersionNotFound, "The content version was not found.");
+    public static readonly Error AnchorNotFound = Error.NotFound(ContentErrorCodes.AnchorNotFound, "The academic item was not found.");
+    public static readonly Error AnchorNotPublished = Error.BusinessRule(ContentErrorCodes.AnchorNotPublished, "The academic item or one of its ancestors is not published.");
+    public static readonly Error AnchorEditionNotActive = Error.BusinessRule(ContentErrorCodes.AnchorEditionNotActive, "The curriculum edition of the academic item is not active.");
+    public static readonly Error ItemArchived = Error.BusinessRule(ContentErrorCodes.ItemArchived, "The content item is archived.");
+    public static readonly Error OpenVersionExists = Error.Conflict(ContentErrorCodes.OpenVersionExists, "The item already has a Draft or Submitted version.");
+    public static readonly Error ItemHasOpenVersion = Error.BusinessRule(ContentErrorCodes.ItemHasOpenVersion, "The item still has a Draft or Submitted version.");
+    public static readonly Error ItemHasPublishedVersion = Error.BusinessRule(ContentErrorCodes.ItemHasPublishedVersion, "The item has a Published version.");
+    public static readonly Error VersionNotEditable = Error.BusinessRule(ContentErrorCodes.VersionNotEditable, "Only a Draft can be changed.");
+    public static readonly Error InvalidTransition = Error.BusinessRule(ContentErrorCodes.InvalidTransition, "This action is not possible in the version's current state.");
+    public static readonly Error VersionConflict = Error.Conflict(ContentErrorCodes.VersionConflict, "The item was changed by someone else. Reload it and try again.");
+    public static readonly Error AuthorOnly = Error.Forbidden(ContentErrorCodes.AuthorOnly, "Only the version's author can do this.");
+    public static readonly Error SelfReviewForbidden = Error.BusinessRule(ContentErrorCodes.SelfReviewForbidden, "An author cannot review, approve or restore their own version.");
+    public static readonly Error RestorePublishedVersionExists = Error.BusinessRule(ContentErrorCodes.RestorePublishedVersionExists, "The item already has a Published version.");
+    public static readonly Error RestoreTargetNotRestorable = Error.BusinessRule(ContentErrorCodes.RestoreTargetNotRestorable, "Only an earlier approved version that was never withdrawn can be restored.");
+    public static readonly Error WithdrawalReasonRequired = Error.Validation(ContentErrorCodes.WithdrawalReasonRequired, "A withdrawal needs a category and a reason.");
+    public static readonly Error TranslationRequiredLanguage = Error.BusinessRule(ContentErrorCodes.TranslationRequiredLanguage, "The version needs a title and body in the platform default language.");
+    /// <summary>The shared 403 code; its title is the framework default, so the API localizes it like every other 403.</summary>
+    public static readonly Error Forbidden = Error.Forbidden(ContentErrorCodes.Forbidden, "Forbidden");
+}
+
+/// <summary>The audit actions and entity types of the content module (one event per action, same transaction).</summary>
+public static class ContentAuditEvents
+{
+    public const string EntityItem = "content_item";
+    public const string EntityVersion = "content_version";
+
+    public const string ItemCreated = "content.item_created";
+    public const string VersionCreated = "content.version_created";
+    public const string DraftUpdated = "content.draft_updated";
+    public const string VersionSubmitted = "content.version_submitted";
+    public const string VersionRetracted = "content.version_retracted";
+    public const string RevisionRequested = "content.revision_requested";
+    public const string VersionPublished = "content.version_published";
+    public const string VersionWithdrawn = "content.version_withdrawn";
+    public const string VersionRestored = "content.version_restored";
+    public const string VersionArchived = "content.version_archived";
+    public const string ItemArchived = "content.item_archived";
+}

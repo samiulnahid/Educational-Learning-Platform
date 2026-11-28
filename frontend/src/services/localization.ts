@@ -15,7 +15,7 @@ type CallOptions = Pick<ApiRequestOptions, "signal" | "cache" | "next">;
 
 /** Platform default language and enabled languages (public endpoint). */
 export function getLocalizationSettings(
-  client: ApiClient,
+  client: Pick<ApiClient, "get">,
   options?: CallOptions,
 ): Promise<LocalizationSettings> {
   return client.get<LocalizationSettings>("/api/v1/localization", options);

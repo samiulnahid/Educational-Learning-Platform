@@ -39,6 +39,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { DEFAULT_E2E_PORT, DEFAULT_STUB_API_PORT, resolvePort } from "../../../scripts/ports.mjs";
 import { createAcademicStub, createStudentAcademicStub } from "./stub-academic.mjs";
 import { createClassAccessStub } from "./stub-class-access.mjs";
+import { createContentStub } from "./stub-content.mjs";
 
 if (process.env.LP_STUB_API !== "test-only") {
   console.error(
@@ -93,6 +94,9 @@ const CATALOG = [
   ["academic.manage", "academic", ["AcademicAdmin"]],
   ["academic.publish", "academic", ["AcademicAdmin"]],
   ["users.manage-class-access", "users", []], // S4.1b: SuperAdmin only
+  ["content.author", "content", ["AcademicAdmin"]], // C0: content permissions to AcademicAdmin only
+  ["content.review", "content", ["AcademicAdmin"]],
+  ["content.withdraw", "content", ["AcademicAdmin"]],
 ].map(([code, group, delegableTo], index) => ({
   id: `00000000-0000-7000-8000-000000000${101 + index}`,
   code,
@@ -1268,6 +1272,18 @@ const academic = createAcademicStub({
   readJson,
 });
 
+// C0: content governance (stub-content.mjs).
+const content = createContentStub({
+  worldOf,
+  users,
+  sessionFromAccess,
+  verifyStateChange,
+  permissionsOf,
+  send,
+  problem,
+  readJson,
+});
+
 // S4.4: the user list and class-access management (stub-class-access.mjs).
 const classAccess = createClassAccessStub({
   worldOf,
@@ -1347,26 +1363,31 @@ async function handle(req, res) {
   const classAccessPath = classAccess.isPath(url.pathname);
   // C.1c: Student academic browsing.
   const studentAcademicPath = studentAcademic.isPath(url.pathname);
-  const route = academicPath
-    ? (target) => academic(req, target, cookies, url)
-    : studentAcademicPath
-      ? (target) => studentAcademic.handle(req, target, cookies, url)
-      : classAccessPath
-        ? (target) => classAccess.handle(req, target, cookies, url)
-        : req.method === "PUT" && roleMatch
-          ? (target) =>
-              updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
-          : req.method === "GET" && auditMatch
+  // C0: content governance.
+  const contentPath = content.isPath(url.pathname);
+  const route = contentPath
+    ? (target) => content.handle(req, target, cookies, url)
+    : academicPath
+      ? (target) => academic(req, target, cookies, url)
+      : studentAcademicPath
+        ? (target) => studentAcademic.handle(req, target, cookies, url)
+        : classAccessPath
+          ? (target) => classAccess.handle(req, target, cookies, url)
+          : req.method === "PUT" && roleMatch
             ? (target) =>
-                auditMatch[1] === undefined
-                  ? listAuditLogs(req, target, cookies, url)
-                  : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
-            : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
+                updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
+            : req.method === "GET" && auditMatch
+              ? (target) =>
+                  auditMatch[1] === undefined
+                    ? listAuditLogs(req, target, cookies, url)
+                    : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
+              : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
   if (fault && (await applyFault(fault, req, res, route))) return;
   if (
     (req.method === "PUT" && roleMatch) ||
     (req.method === "GET" && auditMatch) ||
     academicPath ||
+    contentPath ||
     studentAcademicPath ||
     classAccessPath
   ) {

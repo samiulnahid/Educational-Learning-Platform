@@ -112,6 +112,17 @@
     "auth_sign_in": "Signed in",
     "auth_sign_in_failed": "Sign-in failed",
     "auth_sign_out": "Signed out",
+    "content_draft_updated": "Content draft saved",
+    "content_item_archived": "Content item archived",
+    "content_item_created": "Content item created",
+    "content_revision_requested": "Content revision requested",
+    "content_version_archived": "Content version archived",
+    "content_version_created": "Content version created",
+    "content_version_published": "Content approved and published",
+    "content_version_restored": "Content version restored",
+    "content_version_retracted": "Content submission retracted",
+    "content_version_submitted": "Content submitted for review",
+    "content_version_withdrawn": "Published content withdrawn",
     "identity_class_access_changed": "Class access changed",
     "identity_invitation_accept_failed": "Invitation acceptance failed",
     "identity_invitation_accepted": "Invitation accepted",
@@ -135,6 +146,8 @@
     "chapter": "Chapter",
     "topic": "Topic",
     "subtopic": "Subtopic",
-    "class": "Class"
+    "class": "Class",
+    "content_item": "Content item",
+    "content_version": "Content version"
   }
 }

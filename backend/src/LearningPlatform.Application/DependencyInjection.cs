@@ -113,6 +113,13 @@ public static class DependencyInjection
         services.AddScoped<NodeLifecycleHandler>();
         services.AddScoped<ReorderNodesHandler>();
 
+        // C0: content governance (admin only; no Student endpoint).
+        services.AddScoped<Content.ContentAccess>();
+        services.AddScoped<Content.ContentCommands>();
+        services.AddScoped<Content.Items.ContentItemReads>();
+        services.AddScoped<Content.Items.ContentItemHandlers>();
+        services.AddScoped<Content.Versions.ContentVersionHandlers>();
+
         return services;
     }
 }
