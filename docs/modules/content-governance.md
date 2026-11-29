@@ -1,8 +1,8 @@
 # Content Governance, Question Bank and Video Security (Learning & Content, L2–L9; Business Vision Expansion, 2026-11-19)
 
 **Status: C0 (the workflow framework, versions and permissions, with the TextNote content type) is implemented and
-verified in the working tree (2026-11-28/29; uncommitted; its migration `Content_Initial` is not applied to the
-development database); §7 and [the implementation notes](content-governance-c0-implementation.md). The owner decided the C0 governance
+verified (2026-11-28/29), committed and pushed as `52532ae`, and its migration `Content_Initial` was applied to
+the development database on 2026-11-29; §7 and [the implementation notes](content-governance-c0-implementation.md). The owner decided the C0 governance
 decisions OB-36–OB-40 on 2026-11-28 (§6). Every L2–L9 slice needs its own approval; the L2–L9 designs remain
 proposals and are not implemented. No Student content endpoint and no Student lesson access exist.**
 - **Business rules:** [MASTER_INSTRUCTION.md](../MASTER_INSTRUCTION.md) Part 22.9–22.10.
@@ -134,7 +134,7 @@ is audited with the item and version ids, the actor and the reason, in the same 
   an in-scope lesson is requested without an entitlement) stays open. **Owner, 2026-11-28:** it is a prerequisite for
   L2 Student lesson access, not a blocker for C0.
 
-## 7. C0 as implemented (2026-11-28/29; uncommitted)
+## 7. C0 as implemented (2026-11-28/29; committed as `52532ae`; migration applied locally 2026-11-29)
 
 The approved decisions above (OB-36–OB-40, the database directions G1–G8, the rulings C1–C5, the corrected decision
 model and the read rules) are implemented without change. Files, schema details and limitations:
@@ -171,6 +171,9 @@ model and the read rules) are implemented without change. Files, schema details 
 - **Still open:** OB-61 (file storage; decided before L2), OB-7 (prerequisite for L2 Student lesson access), OB-41–
   OB-44. Free preview lessons are not implemented. Follow-ups: navigation for content-only roles (today the entry is
   on the academic pages, which need `academic.manage`).
-- **Next approvals:** committing C0; applying `Content_Initial` to the development database (until then the API's
-  permission catalog startup check fails against that database); then L2 only after OB-61 (and OB-7 for Student
+- **Status (2026-11-29):** committed and pushed (`52532ae`); `Content_Initial` applied to the development database
+  after a verified backup; the Development API starts (permission catalog 14/14) and `/health/ready` is healthy
+  (PROJECT_STATUS "C0: Content governance").
+- **Not yet verified:** browser E2E for request revision, retract, withdraw, restore, supersede, archive and the stale-save conflict; a real-API C0 E2E spec (none exists yet; the isolated procedure of PROJECT_STATUS "Real-API E2E, isolated" applies); explicit Student and Marketing 403 calls; the "edition not active" refusal and the L1-delete-versus-create race.
+- **Next approvals:** those tests and the review's Low findings; then L2 only after OB-61 (and OB-7 for Student
   lesson access).

@@ -1,10 +1,10 @@
 # C0 Content Governance — Implementation Notes
 
-Status: **implemented in the working tree on 2026-11-28/29, not committed.** The approved design, owner decisions and
-rulings are in [content-governance.md](content-governance.md) (OB-36(c), OB-37(a), OB-38(a), OB-39(a), OB-40(a),
-G1–G8, C1–C5, the corrected decision model and the §6 read rules). This file records what was built and where, because
-the module document and the status documents carry pending, separately reviewed edits and were deliberately left
-unchanged. Folding these notes into `content-governance.md` and `PROJECT_STATUS.md` needs the owner's go-ahead.
+Status: **implemented 2026-11-28/29; committed and pushed as `52532ae` (2026-11-29); migration applied to the
+development database on 2026-11-29.** The approved design, owner decisions and rulings are in
+[content-governance.md](content-governance.md) (OB-36(c), OB-37(a), OB-38(a), OB-39(a), OB-40(a), G1–G8, C1–C5, the
+corrected decision model and the §6 read rules); its §7 summarizes the result, and the operational record (backup,
+migration, API start) is in PROJECT_STATUS "C0: Content governance". This file records what was built and where.
 
 Not in C0 (unchanged): Student content endpoints and Student lesson access (OB-7), file storage (OB-61), OB-3, OB-17.
 
@@ -38,8 +38,10 @@ AcademicAdmin eligibility rows. The SQL part (`20261128151522_Content_Initial.Sq
   its non-deleted anchor's class, new versions only on Active items (`FOR SHARE`), no deletes or truncates;
 - `Down` drops all of it, removes grants of the three permissions, and drops the schema.
 
-Never applied to the development database. Verified only against disposable PostgreSQL 18.6 Testcontainers on
-loopback (up, down to F4, up again, and the idempotent script twice).
+Verified first against disposable PostgreSQL 18.6 Testcontainers on loopback (up, down to F4, up again, and the
+idempotent script twice). Applied to the development database on 2026-11-29 with `npm run db:migrate`, after the
+verified backup `learning_platform-pre-C0-20261129T113312Z.dump` (SHA-256 `1bb8625b8b2154534539138e6a37c9c71130ab25163f3788502b399adb312dd7`); read-only checks afterwards found 10 migrations,
+the `content` schema with its four tables and the three permissions, and no change outside `content`.
 
 ## Frontend
 

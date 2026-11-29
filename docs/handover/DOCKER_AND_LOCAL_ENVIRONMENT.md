@@ -54,6 +54,8 @@ Expected **since S1.8b A2–A5 (2026-11-11):** `learning_platform|18.6`, **three
 
 Expected **since 2026-11-23 (post-S4 merge):** `learning_platform|18.6`, **nine** migrations (from `20261104040248_Platform_AddLanguagesAndSettings` to `20261119114059_Identity_ClassAccess`) and `1` user (the SuperAdmin).
 
+Expected **since 2026-11-29 (C0):** `learning_platform|18.6` and **ten** migrations (the nine above and `20261128151522_Content_Initial`); the user count was not part of that check.
+
 ## 5. Start the API and the frontend
 
 Start the API or the frontend only for an approved step (see [NEXT_STEPS.md](NEXT_STEPS.md)). The Worker is not started in S1.8b. During S1.8b the owner starts and stops them in their own terminals. The commands are:
@@ -104,7 +106,7 @@ npm run infra:stop
 1. Open VS Code on `D:\My Dream\Educational-Learning-Platform`.
 2. Start Docker Desktop and wait for "Engine running" (§1).
 3. `npm run infra:up` (§2), then `npm run infra:ps` (§3): both services `healthy`.
-4. Run the read-only check in §4 and compare it with the expected state there (since 2026-11-23: 9 migrations and 1 user).
+4. Run the read-only check in §4 and compare it with the expected state there (since 2026-11-29: 10 migrations).
 5. Check the backups (§10.3) and `git status` (read-only).
 6. **Do not** start the API or apply anything without an approved step. Current state and next steps: [PROJECT_STATUS.md](../../PROJECT_STATUS.md) and [NEXT_STEPS.md](NEXT_STEPS.md). (`SESSION_CONTINUATION_PROMPT.md` is a superseded 2026-11-07 snapshot.)
 
@@ -141,10 +143,13 @@ set +C
 | `D:\My Dream\backups\learning-platform\learning_platform-pre-M1-20261112T041244Z.dump` (before M1: 3 migrations, 1 SuperAdmin)                                     | 35,495 bytes | `F8A3E7EDFBC473D8C8D1624481BE8015036999D6F091A0AA1C0CAEF04B9C950A` |
 | `D:\My Dream\backups\learning-platform\learning_platform-post-M1-20261112T042141Z.dump` (after M1: 4 migrations, 0 role-permission mappings)                       | 39,995 bytes | `F013C630B6B789B219591643C0A4E12A2FB11A749363EF1BDF074E0A9DC9880A` |
 | `D:\My Dream\backups\learning-platform\learning_platform-pre-M2-20261123T112654Z.dump` (2026-11-23, before M2, M3, OB-59, M4a and M4b: 4 migrations, 1 SuperAdmin) | 41,007 bytes | `DB0291E25BEF9EDCCAAB74AABE6A623E9D65E7713A066FC74FC3E1DC8D7B0AEC` |
+| `D:\My Dream\backups\learning-platform\learning_platform-pre-C0-20261129T113312Z.dump` (2026-11-29, before C0 `Content_Initial`: 9 migrations) | 92,308 bytes | `1BB8625B8B2154534539138E6A37C9C71130AB25163F3788502B399ADB312DD7` |
 
 Both M1 backups (2026-11-12) were verified with the `PGDMP` signature and `pg_restore --list`. The pre-M1 backup was additionally restored into a disposable PostgreSQL 18.6 container (`--network none`) and compared with the original: migration history, row counts, per-table content hashes and the object inventory were identical.
 
 The pre-M2 backup (2026-11-23) was verified with the `PGDMP` signature and `pg_restore --list` (95 entries), and restored into a disposable PostgreSQL 18.6 container (`--network none`, tmpfs): the migration history (4 entries) and all 16 tables' row counts and content hashes were identical; the schema was identical apart from the CHECK-expression rendering (NEXT_STEPS C8).
+
+The pre-C0 backup (2026-11-29) was verified with the `PGDMP` signature and `pg_restore --list` (exit 0; 201 TOC entries, data for 32 tables); it was not restored into a test database.
 
 Check them with PowerShell: `Get-FileHash -Algorithm SHA256 "D:\My Dream\backups\learning-platform\*"`.
 

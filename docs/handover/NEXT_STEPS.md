@@ -1,4 +1,4 @@
-# Next Steps (updated 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28, uncommitted and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
+# Next Steps (updated 2026-11-29: C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
@@ -75,21 +75,28 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 - **C0 follow-ups (2026-11-29):** a role with only content permissions has no navigation to content pages (the entry
   is on the academic pages, which need `academic.manage`); L1 soft deletes are guarded by the application reference
   check, not re-checked by the database; the submit-time default-language snapshot can lag a settings change by up to
-  60 seconds (approved C1). Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
+  60 seconds (approved C1); the review's Low findings and the missing tests (PROJECT_STATUS "C0: Content
+  governance"). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
+  Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
   minimum (dark, …)" fails intermittently (PROJECT_STATUS "C0: Content governance").
 
 ## 3. Future roadmap (do not start any of these without approval)
 
 **Current position (2026-11-28):** **Student academic browsing, the first slice of workstream C, is implemented, verified and merged into `main` through PR #2 (merge commit `a7212dc`; commits `052a6cc`, `97f13af`, `8a4c803`).** It covers C.1a (backend API), C.1c (frontend) and C.1d (final verification); the module record is in [academic-structure.md](../modules/academic-structure.md) §10, and the results are in PROJECT_STATUS "Student academic browsing".
 - **Do not plan or implement it again.**
-- **C.1b (the Redis cache):** implemented and verified on 2026-11-28, uncommitted, **off by default** (PROJECT_STATUS "C.1b"; academic-structure.md §10). Committing it, and enabling it per environment after measurement, each need the owner's approval.
-- **Next, each only with its own approval:** by the approved plan, C0 and R (blocked as below).
-  - **C0:** its governance decisions OB-36–OB-40 were decided on 2026-11-28 (content-governance.md §6), its
-    database design directions were approved, and **C0 is implemented and verified in the working tree
-    (2026-11-28/29; uncommitted)**: content-governance.md §7 and
-    [the implementation notes](../modules/content-governance-c0-implementation.md). **Needs the owner's approval:** committing it, and
-    applying the migration `Content_Initial` to the local database (not applied; until then the API's permission
-    catalog startup check fails against that database). No Student content endpoint or Student lesson access.
+- **C.1b (the Redis cache):** implemented and verified on 2026-11-28, committed and pushed as `5c039d0`, **off by default** (PROJECT_STATUS "C.1b"; academic-structure.md §10). Enabling it per environment after measurement needs the owner's approval.
+- **C0 is done:** implemented, committed and pushed (`52532ae`) and migrated locally on 2026-11-29. What remains are
+  follow-ups (the record below and "C0 follow-ups" in §2), not C0 implementation awaiting approval.
+- **C0 (record):** its governance decisions OB-36–OB-40 were decided on 2026-11-28 (content-governance.md §6), its
+  database design directions were approved, and **C0 is implemented, verified, committed and pushed (`52532ae`,
+  2026-11-29)**: content-governance.md §7 and
+  [the implementation notes](../modules/content-governance-c0-implementation.md). **`Content_Initial` is applied to
+  the local database (2026-11-29; 10 migrations)** after the verified backup `learning_platform-pre-C0-20261129T113312Z.dump`
+  (SHA-256 `1bb8625b8b2154534539138e6a37c9c71130ab25163f3788502b399adb312dd7`); the Development API starts and is healthy. **Not yet
+  verified:** browser E2E for the later workflow steps and a real-API C0 E2E (PROJECT_STATUS "C0: Content
+  governance"). No Student content endpoint or Student lesson access.
+- **Next, each only with its own approval:** by the approved plan, R (blocked as below); the C0 follow-ups; L2 once
+  its gates below are met.
   - **L2:** needs the open file-storage decision OB-61, recorded 2026-11-28 (no provider selected; L2 not authorized),
     and OB-7 before Student lesson access.
 - **Free preview lessons:** an approved future requirement of C0 and L2/L3; not started.
