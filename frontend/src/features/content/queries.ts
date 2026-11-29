@@ -49,10 +49,12 @@ export function useContentItem(itemId: string) {
 
 function useContentMutation<TVariables, TResult>(
   mutationFn: (variables: TVariables) => Promise<TResult>,
+  onSuccess?: (result: TResult) => void,
 ) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
+    onSuccess,
     onSettled: () => queryClient.invalidateQueries({ queryKey: contentKeys.all }),
   });
 }
@@ -68,15 +70,23 @@ export const useCreateVersion = () =>
     createVersion(apiClient, variables.itemId, variables),
   );
 
-export const useSaveDraft = () =>
-  useContentMutation(
+/**
+ * A successful save answers with the item as it is now; it is written to the item's cache before the save resolves,
+ * so an editor reopened right after a save starts from the saved text and its new token, never from the data loaded
+ * before the save (C0 Defect A). Everything content is still reloaded afterwards, as for every write.
+ */
+export const useSaveDraft = () => {
+  const queryClient = useQueryClient();
+  return useContentMutation(
     (variables: {
       itemId: string;
       versionId: string;
       version: string;
       translations: TranslationInput[];
     }) => saveDraft(apiClient, variables.itemId, variables.versionId, variables),
+    (detail) => queryClient.setQueryData(contentKeys.item(detail.item.id), detail),
   );
+};
 
 export const useVersionOperation = () =>
   useContentMutation(

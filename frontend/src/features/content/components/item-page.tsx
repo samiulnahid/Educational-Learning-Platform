@@ -184,7 +184,12 @@ function VersionCard({
 }) {
   const t = useTranslations("content");
   const locale = useLocale() as Locale;
-  const [editing, setEditing] = useState(false);
+  // The editing session (C0 Defect A): the token and the text as they were when Edit was clicked. Saves always send
+  // this token, so a background refetch that brings a newer token can never turn an edit of older text into an
+  // accepted save; after a 409 the session stays as it was (every retry is refused too) until the user cancels and
+  // reopens the editor on the latest data. Only a Draft can have an editor; a version that left Draft has none.
+  const [session, setSession] = useState<EditingSession>();
+  const editing = version.state === "Draft" ? session : undefined;
   const [form, setForm] = useState<"revision" | "withdraw" | "restore">();
   const operation = useVersionOperation();
   const save = useSaveDraft();
@@ -270,22 +275,26 @@ function VersionCard({
           idPrefix={`edit-${version.id}`}
           languages={languages}
           defaultLanguage={defaultLanguage}
-          initial={version.translations}
+          initial={editing.translations}
           submitLabel={t("actions.saveDraft")}
           busy={busy}
-          onCancel={() => setEditing(false)}
+          onCancel={() => setSession(undefined)}
           onSubmit={async (translations) => {
             try {
               await save.mutateAsync({
                 itemId,
                 versionId: version.id,
-                version: version.version,
+                version: editing.token,
                 translations,
               });
-              setEditing(false);
+              setSession(undefined);
               onDone({ tone: "success", text: t("done.saveDraft") });
             } catch (error) {
-              onError(error);
+              if (isApiError(error) && error.code === VERSION_CONFLICT) {
+                onDone({ tone: "error", text: t("editor.conflict") });
+              } else {
+                onError(error);
+              }
             }
           }}
         />
@@ -335,7 +344,9 @@ function VersionCard({
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => setEditing(true)}
+                onClick={() =>
+                  setSession({ token: version.version, translations: version.translations })
+                }
                 className="focus-visible:ring-ring"
               >
                 {t("actions.edit")}
@@ -496,6 +507,11 @@ function VersionCard({
     </article>
   );
 }
+
+/** What an open editor works on: the version token and the text as they were when editing began. */
+type EditingSession = { token: string; translations: ContentVersion["translations"] };
+
+const VERSION_CONFLICT = "content.version.version_conflict";
 
 function Meta({ label, value }: { label: string; value: string }) {
   return (
