@@ -146,7 +146,7 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   class-access API are refused and the Student's own `studentClassAccess`. The SuperAdmin spec (which runs last,
   because a suspension ends the fake Marketing account's sessions) assigns that account a class on the page, suspends
   and reactivates it through the real API, checks the effective classes and the audit trail, and restores both.
-- C0: `real-api-content.spec.ts` (untracked, not yet committed) runs Admin › Learning content against the real API:
+- C0: `real-api-content.spec.ts` (committed in `5bdda6a`) runs Admin › Learning content against the real API:
   permissions and class scope, CSRF/Origin, author ≠ reviewer, revision, supersede, withdrawal, restoration,
   archive rules, the real stale-save `409` and the audit trail. Content rows can never be deleted, so it **refuses to
   run** unless `LP_IT_DISPOSABLE=1`, `NEXT_PUBLIC_API_BASE_URL` is set explicitly and is not a Development API port

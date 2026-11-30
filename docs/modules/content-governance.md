@@ -181,11 +181,11 @@ model and the read rules) are implemented without change. Files, schema details 
   typecheck, ESLint, Prettier and i18n passed; review PASS WITH FINDINGS, three Low findings deferred (test context
   cleanup, conflict wording, unsaved text when a version leaves Draft).
 - **Real-API browser E2E (2026-11-29 UTC, i.e. 2026-11-30 local time; one isolated run):** `frontend/tests/e2e/integration/real-api-content.spec.ts`
-  (**untracked, not committed**) passed **8 of 8** on a disposable stack: permissions and class scope, CSRF/Origin,
+  (committed in `5bdda6a`; untracked when it ran) passed **8 of 8** on a disposable stack: permissions and class scope, CSRF/Origin,
   author ≠ reviewer (AcademicAdmin and SuperAdmin), revision and supersede, withdrawal and restoration, archive
   rules, the real stale-save `409`, and the audit trail. The Development API and database were not touched
   (PROJECT_STATUS "C0: Content governance" → "Real-API E2E, isolated"). Separate from the backend Testcontainers
   tests and the mocked E2E specs above.
-- **Not yet verified:** explicit Student and Marketing 403 calls; the "edition not active" refusal and the L1-delete-versus-create race; a complete `test:e2e:api` run including the C0 spec. The real-API spec is not committed.
+- **Not yet verified:** explicit Student and Marketing 403 calls; the "edition not active" refusal and the L1-delete-versus-create race; a complete `test:e2e:api` run including the C0 spec. The real-API spec is committed (`5bdda6a`, `test(content): add isolated real-api content coverage`); only its single isolated run has passed.
 - **Next approvals:** those tests and the review's Low findings; then L2 only after OB-61 (and OB-7 for Student
   lesson access).
