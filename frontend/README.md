@@ -129,7 +129,12 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   the SuperAdmin second step, Roles & Permissions editing (restored afterwards), the Audit log and the Security page
   (`real-api-*.spec.ts`; format in `tests/e2e/integration/support/real-api.ts`). **Only ever against DISPOSABLE test
   infrastructure** (a throwaway database with fake accounts, a throwaway JWT key and Data Protection certificate),
-  never a real or shared database or real people. Student and Marketing accounts cannot be invited yet (S3/S4), so
+  never a real or shared database or real people. This is enforced for every authenticated spec: with
+  `LP_IT_ACCOUNTS` set, `accounts()` (called before each test's first sign-in or write) **refuses to run** unless
+  `LP_IT_DISPOSABLE=1`, `NEXT_PUBLIC_API_BASE_URL` is set explicitly in the environment, is an absolute http(s) URL and
+  is not a Development API port (15080 or 15443) on any hostname, and Next.js resolves the same origin for the build
+  (`API_INTERNAL_URL` unset or the same origin). Anonymous-only runs (no `LP_IT_ACCOUNTS`) are unchanged and need
+  none of this. Student and Marketing accounts cannot be invited yet (S3/S4), so
   disposable test data sets their role after an AcademicAdmin invitation. The local setup is cross-origin; it does
   not prove the production single-host layout.
 - L1.4: `real-api-academic.spec.ts` runs Admin › Academic structure against the real API (permissions, classes,
@@ -148,9 +153,9 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   and reactivates it through the real API, checks the effective classes and the audit trail, and restores both.
 - C0: `real-api-content.spec.ts` (committed in `5bdda6a`) runs Admin › Learning content against the real API:
   permissions and class scope, CSRF/Origin, author ≠ reviewer, revision, supersede, withdrawal, restoration,
-  archive rules, the real stale-save `409` and the audit trail. Content rows can never be deleted, so it **refuses to
-  run** unless `LP_IT_DISPOSABLE=1`, `NEXT_PUBLIC_API_BASE_URL` is set explicitly and is not a Development API port
-  (15080 or 15443) on any hostname, and the build's CSP `connect-src` contains that origin. It needs the fake
+  archive rules, the real stale-save `409` and the audit trail. Content rows can never be deleted, so besides the
+  shared check above it also checks, in `beforeAll` (the shared `assertDisposableTarget`), that the build's CSP
+  `connect-src` contains that origin and no Development API origin. It needs the fake
   SuperAdmin and AcademicAdmin only. One isolated run of this spec alone passed 8 of 8 on 2026-11-29 UTC (2026-11-30
   local time); the complete `test:e2e:api` suite has not been run with it (PROJECT_STATUS "C0: Content governance").
   The mocked counterpart, `tests/e2e/content-workflow.spec.ts` (stub API, committed in `ce08f44`), is a separate

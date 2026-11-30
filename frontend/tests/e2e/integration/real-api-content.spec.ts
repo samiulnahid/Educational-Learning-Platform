@@ -1,10 +1,6 @@
-import { dirname } from "node:path";
-
-import * as nextEnv from "@next/env";
 import {
   expect,
   test,
-  type APIRequestContext,
   type APIResponse,
   type Locator,
   type Page,
@@ -14,6 +10,7 @@ import {
 import { catalogs } from "../support/i18n";
 import {
   accounts,
+  assertDisposableTarget,
   collectCsp,
   expectNoCspReports,
   nextSuperAdminCode,
@@ -27,9 +24,10 @@ import {
  *
  * Content rows can never be deleted (versions, translations, decisions and audit events are permanent by design), so
  * every run leaves permanent rows behind. This file therefore refuses to run anywhere but an isolated, disposable
- * stack (see `assertDisposableTarget`): it fails closed before the first sign-in unless `LP_IT_DISPOSABLE=1` is set,
- * the API origin is given explicitly and is not the Development API, and the frontend build under test really talks to
- * that origin. Without `LP_IT_ACCOUNTS` it is skipped, like every authenticated real-API spec (nothing can sign in, so
+ * stack (the shared `assertDisposableTarget` in `support/real-api.ts`, in `beforeAll`): it fails closed before the first
+ * sign-in unless `LP_IT_DISPOSABLE=1` is set, the API origin is given explicitly and is not the Development API, and the
+ * frontend build under test really talks to that origin (its CSP `connect-src`). `accounts()` repeats the environment
+ * checks in every test, as it does for every authenticated spec. Without `LP_IT_ACCOUNTS` it is skipped, like every authenticated real-API spec (nothing can sign in, so
  * nothing can be written).
  *
  * One SuperAdmin sign-in (the real second step) and one AcademicAdmin sign-in for the whole file. The AcademicAdmin
@@ -47,155 +45,6 @@ const RUN = Date.now().toString(36).toUpperCase().slice(-6);
 const CLASS_6 = "00000000-0000-7000-8000-000000001006";
 const CLASS_9 = "00000000-0000-7000-8000-000000001009";
 const CONTENT_PERMISSIONS = ["content.author", "content.review", "content.withdraw"];
-
-// ---- Safety guard: the disposable target ---------------------------------------------------------------------------
-
-/**
- * The Development API's ports (`launchSettings.json`: the http profile on 15080, the https profile on 15443). They
- * are refused on EVERY hostname, so no spelling of the host (a trailing dot, an IPv4-mapped IPv6 loopback, the
- * machine name, another alias) can reach the Development API through this spec.
- */
-const DEVELOPMENT_API_PORTS = new Set(["15080", "15443"]);
-
-/** An absolute http(s) origin, or `undefined` for anything else (missing, relative, another scheme, unparsable). */
-function originOf(value: string | undefined): string | undefined {
-  if (!value) return undefined;
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:" ? url.origin : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Whether an origin (as returned by `originOf`) uses a Development API port, whatever its hostname or scheme. */
-function isDevelopmentApi(origin: string): boolean {
-  return DEVELOPMENT_API_PORTS.has(new URL(origin).port);
-}
-
-function refuse(reason: string): never {
-  throw new Error(`real-api-content.spec.ts refuses to run: ${reason}`);
-}
-
-/** The two API addresses of the frontend under test, as Next.js resolves them for its production build and server. */
-type ResolvedApiTargets = {
-  publicApiBaseUrl: string | undefined;
-  internalApiUrl: string | undefined;
-};
-
-/**
- * The API addresses Next.js gives the build and the server under test, resolved exactly as `next build` and
- * `next start` do (installed `@next/env` 16.4.6), read without leaving any change in this process.
- *
- * Mode (L4, verified in the installed code): `next build` and `next start` both call `loadEnvConfig(dir, false)`,
- * and `@next/env` picks the files from `NODE_ENV === "test" ? "test" : dev ? "development" : "production"`. The Next
- * CLI only defaults `NODE_ENV` (`NODE_ENV ||= "production"`), Playwright never sets it, and the web server and this
- * worker inherit the same value from the runner. So calling it here with `dev = false` reads the same files as the
- * build (`.env.production.local`, `.env.local`, `.env.production`, `.env`, or the `test` set when `NODE_ENV=test`).
- *
- * Precedence (H1): `loadEnvConfig` returns `combinedEnv` as the live `process.env` object, which is restored below,
- * so it is not used. `parsedEnv` is a separate object holding exactly the file-derived values: for each key not in the
- * initial process environment, the value of the first file that defines it. A key in the process environment always
- * wins (an empty value included), as it does for Next.js.
- */
-function nextEnvironment(): ResolvedApiTargets {
-  // The frontend directory is the directory of the Playwright configuration file (playwright.api.config.ts).
-  const configFile = test.info().config.configFile;
-  if (!configFile)
-    refuse("the Playwright configuration file (and so the frontend directory) is unknown.");
-  const frontendDir = dirname(configFile);
-
-  const before: Record<string, string | undefined> = { ...process.env };
-  let fromFiles: Record<string, string | undefined>;
-  try {
-    const { parsedEnv } = nextEnv.loadEnvConfig(
-      frontendDir,
-      false,
-      { info: () => {}, error: () => {} },
-      true,
-    );
-    fromFiles = { ...(parsedEnv ?? {}) };
-  } finally {
-    // Exact restoration: keys the call added are removed, keys it removed or changed get their old values back.
-    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
-    for (const [key, value] of Object.entries(before))
-      if (value !== undefined) process.env[key] = value;
-  }
-
-  // `@next/env` treats the environment it first saw in this process as "the process environment". If that differs
-  // from the current one for the two keys checked here, its file precedence would not match the build: refuse.
-  for (const key of ["NEXT_PUBLIC_API_BASE_URL", "API_INTERNAL_URL"]) {
-    // Read through the namespace: `initialEnv` is a live export, set by the call above.
-    if (nextEnv.initialEnv?.[key] !== before[key]) {
-      refuse(`${key} changed in this process after @next/env first read the environment.`);
-    }
-  }
-  const resolve = (key: string) => (key in before ? before[key] : fromFiles[key]);
-  return {
-    publicApiBaseUrl: resolve("NEXT_PUBLIC_API_BASE_URL"),
-    internalApiUrl: resolve("API_INTERNAL_URL"),
-  };
-}
-
-/**
- * Fails closed unless the run targets a disposable stack. Every check runs before any sign-in or write:
- * 1. `LP_IT_DISPOSABLE` is exactly `1`.
- * 2. `NEXT_PUBLIC_API_BASE_URL` is set in the process environment (never taken from `.env.local`), is an absolute
- *    http(s) URL, and does not use a Development API port (15080 or 15443) on any hostname.
- * 3. As Next.js resolves the environment, `NEXT_PUBLIC_API_BASE_URL` is that same origin and `API_INTERNAL_URL` (the
- *    server-side API address) is unset or the same origin.
- * 4. The frontend under test really talks to it: its enforced CSP `connect-src` (compiled into the build from the API
- *    origin the browser bundle uses) contains that origin and no Development API origin. This is a read of the
- *    frontend's public login page only.
- * Returns the API origin.
- */
-async function assertDisposableTarget(
-  request: APIRequestContext,
-  baseURL: string,
-): Promise<string> {
-  if (process.env.LP_IT_DISPOSABLE !== "1") {
-    refuse("LP_IT_DISPOSABLE must be exactly 1 (this spec writes permanent content rows).");
-  }
-  const raw = process.env.NEXT_PUBLIC_API_BASE_URL;
-  const api = originOf(raw);
-  if (!api)
-    refuse(
-      "NEXT_PUBLIC_API_BASE_URL must be set explicitly to the disposable API's absolute http(s) URL.",
-    );
-  if (isDevelopmentApi(api)) refuse(`${api} is the Development API.`);
-
-  // The process environment and every applicable frontend/.env* file, with Next.js's precedence. A file-defined
-  // API_INTERNAL_URL would send the frontend server's own requests (/me, the localization settings) elsewhere.
-  const resolved = nextEnvironment();
-  if (originOf(resolved.publicApiBaseUrl) !== api) {
-    refuse("the frontend build would resolve NEXT_PUBLIC_API_BASE_URL to another origin.");
-  }
-  if (resolved.internalApiUrl !== undefined && originOf(resolved.internalApiUrl) !== api) {
-    refuse(
-      "API_INTERNAL_URL (the frontend server's API address, from the environment or a frontend/.env* file) is " +
-        "set to another origin or is not an absolute http(s) URL.",
-    );
-  }
-
-  const page = await request.get(new URL("/en/login", baseURL).href);
-  const csp = page.headers()["content-security-policy"];
-  if (!csp)
-    refuse(
-      "the frontend under test sends no enforced Content-Security-Policy to read its API origin from.",
-    );
-  const connect = csp
-    .split(";")
-    .map((directive) => directive.trim().split(/\s+/))
-    .find(([name]) => name === "connect-src");
-  const sources = (connect ?? [])
-    .slice(1)
-    .map((source) => originOf(source))
-    .filter((origin) => origin !== undefined);
-  if (!sources.includes(api))
-    refuse(`the frontend under test does not talk to ${api} (connect-src: ${connect?.join(" ")}).`);
-  if (sources.some(isDevelopmentApi)) refuse("the frontend under test allows the Development API.");
-  return api;
-}
 
 // ---- Shared state -------------------------------------------------------------------------------------------------
 
