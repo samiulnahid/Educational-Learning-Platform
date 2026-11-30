@@ -174,6 +174,18 @@ model and the read rules) are implemented without change. Files, schema details 
 - **Status (2026-11-29):** committed and pushed (`52532ae`); `Content_Initial` applied to the development database
   after a verified backup; the Development API starts (permission catalog 14/14) and `/health/ready` is healthy
   (PROJECT_STATUS "C0: Content governance").
-- **Not yet verified:** browser E2E for request revision, retract, withdraw, restore, supersede, archive and the stale-save conflict; a real-API C0 E2E spec (none exists yet; the isolated procedure of PROJECT_STATUS "Real-API E2E, isolated" applies); explicit Student and Marketing 403 calls; the "edition not active" refusal and the L1-delete-versus-create race.
+- **Defect A (stale draft editor overwrites):** fixed in `ce08f44` (frontend only: the editing session keeps its
+  original version token; the saved answer updates the item cache; `editor.conflict` text; new mocked spec
+  `frontend/tests/e2e/content-workflow.spec.ts`). Previously reported verification, not rerun since: the mocked
+  browser spec **72 passed, 0 failed, 0 skipped** (desktop and mobile, three repetitions), frontend unit 373 passed,
+  typecheck, ESLint, Prettier and i18n passed; review PASS WITH FINDINGS, three Low findings deferred (test context
+  cleanup, conflict wording, unsaved text when a version leaves Draft).
+- **Real-API browser E2E (2026-11-29 UTC, i.e. 2026-11-30 local time; one isolated run):** `frontend/tests/e2e/integration/real-api-content.spec.ts`
+  (**untracked, not committed**) passed **8 of 8** on a disposable stack: permissions and class scope, CSRF/Origin,
+  author ≠ reviewer (AcademicAdmin and SuperAdmin), revision and supersede, withdrawal and restoration, archive
+  rules, the real stale-save `409`, and the audit trail. The Development API and database were not touched
+  (PROJECT_STATUS "C0: Content governance" → "Real-API E2E, isolated"). Separate from the backend Testcontainers
+  tests and the mocked E2E specs above.
+- **Not yet verified:** explicit Student and Marketing 403 calls; the "edition not active" refusal and the L1-delete-versus-create race; a complete `test:e2e:api` run including the C0 spec. The real-API spec is not committed.
 - **Next approvals:** those tests and the review's Low findings; then L2 only after OB-61 (and OB-7 for Student
   lesson access).

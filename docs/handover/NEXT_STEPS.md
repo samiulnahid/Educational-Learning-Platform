@@ -1,4 +1,4 @@
-# Next Steps (updated 2026-11-29: C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
+# Next Steps (updated 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is untracked. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
@@ -76,7 +76,9 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   is on the academic pages, which need `academic.manage`); L1 soft deletes are guarded by the application reference
   check, not re-checked by the database; the submit-time default-language snapshot can lag a settings change by up to
   60 seconds (approved C1); the review's Low findings and the missing tests (PROJECT_STATUS "C0: Content
-  governance"). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
+  governance"); the three deferred Defect A Low findings (test context cleanup, conflict wording, unsaved text when a
+  version leaves Draft); committing the untracked `real-api-content.spec.ts` and a complete `test:e2e:api` run with it
+  (each needs approval); Defect B (not started). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
   Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
   minimum (dark, …)" fails intermittently (PROJECT_STATUS "C0: Content governance").
 
@@ -92,9 +94,14 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   2026-11-29)**: content-governance.md §7 and
   [the implementation notes](../modules/content-governance-c0-implementation.md). **`Content_Initial` is applied to
   the local database (2026-11-29; 10 migrations)** after the verified backup `learning_platform-pre-C0-20261129T113312Z.dump`
-  (SHA-256 `1bb8625b8b2154534539138e6a37c9c71130ab25163f3788502b399adb312dd7`); the Development API starts and is healthy. **Not yet
-  verified:** browser E2E for the later workflow steps and a real-API C0 E2E (PROJECT_STATUS "C0: Content
-  governance"). No Student content endpoint or Student lesson access.
+  (SHA-256 `1bb8625b8b2154534539138e6a37c9c71130ab25163f3788502b399adb312dd7`); the Development API starts and is healthy. **Defect A** (stale draft editor
+  overwrites) is fixed, committed and pushed as `ce08f44` (frontend only, with the mocked spec
+  `content-workflow.spec.ts`; previously reported: 72 passed, 0 failed, 0 skipped; three Low findings deferred).
+  **Real-API browser E2E (2026-11-29 UTC, i.e. 2026-11-30 local time):** `frontend/tests/e2e/integration/real-api-content.spec.ts` passed 8 of 8 in one isolated,
+  disposable-stack run (Development API and database untouched); the spec is **untracked**, and committing it needs
+  the owner's approval. **Still not verified:** explicit Student and Marketing 403 calls, the "edition not active"
+  refusal and the L1-delete race (PROJECT_STATUS "C0: Content governance"). No Student content endpoint or Student
+  lesson access.
 - **Next, each only with its own approval:** by the approved plan, R (blocked as below); the C0 follow-ups; L2 once
   its gates below are met.
   - **L2:** needs the open file-storage decision OB-61, recorded 2026-11-28 (no provider selected; L2 not authorized),

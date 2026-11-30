@@ -146,6 +146,15 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   class-access API are refused and the Student's own `studentClassAccess`. The SuperAdmin spec (which runs last,
   because a suspension ends the fake Marketing account's sessions) assigns that account a class on the page, suspends
   and reactivates it through the real API, checks the effective classes and the audit trail, and restores both.
+- C0: `real-api-content.spec.ts` (untracked, not yet committed) runs Admin › Learning content against the real API:
+  permissions and class scope, CSRF/Origin, author ≠ reviewer, revision, supersede, withdrawal, restoration,
+  archive rules, the real stale-save `409` and the audit trail. Content rows can never be deleted, so it **refuses to
+  run** unless `LP_IT_DISPOSABLE=1`, `NEXT_PUBLIC_API_BASE_URL` is set explicitly and is not a Development API port
+  (15080 or 15443) on any hostname, and the build's CSP `connect-src` contains that origin. It needs the fake
+  SuperAdmin and AcademicAdmin only. One isolated run of this spec alone passed 8 of 8 on 2026-11-29 UTC (2026-11-30
+  local time); the complete `test:e2e:api` suite has not been run with it (PROJECT_STATUS "C0: Content governance").
+  The mocked counterpart, `tests/e2e/content-workflow.spec.ts` (stub API, committed in `ce08f44`), is a separate
+  test category.
 - C.1d: `real-api-student-academic.spec.ts` checks Student academic browsing end to end against the real API, with
   nothing mocked.
   - **Fixture:** the fake SuperAdmin publishes a small test tree through the real admin API and approves one class
