@@ -3,10 +3,12 @@ using LearningPlatform.Application.Content;
 using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Contracts.Common;
 using LearningPlatform.Contracts.Content;
+using LearningPlatform.Contracts.Identity;
 using LearningPlatform.Domain.Academic;
 using LearningPlatform.Domain.Identity;
 using LearningPlatform.IntegrationTests.Academic;
 using LearningPlatform.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using static LearningPlatform.IntegrationTests.Academic.AcademicTestClient;
 
@@ -175,6 +177,82 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
             new WithdrawContentRequest(Version(published, 1).Version, "Other", "No.")), HttpStatusCode.Forbidden, "auth.forbidden");
     }
 
+    [Theory]
+    [InlineData(SystemRoles.Student)]
+    [InlineData(SystemRoles.Marketing)]
+    public async Task StudentAndMarketing_AreForbiddenOnEveryContentEndpoint_AndNothingChanges(string role)
+    {
+        // Real records in the state each endpoint acts on: a SuperAdmin author and an AcademicAdmin reviewer.
+        var (_, reviewer) = await TwoAdminsAsync(Class6);
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var draft = await CreateAsync(superAdmin, "Class", Class6);
+        var submitted = await ActAsync(superAdmin, await CreateAsync(superAdmin, "Class", Class6), null, "submit");
+        var published = await ActAsync(reviewer, await ActAsync(superAdmin, await CreateAsync(superAdmin, "Class", Class6), null, "submit"), null, "approve-and-publish");
+        var restorable = await PublishedTwiceThenWithdrawnAsync(superAdmin, reviewer); // v1 Superseded, nothing published: restorable and archivable
+        Assert.Equal(("Draft", "Submitted", "Published", "Superseded"),
+            (Version(draft, 1).State, Version(submitted, 1).State, Version(published, 1).State, Version(restorable, 1).State));
+
+        // The most each role can legitimately hold: Marketing its own permission (content permissions cannot be granted to it).
+        if (role == SystemRoles.Marketing)
+        {
+            _api.Db.Execute($"INSERT INTO identity.role_permissions (role_id, permission_id) VALUES ('{SystemRoles.MarketingId}', '{PermissionId(Permissions.MarketingManage)}') ON CONFLICT DO NOTHING");
+        }
+
+        try
+        {
+            var caller = await TestSessions.CreateAsync(factory, role);
+            var me = await ReadAsync<MeResponse>(await _api.SendAsync(HttpMethod.Get, "/api/v1/me", caller));
+            Assert.Equal(role, me.Role);
+            Assert.Equal(role == SystemRoles.Marketing ? [Permissions.MarketingManage] : Array.Empty<string>(), me.Permissions);
+
+            var calls = new (string Method, string Route, Func<Task<HttpResponseMessage>> Send)[]
+            {
+                ("GET", "", () => _api.SendAsync(HttpMethod.Get, $"{Items}?anchorKind=Class&anchorId={Class6}", caller)),
+                ("POST", "", () => _api.SendAsync(HttpMethod.Post, Items, caller, NewNote("Class", Class6))),
+                ("GET", "/{itemId:guid}", () => _api.SendAsync(HttpMethod.Get, $"{Items}/{published.Item.Id}", caller)),
+                ("POST", "/{itemId:guid}/archive", () => _api.SendAsync(HttpMethod.Post, $"{Items}/{restorable.Item.Id}/archive", caller,
+                    new ArchiveContentItemRequest(restorable.Item.Version))),
+                ("POST", "/{itemId:guid}/versions", () => _api.SendAsync(HttpMethod.Post, $"{Items}/{published.Item.Id}/versions", caller,
+                    new CreateContentVersionRequest(Version(published, 1).Id, published.Item.Version))),
+                ("PUT", "/{itemId:guid}/versions/{versionId:guid}", () => _api.SendAsync(HttpMethod.Put, $"{Items}/{draft.Item.Id}/versions/{Version(draft, 1).Id}", caller,
+                    new SaveTextNoteDraftRequest(Version(draft, 1).Version, [new(DefaultLanguage, "Forbidden", "Forbidden body")]))),
+                ("POST", "/{itemId:guid}/versions/{versionId:guid}/submit", () => ActRawAsync(caller, draft, Version(draft, 1), "submit")),
+                ("POST", "/{itemId:guid}/versions/{versionId:guid}/retract", () => ActRawAsync(caller, submitted, Version(submitted, 1), "retract")),
+                ("POST", "/{itemId:guid}/versions/{versionId:guid}/request-revision", () => _api.SendAsync(HttpMethod.Post,
+                    $"{Items}/{submitted.Item.Id}/versions/{Version(submitted, 1).Id}/request-revision", caller,
+                    new RequestContentRevisionRequest(Version(submitted, 1).Version, "Forbidden."))),
+                ("POST", "/{itemId:guid}/versions/{versionId:guid}/approve-and-publish", () => ActRawAsync(caller, submitted, Version(submitted, 1), "approve-and-publish")),
+                ("POST", "/{itemId:guid}/versions/{versionId:guid}/withdraw", () => _api.SendAsync(HttpMethod.Post,
+                    $"{Items}/{published.Item.Id}/versions/{Version(published, 1).Id}/withdraw", caller,
+                    new WithdrawContentRequest(Version(published, 1).Version, "Other", "Forbidden."))),
+                ("POST", "/{itemId:guid}/versions/{versionId:guid}/restore", () => _api.SendAsync(HttpMethod.Post,
+                    $"{Items}/{restorable.Item.Id}/versions/{Version(restorable, 1).Id}/restore", caller,
+                    new RestoreContentRequest(Version(restorable, 1).Version, "Forbidden."))),
+                ("POST", "/{itemId:guid}/versions/{versionId:guid}/archive", () => ActRawAsync(caller, draft, Version(draft, 1), "archive")),
+            };
+
+            // Every content endpoint the API maps is exercised, each exactly once.
+            Assert.Equal(13, calls.Length);
+            Assert.Equal(MappedContentEndpoints(), calls.Select(call => $"{call.Method} {ContentRoute}{call.Route}").Order(StringComparer.Ordinal));
+
+            var before = ContentSnapshot();
+            var audit = AuditCount();
+            foreach (var call in calls)
+            {
+                using var response = await call.Send();
+                Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{role}: {call.Method} {call.Route} answered {(int)response.StatusCode}");
+                await AssertProblemAsync(response, HttpStatusCode.Forbidden, "auth.forbidden");
+            }
+
+            Assert.Equal(before, ContentSnapshot());
+            Assert.Equal(audit, AuditCount());
+        }
+        finally
+        {
+            _api.Db.Execute($"DELETE FROM identity.role_permissions WHERE role_id = '{SystemRoles.MarketingId}'");
+        }
+    }
+
     // ---------------------------------------------------------------- class scope
 
     [Fact]
@@ -317,6 +395,61 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         Assert.NotNull(await VisiblePublishedAsync(published.Item.Id));
         _api.Db.Execute($"UPDATE academic.subjects SET status = 'Draft', published_at = NULL WHERE id = '{subject}'");
         Assert.Null(await VisiblePublishedAsync(published.Item.Id));
+    }
+
+    [Fact]
+    public async Task PublishAndRestore_UnderARetiredEdition_Are422EditionNotActive_AndChangeNothing()
+    {
+        // An isolated test edition with its own Published subject in Class 6; the seeded edition is never changed.
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var edition = InsertTestEdition();
+        var subject = InsertSubjectIn(edition, Class6, $"C0E{Random.Shared.Next(10000, 99999)}");
+        Publish("subjects", subject);
+
+        // While the edition is Active: v1 published, v2 published (v1 Superseded, so restorable later), v3 submitted.
+        var first = await ActAsync(reviewer, await ActAsync(author, await CreateAsync(author, "Subject", subject), null, "submit"), null, "approve-and-publish");
+        var withV2 = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{first.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(first, 1).Id, first.Item.Version)), HttpStatusCode.Created);
+        var second = await ActAsync(reviewer, await ActAsync(author, withV2, Version(withV2, 2), "submit"), null, "approve-and-publish", number: 2);
+        var withV3 = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{second.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(second, 2).Id, second.Item.Version)), HttpStatusCode.Created);
+        var item = await ActAsync(author, withV3, Version(withV3, 3), "submit");
+        Assert.Equal(("Superseded", "Published", "Submitted"), (Version(item, 1).State, Version(item, 2).State, Version(item, 3).State));
+        Assert.NotNull(await VisiblePublishedAsync(item.Item.Id));
+
+        // Retire the test edition: the published-content reader hides the item.
+        _api.Db.Execute($"UPDATE academic.curriculum_editions SET status = 'Retired' WHERE id = '{edition}'");
+        Assert.Null(await VisiblePublishedAsync(item.Item.Id));
+
+        // 1. Approve & Publish of v3 is refused; nothing changes and nothing is audited.
+        var before = ContentSnapshot();
+        var audit = AuditCount();
+        await AssertProblemAsync(await ActRawAsync(reviewer, item, Version(item, 3), "approve-and-publish"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.AnchorEditionNotActive);
+        Assert.Equal(before, ContentSnapshot());
+        Assert.Equal(audit, AuditCount());
+        var afterPublish = await GetAsync(reviewer, item.Item.Id);
+        Assert.Equal(("Superseded", "Published", "Submitted"), (Version(afterPublish, 1).State, Version(afterPublish, 2).State, Version(afterPublish, 3).State));
+        Assert.Equal(Version(afterPublish, 2).Id, afterPublish.Item.PublishedVersionId);
+
+        // Withdrawing the published v2 is allowed (a withdrawal never needs a publishable anchor): nothing is published.
+        var withdrawn = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post,
+            $"{Items}/{item.Item.Id}/versions/{Version(afterPublish, 2).Id}/withdraw", author,
+            new WithdrawContentRequest(Version(afterPublish, 2).Version, "Other", "The edition was retired.")));
+        Assert.Null(withdrawn.Item.PublishedVersionId);
+        Assert.Equal("Withdrawn", Version(withdrawn, 2).State);
+
+        // 2. Restoring the Superseded v1 (by a reviewer who is not its author) is refused the same way.
+        before = ContentSnapshot();
+        audit = AuditCount();
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions/{Version(withdrawn, 1).Id}/restore", reviewer,
+            new RestoreContentRequest(Version(withdrawn, 1).Version, "Version 1 was correct.")), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.AnchorEditionNotActive);
+        Assert.Equal(before, ContentSnapshot());
+        Assert.Equal(audit, AuditCount());
+        var afterRestore = await GetAsync(reviewer, item.Item.Id);
+        Assert.Null(afterRestore.Item.PublishedVersionId);
+        Assert.Equal(("Superseded", "Withdrawn", "Submitted"), (Version(afterRestore, 1).State, Version(afterRestore, 2).State, Version(afterRestore, 3).State));
+        Assert.Equal(["Approved"], Version(afterRestore, 1).Decisions.Select(decision => decision.Kind));
+        Assert.Null(await VisiblePublishedAsync(item.Item.Id));
     }
 
     [Fact]
@@ -576,6 +709,50 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
     {
         await using var scope = factory.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<IContentReadQueries>().GetVisiblePublishedAsync(itemId);
+    }
+
+    /// <summary>The route template of every content endpoint (attribute routing on <c>ContentItemsController</c>).</summary>
+    private const string ContentRoute = "api/v{version:apiVersion}/content/items";
+
+    /// <summary>"METHOD template" of every endpoint the running API maps under <see cref="ContentRoute"/>, sorted.</summary>
+    private IEnumerable<string> MappedContentEndpoints() =>
+        factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Select(endpoint => (endpoint, template: endpoint.RoutePattern.RawText!.TrimStart('/')))
+            .Where(entry => entry.template.StartsWith(ContentRoute, StringComparison.Ordinal))
+            .SelectMany(entry => (entry.endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []).Select(method => $"{method} {entry.template}"))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+    /// <summary>Every content row that a refused request must leave alone: items, versions, decision counts and translation text.</summary>
+    private string ContentSnapshot() =>
+        _api.Db.Single(
+            "SELECT count(*)::text || '#' || coalesce(string_agg(i.id::text || ':' || i.status || ':' || coalesce(i.published_version_id::text, '-'), ',' ORDER BY i.id), '') " +
+            "FROM content.items i") + "|" +
+        _api.Db.Single(
+            "SELECT count(*)::text || '#' || coalesce(string_agg(v.id::text || ':' || v.state || ':' || " +
+            "(SELECT count(*) FROM content.version_decisions d WHERE d.version_id = v.id)::text || ':' || " +
+            "coalesce((SELECT string_agg(t.language_code || '=' || md5(t.title || '|' || t.body), ',' ORDER BY t.language_code) " +
+            "FROM content.text_note_translations t WHERE t.version_id = v.id), ''), ';' ORDER BY v.id), '') FROM content.versions v");
+
+    /// <summary>All audit events (any action), so a refused request that wrote any event would show.</summary>
+    private string AuditCount() => _api.Db.Single("SELECT count(*)::text FROM audit.audit_logs");
+
+    /// <summary>A new Active curriculum edition for this test only (the seeded edition is never changed).</summary>
+    private Guid InsertTestEdition()
+    {
+        var id = Guid.NewGuid();
+        var code = $"TEST-{id:N}".ToUpperInvariant();
+        _api.Db.Execute("INSERT INTO academic.curriculum_editions (id, code, label, board, stream, primary_language_code, status, is_provisional, created_at) " +
+            $"VALUES ('{id}', '{code}', 'C0 test edition', 'NCTB', 'BanglaVersion', 'bn', 'Active', true, now())");
+        return id;
+    }
+
+    private Guid InsertSubjectIn(Guid edition, Guid classId, string code)
+    {
+        var id = Guid.NewGuid();
+        _api.Db.Execute($"INSERT INTO academic.subjects (id, edition_id, class_id, code, display_order, created_at) VALUES ('{id}', '{edition}', '{classId}', '{code}', 1, now()); " +
+            $"INSERT INTO academic.subject_translations (subject_id, language_code, name, created_at) VALUES ('{id}', 'bn', 'বিষয় {code}', now());");
+        return id;
     }
 
     private string AuditFloor() => _api.Db.Single("SELECT coalesce(max(occurred_at), '-infinity')::text FROM audit.audit_logs");

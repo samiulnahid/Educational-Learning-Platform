@@ -186,6 +186,16 @@ model and the read rules) are implemented without change. Files, schema details 
   rules, the real stale-save `409`, and the audit trail. The Development API and database were not touched
   (PROJECT_STATUS "C0: Content governance" → "Real-API E2E, isolated"). Separate from the backend Testcontainers
   tests and the mocked E2E specs above.
-- **Not yet verified:** explicit Student and Marketing 403 calls; the "edition not active" refusal and the L1-delete-versus-create race; a complete `test:e2e:api` run including the C0 spec. The real-API spec is committed (`5bdda6a`, `test(content): add isolated real-api content coverage`); only its single isolated run has passed.
+- **Targeted backend coverage (2026-11-30; uncommitted):** two new tests in `ContentApiTests` (disposable
+  Testcontainers PostgreSQL). Student and Marketing sessions get `403 auth.forbidden` from all 13 content endpoints
+  through the real HTTP pipeline (Marketing holding only `marketing.manage`), with content and audit unchanged. Under
+  a retired test edition the published-content reader hides the item, and Approve & Publish and Restore both answer
+  `422 content.anchor.edition_not_active`, with content and audit unchanged. `dotnet build -warnaserror` 0 warnings;
+  the filtered `ContentApiTests` class 29 passed, 0 failed, 0 skipped. The Development database was not used by the
+  tests; the Development API was restarted afterwards and its `/health/live` and `/health/ready` checks are Healthy
+  on port 15080. Separate from the real-API E2E run above; the
+  complete backend and E2E suites were not rerun (PROJECT_STATUS "C0: Content governance" → "Targeted authorization
+  and edition coverage").
+- **Not yet verified:** the L1-delete-versus-create race (the L1 soft-delete guard stays application-only); a complete `test:e2e:api` run including the C0 spec. The real-API spec is committed (`5bdda6a`, `test(content): add isolated real-api content coverage`); only its single isolated run has passed.
 - **Next approvals:** those tests and the review's Low findings; then L2 only after OB-61 (and OB-7 for Student
   lesson access).
