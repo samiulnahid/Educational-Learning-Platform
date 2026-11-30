@@ -167,11 +167,16 @@ are given per module.
 
 - **Responsibilities:** templates in bn and en, email (outbox; the email provider is open, D6), SMS (provider open,
   OB-9), in-app notifications, renewal reminders, delivery status and retries, communication preferences.
-- **Owned data:** schema `notification` (proposed): the outbox, messages, delivery attempts, preferences.
+- **Owned data:** schema `notification` (planned, not yet created): the outbox, messages, delivery attempts, preferences.
 - **Depends on:** nobody's internals. Other modules publish requests; Notification never decides business rules.
 - **Failure and retry:** the outbox with retries and a dead-letter state; security messages (verification, reset) are
   prioritized.
 - **Must not own:** the decision **whether** to notify, which belongs to the business module.
+- **G1 design directions (owner, 2026-11-30; design only, not implemented):** encrypted token-only payloads with
+  purge, Hangfire in the Worker with the outbox as the retry authority, 8 attempts with jittered backoff (1 minute to
+  1 hour, never past expiry), audited SuperAdmin re-drive, a least-privilege Worker role; metadata retention (G4) and
+  the audit actor (OB-60) are open. Details and remaining decisions: [backend-architecture.md](backend-architecture.md)
+  §8.1.
 
 ### 2.8 Platform Operations & Governance (Zones 4, 6, 8, 9 and operations)
 

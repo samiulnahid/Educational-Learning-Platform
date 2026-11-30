@@ -424,6 +424,64 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
+### 8.1 G1 email outbox: approved design directions (owner, 2026-11-30; design only, implementation not approved)
+
+The owner approved these directions for documentation and architecture planning. **Nothing is implemented**: no
+outbox table, dispatcher, Hangfire package, `hangfire` schema or `notification` schema (planned, not yet created),
+configuration or contract change exists, and implementation needs a separate approval. Current state (verified 2026-11-30): account emails (invitation,
+password reset) are sent synchronously after the token's transaction commits (`InvitationDelivery`,
+`RequestPasswordResetHandler`); only the Development (log-only) and Disabled senders exist (D6); the Worker is a plain
+host with no jobs; Hangfire is not referenced by any project.
+
+| # | Topic | Approved direction |
+|---|---|---|
+| G1-1 | Sensitive tokens | Only the raw account token is stored, encrypted with a purpose-bound ASP.NET Core Data Protection protector (the existing certificate-protected key ring, `DataProtectionSetup`). Never a raw token or a rendered link in plaintext. Never in logs, exceptions, Hangfire job arguments, dashboards or audit records. The protected payload is purged after successful delivery, terminal failure, cancellation or expiry. *Design note (recommendation, not a separate owner decision): links are rendered at dispatch by the existing `IFrontendLinks` (configured base URL, token in the fragment).* |
+| G1-2 | Retention | Sensitive payloads are purged as soon as they are no longer needed. Metadata is minimal and holds no secrets. **The metadata retention period is not decided: pending G4 and the legal retention review (LG-1).** |
+| G1-3 | Job host | The fixed stack (CLAUDE.md §3; MASTER_INSTRUCTION "Hangfire for background jobs where appropriate"): Hangfire with PostgreSQL storage, hosted in `LearningPlatform.Worker`. The **outbox's database state machine is the authority** for delivery and retry state; Hangfire's own automatic retries must not overlap it. Hangfire jobs carry no sensitive payload or token. *Design note (recommendation, not a separate owner decision): dispatch jobs run with Hangfire's automatic retries disabled, let the outbox schedule attempts, and carry at most a message id.* |
+| G1-4 | Retry policy (initial defaults, configurable) | Exponential backoff with full jitter; at most **8** delivery attempts; base **1 minute**; cap **1 hour**; no attempt is scheduled beyond the token's or message's expiry (with full jitter the delays are random, so a 60-minute password-reset message *can* receive fewer attempts than a 7-day invitation; fewer attempts are not guaranteed). Permanent failures go straight to terminal failure / dead-letter. Configuration or provider-authentication failures pause dispatch and alert instead of consuming attempts. |
+| G1-5 | Dead letters | Alert on every dead-lettered account-security message. An **audited SuperAdmin re-drive** is allowed only while the message and its token are still valid. No automatic notice to the user. |
+| G1-6 | Worker database privileges | Designed for a **dedicated least-privilege Worker database role**, never application-owner or database-owner privileges. Deployment grants are coordinated with the Deployment Readiness milestone and the backup and disaster-recovery workstream (G3). |
+| G1-7 | API response semantics | Move towards queued / accepted semantics instead of claiming an email was delivered; an admin-only delivery status may be considered. Before any contract change, the frontend and API consumers are inspected and the compatibility impact documented. **No contract change yet.** |
+| G1-8 | Audit actor | Worker events are designed with a system actor identity and a message / job correlation id. **The final audit schema and implementation depend on OB-60** (open). Existing audit requirements are never bypassed. |
+
+The table records the owner's approved directions. Text marked *Design note* is an implementation recommendation that
+follows from them; it is not a separately approved owner decision and can be revisited in the implementation plan.
+
+**Reconciliation with the bullets above (§8):** they stay valid, with these clarifications.
+- "Use cases write the message to an outbox in the same transaction as the token" (S1.4b decision 10) is unchanged:
+  the business transaction writes the outbox record (with G1-1's protected payload); the Worker delivers it.
+- "Jobs must be idempotent and safe to retry" applies; under G1-3 the outbox, not Hangfire, decides retries.
+- "The API enqueues jobs only (as a Hangfire client)": whether the API enqueues a dispatch job at all, or the Worker
+  only polls the outbox on a recurring job, is still open (below).
+- "The Hangfire dashboard is exposed only to SuperAdmin": where it is hosted is still open (below), because the Worker
+  is not a web host.
+
+**Still open (owner decisions or design choices before implementation):**
+1. **Dispatch trigger:** a recurring Worker job that polls the outbox (no Hangfire client in the API; latency bounded by
+   the polling interval; Hangfire's minimum recurring interval for this setup is not verified), or the API enqueueing a
+   fire-and-forget job with the message id after commit (lower latency; makes the API a Hangfire client), or both.
+2. **Hangfire dashboard:** none in production, hosted by the API behind the SuperAdmin policy, or another host.
+3. **Hangfire schema management:** Hangfire's PostgreSQL storage normally creates its own schema at startup, which
+   conflicts with G1-6 (no DDL rights for the Worker) and with "migrations in Infrastructure/Persistence/Migrations".
+   Options: a privileged deployment step installs the schema and the Worker runs with schema creation disabled, or the
+   schema is versioned with the project's migrations.
+4. **Data Protection in the Worker:** the Worker needs the certificate and read access to the key ring; whether it may
+   also create keys (write access to `platform.data_protection_keys`) or only the API does.
+5. **Re-drive design details:** re-drive stays **SuperAdmin-only** (G1-5); no delegable permission is created for it.
+   Still open: whether it is an API endpoint only or also has a UI, and its audit event names.
+6. **Per-recipient send throttling at dispatch** (values), alongside the endpoint limits (D14) and OB-58.
+7. **Monitoring and alerting tools and thresholds:** the existing open decision **OB-55** (operations-governance.md §7).
+8. **Packages:** Hangfire packages (core, ASP.NET Core integration if the API is a client or hosts the dashboard, and
+   the community-maintained PostgreSQL storage package) need explicit approval; compatibility with .NET 10 is not
+   verified.
+9. **D6:** the production email provider (needed for production delivery, not for building and testing the outbox
+   with the Development, Disabled and test senders).
+10. **Metadata retention** (G1-2, G4 / LG-1) and **OB-60** (G1-8), as above.
+11. **Worker role grants** (the least-privilege principle G1-6 is approved; the details are not): the exact schemas and
+    tables the Worker may use; the DML and read permissions on each (for example the `notification` outbox, the account
+    data needed to render a message, the Data Protection key ring and Hangfire's runtime tables); who provisions the
+    role; the grants per environment; coordinated with the Deployment Readiness milestone and G3.
+
 ## 9. C# Coding Conventions
 
 | Topic | Rule |
