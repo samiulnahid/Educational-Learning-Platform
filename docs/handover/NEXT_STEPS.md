@@ -1,4 +1,4 @@
-# Next Steps (updated 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is committed in `5bdda6a`. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
+# Next Steps (updated 2026-11-30: the shared real-API disposable-target guard is committed in `ecd2419` (guard unit tests 32 of 32; the complete `test:e2e:api` suite not run after it). Earlier, 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is committed in `5bdda6a`. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
@@ -78,7 +78,8 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   60 seconds (approved C1); the review's Low findings (PROJECT_STATUS "C0: Content governance"; the targeted
   backend test gaps from the C0 audit are now covered); the three deferred Defect A Low findings (test context cleanup, conflict wording, unsaved text when a
   version leaves Draft); a complete `test:e2e:api` run with `real-api-content.spec.ts` (committed in `5bdda6a`; the
-  run needs approval and a disposable stack); Defect B (not started). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
+  run needs approval and a disposable stack; not run after the shared guard `ecd2419`); the runtime check of the
+  guard's repeated per-test environment resolution (review finding L2); Defect B (not started). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
   Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
   minimum (dark, …)" fails intermittently (PROJECT_STATUS "C0: Content governance").
 
@@ -105,7 +106,14 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   0 skipped, on disposable Testcontainers). **L1 delete versus content create (2026-11-30; committed in `156e7fd`):** a
   deterministic concurrency test (8 cases, both lock orders) passes; the filtered class 37 passed, 0 failed,
   0 skipped. **Still open:** the L1 soft-delete guard stays application-only; a database-level guard is an owner
-  decision (PROJECT_STATUS "C0: Content governance"). No Student content endpoint or Student
+  decision (PROJECT_STATUS "C0: Content governance"). **Shared real-API disposable-target guard (2026-11-30;
+  committed in `ecd2419`):** every authenticated real-API spec must pass it before sign-in or writes; anonymous-only
+  tests remain usable without `LP_IT_ACCOUNTS`; C0 keeps its additional CSP check; guard unit tests 32 passed, 0
+  failed, 0 skipped; typecheck, ESLint, Prettier and `git diff --check` passed. Pending: the L2 runtime check,
+  disposable environment preparation and the complete `test:e2e:api` run. The guard verifies the API origin, not the
+  database behind it (procedural limitation); it cannot detect a Development API on a non-standard port (only 15080
+  and 15443 are blocked); the non-C0 real-API specs do not perform the CSP `connect-src` check themselves (only C0
+  keeps it). No Student content endpoint or Student
   lesson access.
 - **Next, each only with its own approval:** by the approved plan, R (blocked as below); the C0 follow-ups; L2 once
   its gates below are met.
