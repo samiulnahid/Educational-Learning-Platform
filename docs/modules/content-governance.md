@@ -186,7 +186,7 @@ model and the read rules) are implemented without change. Files, schema details 
   rules, the real stale-save `409`, and the audit trail. The Development API and database were not touched
   (PROJECT_STATUS "C0: Content governance" → "Real-API E2E, isolated"). Separate from the backend Testcontainers
   tests and the mocked E2E specs above.
-- **Targeted backend coverage (2026-11-30; uncommitted):** two new tests in `ContentApiTests` (disposable
+- **Targeted backend coverage (2026-11-30; committed in `1605679`):** two new tests in `ContentApiTests` (disposable
   Testcontainers PostgreSQL). Student and Marketing sessions get `403 auth.forbidden` from all 13 content endpoints
   through the real HTTP pipeline (Marketing holding only `marketing.manage`), with content and audit unchanged. Under
   a retired test edition the published-content reader hides the item, and Approve & Publish and Restore both answer

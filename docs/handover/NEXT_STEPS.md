@@ -100,7 +100,7 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   **Real-API browser E2E (2026-11-29 UTC, i.e. 2026-11-30 local time):** `frontend/tests/e2e/integration/real-api-content.spec.ts` passed 8 of 8 in one isolated,
   disposable-stack run (Development API and database untouched); the spec is **committed** in `5bdda6a`
   (`test(content): add isolated real-api content coverage`); a complete `test:e2e:api` run with it is still open. **Targeted backend coverage (2026-11-30;
-  uncommitted):** two new `ContentApiTests` tests cover explicit Student and Marketing 403 calls on all 13 content
+  committed in `1605679`):** two new `ContentApiTests` tests cover explicit Student and Marketing 403 calls on all 13 content
   endpoints and the "edition not active" refusal of publish and restore (filtered class: 29 passed, 0 failed,
   0 skipped, on disposable Testcontainers). **Still not verified:** the L1-delete race (the L1 soft-delete guard
   stays application-only; PROJECT_STATUS "C0: Content governance"). No Student content endpoint or Student
