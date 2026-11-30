@@ -141,8 +141,13 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   subjects, the hierarchy, translations, the lifecycle, Rules A and B, reordering, CSRF/Origin, audit labels, both
   languages, CSP). It changes the AcademicAdmin role's stored permissions through the real Roles API and restores
   them afterwards, and creates uniquely named items on every run. The API's sign-in limits are fixed windows (5
-  per account per 5 minutes, 10 per IP per minute; each complete run signs the AcademicAdmin in 4 times), so start a
-  complete `test:e2e:api` run at least 5 minutes after the previous run ended.
+  per account per 5 minutes, 10 per IP per minute), so start a complete `test:e2e:api` run more than 5 minutes after
+  the previous run ended or after the fake accounts were provisioned: provisioning itself signs the SuperAdmin in,
+  and those sign-ins count toward the same per-account limit. A complete run signs each fake account in at most 4
+  times (SuperAdmin 4, AcademicAdmin 4, Student 2, Marketing 4; the sessions test in `real-api-roles.spec.ts` uses
+  the Marketing account for this reason). The whole suite must stay within the API's existing per-account limit of 5
+  sign-ins per 300 seconds: a spec that adds sign-ins must keep every account at or below it, without raising the
+  limit.
 - S4.2–S4.4 (real class scope): an AcademicAdmin sees only its assigned classes (default deny). As the fake
   SuperAdmin, the academic spec assigns the fake AcademicAdmin Class 9 on the Class access page (`/admin/class-access`),
   approves and revokes a class of the fake Student there, checks each change through the real API, and restores the

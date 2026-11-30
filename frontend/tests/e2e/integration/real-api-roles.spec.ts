@@ -169,17 +169,17 @@ test("sessions: a second device appears, ending it signs that device out", async
   browser,
   baseURL,
 }) => {
-  const { academicAdmin } = accounts();
+  const { marketing } = accounts();
   const collected = await collectCsp(page);
   const other = await browser.newContext({ baseURL });
   const otherPage = await other.newPage();
   try {
-    await submitLogin(otherPage, academicAdmin);
-    await expect(otherPage).toHaveURL(/\/admin$/);
+    await submitLogin(otherPage, marketing);
+    await expect(otherPage).toHaveURL(/\/marketing$/);
 
-    await submitLogin(page, academicAdmin);
-    await expect(page).toHaveURL(/\/admin$/);
-    await page.goto("/admin/security");
+    await submitLogin(page, marketing);
+    await expect(page).toHaveURL(/\/marketing$/);
+    await page.goto("/marketing/security");
     const ending = page
       .getByTestId("session-item")
       .filter({ has: page.getByRole("button", { name: en.account.sessions.end }) });
@@ -192,7 +192,7 @@ test("sessions: a second device appears, ending it signs that device out", async
     ).toBeVisible();
 
     // The other device's session no longer works: its next panel visit asks for a sign-in.
-    await otherPage.goto("/admin/security");
+    await otherPage.goto("/marketing/security");
     await expect(otherPage).toHaveURL(/\/login/);
   } finally {
     await other.close();
