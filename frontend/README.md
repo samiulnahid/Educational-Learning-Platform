@@ -162,7 +162,8 @@ The API must allow `http://localhost:<E2E_PORT>` in its CORS settings (developme
   shared check above it also checks, in `beforeAll` (the shared `assertDisposableTarget`), that the build's CSP
   `connect-src` contains that origin and no Development API origin. It needs the fake
   SuperAdmin and AcademicAdmin only. One isolated run of this spec alone passed 8 of 8 on 2026-11-29 UTC (2026-11-30
-  local time); the complete `test:e2e:api` suite has not been run with it (PROJECT_STATUS "C0: Content governance").
+  local time); the complete `test:e2e:api` suite with it passed 50 of 50 on 2026-11-30 (PROJECT_STATUS "C0: Content
+  governance").
   The mocked counterpart, `tests/e2e/content-workflow.spec.ts` (stub API, committed in `ce08f44`), is a separate
   test category.
 - C.1d: `real-api-student-academic.spec.ts` checks Student academic browsing end to end against the real API, with

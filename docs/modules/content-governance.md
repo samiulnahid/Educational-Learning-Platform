@@ -203,7 +203,9 @@ model and the read rules) are implemented without change. Files, schema details 
   counts), and no item has a soft-deleted anchor or ancestor. The filtered `ContentApiTests` class 37 passed, 0
   failed, 0 skipped, and the 8 race cases 8 of 8 in each of 3 consecutive separate runs, on disposable Testcontainers; the Development database was not used by the tests. The complete
   backend and E2E suites were not rerun.
-- **Not yet verified:** a complete `test:e2e:api` run including the C0 spec. **Still open (owner decision):** the L1
-  soft-delete guard stays application-only; the database does not refuse a soft delete of an anchor in use. The real-API spec is committed (`5bdda6a`, `test(content): add isolated real-api content coverage`); only its single isolated run has passed.
+- **Full real-API E2E (2026-11-30):** the complete `test:e2e:api` suite including the C0 spec passed 50 of 50 (one run,
+  1 worker, 0 retries; the C0 spec 8 of 8) on a disposable stack with fake accounts (PROJECT_STATUS "C0: Content
+  governance" → "Full real-API E2E suite"). **Still open (owner decision):** the L1
+  soft-delete guard stays application-only; the database does not refuse a soft delete of an anchor in use. The real-API spec is committed (`5bdda6a`, `test(content): add isolated real-api content coverage`); its isolated run (8 of 8) and the complete suite (50 of 50) have passed.
 - **Next approvals:** those tests and the review's Low findings; then L2 only after OB-61 (and OB-7 for Student
   lesson access).

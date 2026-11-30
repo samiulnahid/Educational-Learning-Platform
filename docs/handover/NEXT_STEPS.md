@@ -1,4 +1,4 @@
-# Next Steps (updated 2026-11-30: the shared real-API disposable-target guard is committed in `ecd2419` (guard unit tests 32 of 32; the complete `test:e2e:api` suite not run after it). Earlier, 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is committed in `5bdda6a`. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
+# Next Steps (updated 2026-11-30: the complete real-API suite `npm run test:e2e:api` passed 50 of 50 on a disposable stack with the sign-in fix `0364e6f`, committed and pushed (local `main`, `origin/main` and GitHub `main` at `0364e6f`). Earlier, 2026-11-30: the shared real-API disposable-target guard is committed in `ecd2419` (guard unit tests 32 of 32). Earlier, 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is committed in `5bdda6a`. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
@@ -77,9 +77,7 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   check, not re-checked by the database; the submit-time default-language snapshot can lag a settings change by up to
   60 seconds (approved C1); the review's Low findings (PROJECT_STATUS "C0: Content governance"; the targeted
   backend test gaps from the C0 audit are now covered); the three deferred Defect A Low findings (test context cleanup, conflict wording, unsaved text when a
-  version leaves Draft); a complete `test:e2e:api` run with `real-api-content.spec.ts` (committed in `5bdda6a`; the
-  run needs approval and a disposable stack; not run after the shared guard `ecd2419`); the runtime check of the
-  guard's repeated per-test environment resolution (review finding L2); Defect B (not started). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
+  version leaves Draft); Defect B (not started). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
   Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
   minimum (dark, …)" fails intermittently (PROJECT_STATUS "C0: Content governance").
 
@@ -100,7 +98,7 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   `content-workflow.spec.ts`; previously reported: 72 passed, 0 failed, 0 skipped; three Low findings deferred).
   **Real-API browser E2E (2026-11-29 UTC, i.e. 2026-11-30 local time):** `frontend/tests/e2e/integration/real-api-content.spec.ts` passed 8 of 8 in one isolated,
   disposable-stack run (Development API and database untouched); the spec is **committed** in `5bdda6a`
-  (`test(content): add isolated real-api content coverage`); a complete `test:e2e:api` run with it is still open. **Targeted backend coverage (2026-11-30;
+  (`test(content): add isolated real-api content coverage`); the complete `test:e2e:api` suite with it passed 50 of 50 on 2026-11-30 (below). **Targeted backend coverage (2026-11-30;
   committed in `1605679`):** two new `ContentApiTests` tests cover explicit Student and Marketing 403 calls on all 13 content
   endpoints and the "edition not active" refusal of publish and restore (filtered class: 29 passed, 0 failed,
   0 skipped, on disposable Testcontainers). **L1 delete versus content create (2026-11-30; committed in `156e7fd`):** a
@@ -109,8 +107,14 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   decision (PROJECT_STATUS "C0: Content governance"). **Shared real-API disposable-target guard (2026-11-30;
   committed in `ecd2419`):** every authenticated real-API spec must pass it before sign-in or writes; anonymous-only
   tests remain usable without `LP_IT_ACCOUNTS`; C0 keeps its additional CSP check; guard unit tests 32 passed, 0
-  failed, 0 skipped; typecheck, ESLint, Prettier and `git diff --check` passed. Pending: the L2 runtime check,
-  disposable environment preparation and the complete `test:e2e:api` run. The guard verifies the API origin, not the
+  failed, 0 skipped; typecheck, ESLint, Prettier and `git diff --check` passed. Review finding L2 (the guard's
+  per-test environment resolution) is resolved: it ran across the authenticated specs of the 50/50 run below without
+  a false refusal (verified for that suite and configuration, not for every possible environment).
+  **Full real-API E2E (2026-11-30):** `npm run test:e2e:api` passed 50 of 50 (one run, 1 worker, 0 retries; all seven
+  specs) on a disposable PostgreSQL/Redis stack with fake accounts, with the sign-in fix `0364e6f` (the sessions test
+  uses Marketing; per run SuperAdmin 4, AcademicAdmin 4, Student 2, Marketing 4 sign-ins; the API limit of 5 per
+  account per 300 seconds unchanged). Development API ports unused, Development containers stopped, Development
+  database not accessed; disposable resources and secrets cleaned up; `.next` restored byte-identically. The guard verifies the API origin, not the
   database behind it (procedural limitation); it cannot detect a Development API on a non-standard port (only 15080
   and 15443 are blocked); the non-C0 real-API specs do not perform the CSP `connect-src` check themselves (only C0
   keeps it). No Student content endpoint or Student
