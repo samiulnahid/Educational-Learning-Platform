@@ -190,6 +190,10 @@ function VersionCard({
   // reopens the editor on the latest data. Only a Draft can have an editor; a version that left Draft has none.
   const [session, setSession] = useState<EditingSession>();
   const editing = version.state === "Draft" ? session : undefined;
+  // An editor was open, but the version left Draft elsewhere (submitted or archived in another tab or by a refetch):
+  // the editor is closed and its unsaved text is gone, so say so instead of closing it silently (C0 Defect A, L3).
+  // Saving would have been refused anyway (`not_editable`); nothing was lost on the server.
+  const leftDraft = session !== undefined && version.state !== "Draft";
   const [form, setForm] = useState<"revision" | "withdraw" | "restore">();
   const operation = useVersionOperation();
   const save = useSaveDraft();
@@ -208,6 +212,14 @@ function VersionCard({
     withdraw.isPending ||
     restore.isPending;
   const nothingPublished = !detail.item.publishedVersionId;
+  // The API's restore rule (RestoreAsync): the item is not archived, nothing is published, the version is Superseded,
+  // and the reviewer is not its author. Offered only when all hold; the API still decides every request.
+  const canRestore =
+    state === "Superseded" &&
+    !mine &&
+    abilities.canReview &&
+    nothingPublished &&
+    detail.item.status !== "Archived";
 
   const run = (name: VersionOperation, done: string) =>
     void operation
@@ -268,6 +280,25 @@ function VersionCard({
           <span className="font-medium">{t("version.withdrawalReason")}: </span>
           <span>{version.withdrawalReason}</span>
         </p>
+      ) : null}
+
+      {leftDraft ? (
+        <Alert variant="warning" role="status">
+          <AlertDescription className="grid gap-2">
+            <span>{t("editor.leftDraft")}</span>
+            <span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSession(undefined)}
+                className="focus-visible:ring-ring"
+              >
+                {t("actions.dismiss")}
+              </Button>
+            </span>
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {editing ? (
@@ -406,7 +437,7 @@ function VersionCard({
               {t("actions.withdraw")}
             </Button>
           ) : null}
-          {state === "Superseded" && !mine && abilities.canReview && nothingPublished ? (
+          {canRestore ? (
             <Button
               type="button"
               variant="outline"
@@ -466,7 +497,7 @@ function VersionCard({
           }
         />
       ) : null}
-      {form === "restore" ? (
+      {form === "restore" && canRestore ? (
         <DecisionForm
           id={`restore-${version.id}`}
           label={t("forms.restoreReason")}

@@ -82,6 +82,14 @@ const versionPath = (itemId: string, versionId: string) =>
 
 type Signal = { signal?: AbortSignal };
 
+/**
+ * Request bodies carry exactly the fields of the API's request contracts (Contracts/Content/ContentContracts.cs),
+ * built field by field, so nothing a caller passes along (such as the item and version ids, which belong in the
+ * path only) can reach the API. The API takes resource identity from the route alone (C0 Defect B).
+ */
+const translationsBody = (translations: readonly TranslationInput[]): TranslationInput[] =>
+  translations.map(({ languageCode, title, body }) => ({ languageCode, title, body }));
+
 export async function listItems(
   client: Pick<ApiClient, "get">,
   anchorKind: AnchorKind,
@@ -109,7 +117,13 @@ export async function createTextNote(
   client: ApiClient,
   input: { anchorKind: AnchorKind; anchorId: string; translations: TranslationInput[] },
 ): Promise<ContentItemDetail> {
-  return parseItemDetail(await client.post<unknown>(CONTENT_PATHS.items, input));
+  return parseItemDetail(
+    await client.post<unknown>(CONTENT_PATHS.items, {
+      anchorKind: input.anchorKind,
+      anchorId: input.anchorId,
+      translations: translationsBody(input.translations),
+    }),
+  );
 }
 
 export async function createVersion(
@@ -118,7 +132,10 @@ export async function createVersion(
   input: { sourceVersionId: string; version: string },
 ): Promise<ContentItemDetail> {
   return parseItemDetail(
-    await client.post<unknown>(CONTENT_PATHS.versions.replace("{itemId}", enc(itemId)), input),
+    await client.post<unknown>(CONTENT_PATHS.versions.replace("{itemId}", enc(itemId)), {
+      sourceVersionId: input.sourceVersionId,
+      version: input.version,
+    }),
   );
 }
 
@@ -128,7 +145,12 @@ export async function saveDraft(
   versionId: string,
   input: { version: string; translations: TranslationInput[] },
 ): Promise<ContentItemDetail> {
-  return parseItemDetail(await client.put<unknown>(versionPath(itemId, versionId), input));
+  return parseItemDetail(
+    await client.put<unknown>(versionPath(itemId, versionId), {
+      version: input.version,
+      translations: translationsBody(input.translations),
+    }),
+  );
 }
 
 export async function runVersionOperation(
@@ -150,7 +172,10 @@ export async function requestRevision(
   input: { version: string; comment: string },
 ): Promise<ContentItemDetail> {
   return parseItemDetail(
-    await client.post<unknown>(`${versionPath(itemId, versionId)}/request-revision`, input),
+    await client.post<unknown>(`${versionPath(itemId, versionId)}/request-revision`, {
+      version: input.version,
+      comment: input.comment,
+    }),
   );
 }
 
@@ -161,7 +186,11 @@ export async function withdrawVersion(
   input: { version: string; category: WithdrawalCategory; reason: string },
 ): Promise<ContentItemDetail> {
   return parseItemDetail(
-    await client.post<unknown>(`${versionPath(itemId, versionId)}/withdraw`, input),
+    await client.post<unknown>(`${versionPath(itemId, versionId)}/withdraw`, {
+      version: input.version,
+      category: input.category,
+      reason: input.reason,
+    }),
   );
 }
 
@@ -172,7 +201,10 @@ export async function restoreVersion(
   input: { version: string; reason: string },
 ): Promise<ContentItemDetail> {
   return parseItemDetail(
-    await client.post<unknown>(`${versionPath(itemId, versionId)}/restore`, input),
+    await client.post<unknown>(`${versionPath(itemId, versionId)}/restore`, {
+      version: input.version,
+      reason: input.reason,
+    }),
   );
 }
 

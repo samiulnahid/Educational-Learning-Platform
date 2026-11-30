@@ -2,7 +2,18 @@ import { expect, test } from "@playwright/test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { CONTENT_ERROR_CODES, CONTENT_PATHS } from "@/features/content/api";
+import {
+  archiveItem,
+  CONTENT_ERROR_CODES,
+  CONTENT_PATHS,
+  createTextNote,
+  createVersion,
+  requestRevision,
+  restoreVersion,
+  runVersionOperation,
+  saveDraft,
+  withdrawVersion,
+} from "@/features/content/api";
 import {
   ALLOWED_ELEMENTS,
   MarkdownPreview,
@@ -22,6 +33,7 @@ import {
   parseItemDetail,
   toTranslationInputs,
 } from "@/features/content/schemas";
+import type { ApiClient } from "@/lib/api/client";
 import { ApiError, CLIENT_ERROR_CODES } from "@/lib/api/errors";
 import { CONTENT_PERMISSIONS, hasAnyContentPermission } from "@/lib/auth/permissions";
 
@@ -280,4 +292,181 @@ test("Permission and audit labels exist in Bangla and English", () => {
       expect((audit.actions as Record<string, string>)[action], action).toBeTruthy();
   }
   expect(bnContent.states.Draft).not.toBe(enContent.states.Draft);
+});
+
+// ---------------------------------------------------------------- request bodies (C0 Defect B)
+
+// Distinct values, so every id in a body can be told apart: the route ids must never appear in one; the anchor and
+// source-version ids are legitimate body fields of their contracts.
+const ITEM_ID = "11111111-1111-7111-8111-111111111111";
+const VERSION_ID = "22222222-2222-7222-8222-222222222222";
+const ANCHOR_ID = "33333333-3333-7333-8333-333333333333";
+const SOURCE_VERSION_ID = "44444444-4444-7444-8444-444444444444";
+const FOREIGN_ID = "99999999-9999-7999-8999-999999999999";
+const TOKEN = "token-AAEC-7f3a";
+
+/** Records the method, path and body of the one request a call sends, then stops it (no response is parsed). */
+function recordingClient() {
+  const sent: { method: string; path: string; body: unknown }[] = [];
+  const stop = new Error("recorded");
+  const record = (method: string) => async (path: string, body?: unknown) => {
+    sent.push({ method, path, body });
+    throw stop;
+  };
+  const client = { post: record("POST"), put: record("PUT") } as unknown as ApiClient;
+  return { client, sent, stop };
+}
+
+/**
+ * Each mutation is called with its input plus fields that must never be sent (the route ids, a foreign id and an
+ * unknown field), smuggled past the types the way a caller spreading its mutation variables would. The body must
+ * hold exactly the contract's fields (ContentContracts.cs) with their values unchanged (the token, the texts, the
+ * category, every translation in order), and the route ids must appear in the path only.
+ */
+test("Defect B: every content request body holds exactly its contract's fields and values; ids stay in the path", async () => {
+  const extra = { itemId: ITEM_ID, versionId: VERSION_ID, id: FOREIGN_ID, unknown: FOREIGN_ID };
+  // Two languages, Markdown and surrounding spaces: values must pass through exactly as given (the API normalizes).
+  const translations = [
+    { languageCode: "bn", title: "শিরোনাম", body: "## লেখা\n\n- এক\n- দুই", ...extra },
+    { languageCode: "en", title: " Title ", body: "Text with *emphasis*.", ...extra },
+  ];
+  const sentTranslations = [
+    { languageCode: "bn", title: "শিরোনাম", body: "## লেখা\n\n- এক\n- দুই" },
+    { languageCode: "en", title: " Title ", body: "Text with *emphasis*." },
+  ];
+  const versionPath = `/api/v1/content/items/${ITEM_ID}/versions/${VERSION_ID}`;
+  const cases: Array<{
+    name: string;
+    call: (client: ApiClient) => Promise<unknown>;
+    method: string;
+    path: string;
+    body: Record<string, unknown>;
+  }> = [
+    {
+      name: "create a TextNote",
+      call: (client) =>
+        createTextNote(client, {
+          anchorKind: "Subtopic",
+          anchorId: ANCHOR_ID,
+          translations,
+          ...extra,
+        } as never),
+      method: "POST",
+      path: "/api/v1/content/items",
+      body: { anchorKind: "Subtopic", anchorId: ANCHOR_ID, translations: sentTranslations },
+    },
+    {
+      name: "create a version",
+      call: (client) =>
+        createVersion(client, ITEM_ID, {
+          sourceVersionId: SOURCE_VERSION_ID,
+          version: TOKEN,
+          ...extra,
+        } as never),
+      method: "POST",
+      path: `/api/v1/content/items/${ITEM_ID}/versions`,
+      body: { sourceVersionId: SOURCE_VERSION_ID, version: TOKEN },
+    },
+    {
+      name: "save a draft",
+      call: (client) =>
+        saveDraft(client, ITEM_ID, VERSION_ID, { version: TOKEN, translations, ...extra } as never),
+      method: "PUT",
+      path: versionPath,
+      body: { version: TOKEN, translations: sentTranslations },
+    },
+    {
+      name: "submit",
+      call: (client) => runVersionOperation(client, ITEM_ID, VERSION_ID, "submit", TOKEN),
+      method: "POST",
+      path: `${versionPath}/submit`,
+      body: { version: TOKEN },
+    },
+    {
+      name: "request revision",
+      call: (client) =>
+        requestRevision(client, ITEM_ID, VERSION_ID, {
+          version: TOKEN,
+          comment: "উদাহরণ যোগ করুন।",
+          ...extra,
+        } as never),
+      method: "POST",
+      path: `${versionPath}/request-revision`,
+      body: { version: TOKEN, comment: "উদাহরণ যোগ করুন।" },
+    },
+    {
+      name: "withdraw",
+      call: (client) =>
+        withdrawVersion(client, ITEM_ID, VERSION_ID, {
+          version: TOKEN,
+          category: "FactualError",
+          reason: "দ্বিতীয় অনুচ্ছেদে ভুল তারিখ।",
+          ...extra,
+        } as never),
+      method: "POST",
+      path: `${versionPath}/withdraw`,
+      body: { version: TOKEN, category: "FactualError", reason: "দ্বিতীয় অনুচ্ছেদে ভুল তারিখ।" },
+    },
+    {
+      name: "restore",
+      call: (client) =>
+        restoreVersion(client, ITEM_ID, VERSION_ID, {
+          version: TOKEN,
+          reason: "সংস্করণ ১ সঠিক ছিল।",
+          ...extra,
+        } as never),
+      method: "POST",
+      path: `${versionPath}/restore`,
+      body: { version: TOKEN, reason: "সংস্করণ ১ সঠিক ছিল।" },
+    },
+    {
+      name: "archive the item",
+      call: (client) => archiveItem(client, ITEM_ID, TOKEN),
+      method: "POST",
+      path: `/api/v1/content/items/${ITEM_ID}/archive`,
+      body: { version: TOKEN },
+    },
+  ];
+
+  for (const { name, call, method, path, body: expected } of cases) {
+    const { client, sent, stop } = recordingClient();
+    await expect(call(client), name).rejects.toBe(stop);
+    expect(sent, name).toHaveLength(1);
+    const [request] = sent;
+    if (!request) throw new Error(`${name}: no request was sent`);
+    expect(request.method, name).toBe(method);
+    expect(request.path, name).toBe(path);
+    const body = request.body as Record<string, unknown>;
+    // Exactly the contract's keys, then exactly its values (deep, in order, nothing added or changed).
+    expect(Object.keys(body).sort(), name).toEqual(Object.keys(expected).sort());
+    expect(body, name).toStrictEqual(expected);
+    // The route ids, the foreign id and the unknown field never reach a body (also not nested in a translation).
+    const serialized = JSON.stringify(body);
+    for (const id of [ITEM_ID, VERSION_ID, FOREIGN_ID]) expect(serialized, name).not.toContain(id);
+    if ("translations" in body) {
+      for (const translation of body.translations as Record<string, unknown>[])
+        expect(Object.keys(translation).sort(), name).toEqual(["body", "languageCode", "title"]);
+    }
+  }
+});
+
+// ---------------------------------------------------------------- editor messages (C0 Defect A, L2 and L3)
+
+test("Defect A L2: the conflict message does not blame another person; it names the next step in both languages", () => {
+  // The conflict can come from the same user in another tab, so the text says "elsewhere", not "someone else".
+  expect(enContent.editor.conflict).toContain("changed elsewhere");
+  expect(enContent.editor.conflict).not.toMatch(/someone else/i);
+  expect(enContent.editor.conflict).toContain("open the editor again");
+  expect(bnContent.editor.conflict).toContain("অন্য কোথাও");
+  expect(bnContent.editor.conflict).not.toContain("অন্য কেউ");
+  expect(bnContent.editor.conflict).toContain("আবার সম্পাদনা খুলুন");
+});
+
+test("Defect A L3: the left-draft notice and its dismiss action exist in both languages", () => {
+  for (const content of [enContent, bnContent]) {
+    expect(content.editor.leftDraft).toBeTruthy();
+    expect(content.actions.dismiss).toBeTruthy();
+  }
+  expect(bnContent.editor.leftDraft).not.toBe(enContent.editor.leftDraft);
+  expect(bnContent.actions.dismiss).not.toBe(enContent.actions.dismiss);
 });

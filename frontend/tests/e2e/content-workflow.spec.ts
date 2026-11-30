@@ -10,7 +10,7 @@ import {
 } from "@playwright/test";
 
 import { catalogs, trackBrowserErrors } from "./support/i18n";
-import { injectFault, newWorld, setRolePermissions, signInAs } from "./support/stub";
+import { injectFault, type Language, newWorld, setRolePermissions, signInAs } from "./support/stub";
 
 /**
  * C0 follow-up: the later steps of the content workflow in the browser, against the TEST-ONLY stub API
@@ -28,12 +28,22 @@ const ITEM_URL = /\/admin\/content\/items\/([0-9a-f-]{36})$/;
 
 type Actor = { context: BrowserContext; page: Page; errors: string[] };
 
-async function actor(browser: Browser, world: string): Promise<Actor> {
+/**
+ * Every browser context the current test opened and has not closed yet. `close()` checks a context's browser errors
+ * and closes it; `test.afterEach` closes whatever is left, so a test that fails part-way (or a failed error check)
+ * never leaves its contexts open until the worker exits, and the browser errors of a failed test are attached to its
+ * report instead of being lost (C0 Defect A, L1).
+ */
+const open: Actor[] = [];
+
+async function actor(browser: Browser, world: string, language: Language = "en"): Promise<Actor> {
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors = trackBrowserErrors(page, { allowFailedResources: true });
-  await signInAs(context, "AcademicAdmin", { language: "en", world });
-  return { context, page, errors };
+  const created = { context, page, errors };
+  open.push(created);
+  await signInAs(context, "AcademicAdmin", { language, world });
+  return created;
 }
 
 /** Two AcademicAdmins of a fresh world with all three content permissions: the author and an independent reviewer. */
@@ -116,12 +126,18 @@ async function publishTwoVersions(author: Page, reviewer: Page) {
   await publish(reviewer, itemId);
 
   await author.goto(`/admin/content/items/${itemId}`);
-  await versionCard(author, 1).getByRole("button", { name: "New version from version 1" }).click();
+  const created = await bodyOf(author, "POST", "/versions", () =>
+    versionCard(author, 1).getByRole("button", { name: "New version from version 1" }).click(),
+  );
+  expect(Object.keys(created).sort()).toEqual(["sourceVersionId", "version"]); // Defect B
   await expect(status(author)).toHaveText(en.done.newVersion);
   const v2 = versionCard(author, 2);
   await v2.getByRole("button", { name: en.actions.edit }).click();
   await v2.getByRole("textbox", { name: en.editor.title }).first().fill("দ্বিতীয় সংস্করণ");
-  await v2.getByRole("button", { name: en.actions.saveDraft }).click();
+  const saved = await bodyOf(author, "PUT", await versionIdOf(v2), () =>
+    v2.getByRole("button", { name: en.actions.saveDraft }).click(),
+  );
+  expect(Object.keys(saved).sort()).toEqual(["translations", "version"]); // Defect B
   await expect(status(author)).toHaveText(en.done.saveDraft);
   await submit(author, 2);
   await publish(reviewer, itemId, 2);
@@ -137,15 +153,75 @@ const stateOf = (card: Locator, state: keyof typeof en.states) =>
 /** The item's status badge, in its labelled group (hidden earlier routes kept by Next.js are excluded). */
 const itemStatus = (page: Page) => page.getByRole("group", { name: en.item.stateLabel });
 
+/**
+ * Defect A, L3: tab 1 of the author opens the draft's editor and types text it never saves; then `change` alters the
+ * version in a second tab of the same author, and tab 1 learns of it from a real background refetch (tab 1 must have
+ * a fake clock installed before its first page load: its data goes stale after 30 s). Returns tab 1's version card.
+ */
+async function editWhileChangedElsewhere(
+  author: Actor,
+  itemId: string,
+  unsaved: string,
+  change: (second: Page) => Promise<void>,
+) {
+  const second = await author.context.newPage();
+  await second.goto(`/admin/content/items/${itemId}`);
+  const card = versionCard(author.page, 1);
+  await card.getByRole("button", { name: en.actions.edit }).click();
+  const title = card.getByRole("textbox", { name: en.editor.title }).first();
+  await title.fill(unsaved);
+  await expect(title).toHaveValue(unsaved);
+  await expect(card.getByText(en.editor.leftDraft)).toHaveCount(0);
+
+  await change(second);
+  const refetched = author.page.waitForResponse(
+    (response) =>
+      response.request().method() === "GET" &&
+      new URL(response.url()).pathname === `/api/v1/content/items/${itemId}`,
+  );
+  await author.page.clock.fastForward(31_000);
+  await author.page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await refetched;
+  return card;
+}
+
+/**
+ * Defect A, L3: the left-draft notice is shown, no editor field and no Save remain, and the unsaved text appears
+ * nowhere on the page: the card shows only the saved title.
+ */
+async function expectLeftDraft(page: Page, card: Locator, savedTitle: string, unsaved: string) {
+  await expect(card.getByRole("status")).toHaveText(new RegExp(escapeRegExp(en.editor.leftDraft)));
+  await expect(card.getByRole("textbox")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: en.actions.saveDraft })).toHaveCount(0);
+  await expect(card.getByRole("heading", { level: 4 })).toHaveText(savedTitle);
+  await expect(page.getByText(unsaved)).toHaveCount(0);
+}
+
 async function close(...actors: Actor[]) {
-  for (const { context, errors } of actors) {
-    expect(errors).toEqual([]);
-    await context.close();
+  for (const closing of actors) {
+    expect(closing.errors).toEqual([]);
+    const index = open.indexOf(closing);
+    if (index >= 0) open.splice(index, 1);
+    await closing.context.close();
   }
 }
 
 test.describe("content workflow (C0 follow-up)", () => {
   test.slow(); // two browser contexts against a production build
+
+  // Playwright hooks take the fixtures object first; none is needed here.
+  test.afterEach(async ({}, testInfo) => {
+    const leftover = open.splice(0);
+    for (const { context, errors } of leftover) {
+      if (testInfo.status !== testInfo.expectedStatus && errors.length > 0) {
+        await testInfo.attach("browser-errors", {
+          body: errors.join("\n"),
+          contentType: "text/plain",
+        });
+      }
+      await context.close().catch(() => undefined);
+    }
+  });
 
   test("request revision: a comment is required; the version becomes final and the author starts a new one", async ({
     browser,
@@ -172,12 +248,11 @@ test.describe("content workflow (C0 follow-up)", () => {
     const body = await bodyOf(reviewer.page, "POST", "/request-revision", () =>
       card.getByRole("button", { name: en.actions.requestRevision }).last().click(),
     );
-    // The comment is trimmed as the API trims it. The request contract is { version, comment }; today the browser also
-    // sends the item and version ids that are already in the URL (a known, harmless extra; see the C0 follow-ups).
-    // Nothing else may be sent, and those ids must be the ones in the path.
-    expect(Object.keys(body).sort()).toEqual(["comment", "itemId", "version", "versionId"]);
-    expect(body.itemId).toBe(itemId);
-    expect(body.versionId).toBe(await versionIdOf(card));
+    // The comment is trimmed as the API trims it. The body is exactly the request contract { version, comment }: the
+    // item and version ids travel in the URL only (C0 Defect B).
+    expect(Object.keys(body).sort()).toEqual(["comment", "version"]);
+    expect(JSON.stringify(body)).not.toContain(itemId);
+    expect(JSON.stringify(body)).not.toContain(await versionIdOf(card));
     expect(body.comment).toBe("উদাহরণ যোগ করুন।");
     expect(typeof body.version).toBe("string");
     await expect(status(reviewer.page)).toHaveText(en.done.requestRevision);
@@ -254,6 +329,7 @@ test.describe("content workflow (C0 follow-up)", () => {
       .getByRole("textbox", { name: en.forms.withdrawReason })
       .fill("দ্বিতীয় অনুচ্ছেদে ভুল তারিখ।");
     const body = await bodyOf(page, "POST", "/withdraw", submitWithdraw);
+    expect(Object.keys(body).sort()).toEqual(["category", "reason", "version"]); // ids in the URL only (Defect B)
     expect(body).toMatchObject({
       category: "FactualError",
       reason: "দ্বিতীয় অনুচ্ছেদে ভুল তারিখ।",
@@ -333,6 +409,7 @@ test.describe("content workflow (C0 follow-up)", () => {
     const body = await bodyOf(page, "POST", "/restore", () =>
       card.getByRole("button", { name: en.actions.restore }).last().click(),
     );
+    expect(Object.keys(body).sort()).toEqual(["reason", "version"]); // ids in the URL only (Defect B)
     expect(body).toMatchObject({ reason: "সংস্করণ ১ সঠিক ছিল।" });
     await expect(status(page)).toHaveText(en.done.restore);
     await stateOf(card, "Published");
@@ -527,4 +604,129 @@ test.describe("content workflow (C0 follow-up)", () => {
     await expect(second.getByRole("heading", { level: 1 })).toHaveText("তৃতীয় শিরোনাম");
     await close(author, reviewer);
   });
+
+  test("restore on an archived item: offered while the item is active, never once it is archived (English and Bangla)", async ({
+    browser,
+  }) => {
+    const bn = catalogs.bn.content;
+    const { world, author, reviewer } = await team(browser);
+    const bnReviewer = await actor(browser, world, "bn");
+    const bnCard = (page: Page, number: number) =>
+      page.getByRole("article", {
+        name: bn.version.title.replace(/\{number[^}]*\}/, String(number)),
+        exact: true,
+      });
+    const itemId = await publishTwoVersions(author.page, reviewer.page);
+
+    // Withdraw version 2: nothing is published, so the Superseded version 1 is restorable (the valid state).
+    const page = reviewer.page;
+    await versionCard(page, 2).getByRole("button", { name: en.actions.withdraw }).click();
+    await versionCard(page, 2).getByLabel(en.forms.withdrawCategory).selectOption("Other");
+    await versionCard(page, 2)
+      .getByRole("textbox", { name: en.forms.withdrawReason })
+      .fill("পুরনো তথ্য।");
+    await versionCard(page, 2).getByRole("button", { name: en.actions.withdraw }).last().click();
+    await expect(status(page)).toHaveText(en.done.withdraw);
+    await expect(
+      versionCard(page, 1).getByRole("button", { name: en.actions.restore }),
+    ).toBeVisible();
+    await bnReviewer.page.goto(`/admin/content/items/${itemId}`);
+    await expect(
+      bnCard(bnReviewer.page, 1).getByRole("button", { name: bn.actions.restore }),
+    ).toBeVisible();
+
+    // The reviewer opens the restore form, then archives the item: the form and the offer both disappear, and no
+    // restore request is ever sent (the API would refuse it: content.item.archived).
+    const sent = watch(page, "/restore");
+    await versionCard(page, 1).getByRole("button", { name: en.actions.restore }).click();
+    await expect(
+      versionCard(page, 1).getByRole("textbox", { name: en.forms.restoreReason }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: en.actions.archiveItem }).click();
+    await confirm(page, en.actions.archiveItem);
+    await expect(status(page)).toHaveText(en.done.archiveItem);
+    await expect(itemStatus(page).getByText(en.itemStatus.Archived, { exact: true })).toBeVisible();
+    await stateOf(versionCard(page, 1), "Superseded");
+    await expect(
+      versionCard(page, 1).getByRole("button", { name: en.actions.restore }),
+    ).toHaveCount(0);
+    await expect(
+      versionCard(page, 1).getByRole("textbox", { name: en.forms.restoreReason }),
+    ).toHaveCount(0);
+
+    await bnReviewer.page.reload();
+    await expect(
+      bnCard(bnReviewer.page, 1)
+        .locator('[data-slot="badge"]')
+        .getByText(bn.states.Superseded, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      bnCard(bnReviewer.page, 1).getByRole("button", { name: bn.actions.restore }),
+    ).toHaveCount(0);
+    expect(sent).toEqual([]);
+    await close(author, reviewer, bnReviewer);
+  });
+
+  test("left draft: when the draft is submitted in another tab, the open editor closes with a notice (Defect A, L3)", async ({
+    browser,
+  }) => {
+    const { author, reviewer } = await team(browser);
+    // A fake clock in tab 1 lets the test make its data stale (staleTime 30 s) without waiting.
+    await author.page.clock.install();
+    const itemId = await createNote(author.page, "মূল শিরোনাম");
+
+    // Tab 1 types text it never saves; tab 2 submits the draft; tab 1 refetches while its editor is open.
+    const card = await editWhileChangedElsewhere(author, itemId, "অসংরক্ষিত লেখা", (second) =>
+      submit(second),
+    );
+
+    // The editor is closed with an explanation instead of silently; nothing can be saved any more, and the unsaved
+    // text is not shown anywhere (it is not presented as saved content).
+    await stateOf(card, "Submitted");
+    await expectLeftDraft(author.page, card, "মূল শিরোনাম", "অসংরক্ষিত লেখা");
+    await expect(card.getByRole("button", { name: en.actions.retract })).toBeVisible();
+
+    // Dismissing removes the notice; the version stays Submitted with the text tab 2 submitted.
+    await card.getByRole("button", { name: en.actions.dismiss }).click();
+    await expect(card.getByText(en.editor.leftDraft)).toHaveCount(0);
+    await stateOf(card, "Submitted");
+    await expect(author.page.getByRole("heading", { level: 1 })).toHaveText("মূল শিরোনাম");
+    await expect(author.page.getByText("অসংরক্ষিত লেখা")).toHaveCount(0);
+    await close(author, reviewer);
+  });
+
+  test("left draft: when the draft is archived in another tab, the open editor closes with the same notice (Defect A, L3)", async ({
+    browser,
+  }) => {
+    const { author, reviewer } = await team(browser);
+    await author.page.clock.install();
+    const itemId = await createNote(author.page, "মূল শিরোনাম");
+
+    // Tab 1 types text it never saves; tab 2 archives the draft (after confirmation); tab 1 refetches.
+    const card = await editWhileChangedElsewhere(
+      author,
+      itemId,
+      "অসংরক্ষিত লেখা",
+      async (second) => {
+        await versionCard(second, 1)
+          .getByRole("button", { name: en.actions.archiveVersion })
+          .click();
+        await confirm(second, en.actions.archiveVersion);
+        await expect(status(second)).toHaveText(en.done.archiveVersion);
+      },
+    );
+
+    // The same notice; the version is final (Archived): no editor, no Save, no Edit or Submit, no unsaved text.
+    await stateOf(card, "Archived");
+    await expectLeftDraft(author.page, card, "মূল শিরোনাম", "অসংরক্ষিত লেখা");
+    for (const action of [en.actions.edit, en.actions.submit]) {
+      await expect(card.getByRole("button", { name: action, exact: true })).toHaveCount(0);
+    }
+    await card.getByRole("button", { name: en.actions.dismiss }).click();
+    await expect(card.getByText(en.editor.leftDraft)).toHaveCount(0);
+    await stateOf(card, "Archived");
+    await close(author, reviewer);
+  });
 });
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

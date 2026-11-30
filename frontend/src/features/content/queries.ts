@@ -67,7 +67,10 @@ export const useCreateTextNote = () =>
 
 export const useCreateVersion = () =>
   useContentMutation((variables: { itemId: string; sourceVersionId: string; version: string }) =>
-    createVersion(apiClient, variables.itemId, variables),
+    createVersion(apiClient, variables.itemId, {
+      sourceVersionId: variables.sourceVersionId,
+      version: variables.version,
+    }),
   );
 
 /**
@@ -83,7 +86,11 @@ export const useSaveDraft = () => {
       versionId: string;
       version: string;
       translations: TranslationInput[];
-    }) => saveDraft(apiClient, variables.itemId, variables.versionId, variables),
+    }) =>
+      saveDraft(apiClient, variables.itemId, variables.versionId, {
+        version: variables.version,
+        translations: variables.translations,
+      }),
     (detail) => queryClient.setQueryData(contentKeys.item(detail.item.id), detail),
   );
 };
@@ -108,7 +115,10 @@ export const useVersionOperation = () =>
 export const useRequestRevision = () =>
   useContentMutation(
     (variables: { itemId: string; versionId: string; version: string; comment: string }) =>
-      requestRevision(apiClient, variables.itemId, variables.versionId, variables),
+      requestRevision(apiClient, variables.itemId, variables.versionId, {
+        version: variables.version,
+        comment: variables.comment,
+      }),
   );
 
 export const useWithdraw = () =>
@@ -119,13 +129,21 @@ export const useWithdraw = () =>
       version: string;
       category: WithdrawalCategory;
       reason: string;
-    }) => withdrawVersion(apiClient, variables.itemId, variables.versionId, variables),
+    }) =>
+      withdrawVersion(apiClient, variables.itemId, variables.versionId, {
+        version: variables.version,
+        category: variables.category,
+        reason: variables.reason,
+      }),
   );
 
 export const useRestore = () =>
   useContentMutation(
     (variables: { itemId: string; versionId: string; version: string; reason: string }) =>
-      restoreVersion(apiClient, variables.itemId, variables.versionId, variables),
+      restoreVersion(apiClient, variables.itemId, variables.versionId, {
+        version: variables.version,
+        reason: variables.reason,
+      }),
   );
 
 export const useArchiveItem = () =>
