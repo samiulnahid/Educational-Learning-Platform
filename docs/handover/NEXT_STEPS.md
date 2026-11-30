@@ -1,4 +1,4 @@
-# Next Steps (updated 2026-11-30: the complete real-API suite `npm run test:e2e:api` passed 50 of 50 on a disposable stack with the sign-in fix `0364e6f`, committed and pushed (local `main`, `origin/main` and GitHub `main` at `0364e6f`). Earlier, 2026-11-30: the shared real-API disposable-target guard is committed in `ecd2419` (guard unit tests 32 of 32). Earlier, 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is committed in `5bdda6a`. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
+# Next Steps (updated 2026-11-30: the C0 frontend hardening (Defect B, Restore hidden on archived items, Defect A L1–L3) is committed and pushed as `a20f2b3`; content unit tests 33 of 33 and the mocked content-workflow spec 24 of 24; the C0 real-API spec was not rerun. Earlier, 2026-11-30: the complete real-API suite `npm run test:e2e:api` passed 50 of 50 on a disposable stack with the sign-in fix `0364e6f`, committed and pushed (local `main`, `origin/main` and GitHub `main` at `0364e6f`). Earlier, 2026-11-30: the shared real-API disposable-target guard is committed in `ecd2419` (guard unit tests 32 of 32). Earlier, 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is committed in `5bdda6a`. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
 
@@ -76,8 +76,9 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   is on the academic pages, which need `academic.manage`); L1 soft deletes are guarded by the application reference
   check, not re-checked by the database; the submit-time default-language snapshot can lag a settings change by up to
   60 seconds (approved C1); the review's Low findings (PROJECT_STATUS "C0: Content governance"; the targeted
-  backend test gaps from the C0 audit are now covered); the three deferred Defect A Low findings (test context cleanup, conflict wording, unsaved text when a
-  version leaves Draft); Defect B (not started). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
+  backend test gaps from the C0 audit are now covered); the API silently ignores unknown JSON fields in content request bodies (backend rejection not
+  implemented). Defect B, the Restore offer on an archived item and the three Defect A Low findings are fixed in
+  `a20f2b3` (2026-11-30). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
   Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
   minimum (dark, …)" fails intermittently (PROJECT_STATUS "C0: Content governance").
 
@@ -95,7 +96,7 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   the local database (2026-11-29; 10 migrations)** after the verified backup `learning_platform-pre-C0-20261129T113312Z.dump`
   (SHA-256 `1bb8625b8b2154534539138e6a37c9c71130ab25163f3788502b399adb312dd7`); the Development API starts and is healthy. **Defect A** (stale draft editor
   overwrites) is fixed, committed and pushed as `ce08f44` (frontend only, with the mocked spec
-  `content-workflow.spec.ts`; previously reported: 72 passed, 0 failed, 0 skipped; three Low findings deferred).
+  `content-workflow.spec.ts`; previously reported: 72 passed, 0 failed, 0 skipped; its three Low findings were later fixed in `a20f2b3`).
   **Real-API browser E2E (2026-11-29 UTC, i.e. 2026-11-30 local time):** `frontend/tests/e2e/integration/real-api-content.spec.ts` passed 8 of 8 in one isolated,
   disposable-stack run (Development API and database untouched); the spec is **committed** in `5bdda6a`
   (`test(content): add isolated real-api content coverage`); the complete `test:e2e:api` suite with it passed 50 of 50 on 2026-11-30 (below). **Targeted backend coverage (2026-11-30;
@@ -117,7 +118,12 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   database not accessed; disposable resources and secrets cleaned up; `.next` restored byte-identically. The guard verifies the API origin, not the
   database behind it (procedural limitation); it cannot detect a Development API on a non-standard port (only 15080
   and 15443 are blocked); the non-C0 real-API specs do not perform the CSP `connect-src` check themselves (only C0
-  keeps it). No Student content endpoint or Student
+  keeps it). **C0 frontend hardening (2026-11-30; committed and pushed as `a20f2b3`, `fix(content): harden frontend
+  content workflows`):** request bodies hold only their contract's fields (route ids in the URL only; Defect B); Restore
+  is not offered on an archived item (the API stays the authority); Defect A L1–L3 (test cleanup after failures, the
+  conflict wording, a notice when a version leaves Draft while editing). Targeted: content unit tests 33 of 33, the
+  mocked content-workflow spec 24 of 24; the full frontend unit suite 408 of 408 before the F1–F3 test hardening; the
+  C0 real-API spec was not rerun (frontend-only change). No Student content endpoint or Student
   lesson access.
 - **Next, each only with its own approval:** by the approved plan, R (blocked as below); the C0 follow-ups; L2 once
   its gates below are met.

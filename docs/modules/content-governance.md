@@ -179,7 +179,17 @@ model and the read rules) are implemented without change. Files, schema details 
   `frontend/tests/e2e/content-workflow.spec.ts`). Previously reported verification, not rerun since: the mocked
   browser spec **72 passed, 0 failed, 0 skipped** (desktop and mobile, three repetitions), frontend unit 373 passed,
   typecheck, ESLint, Prettier and i18n passed; review PASS WITH FINDINGS, three Low findings deferred (test context
-  cleanup, conflict wording, unsaved text when a version leaves Draft).
+  cleanup, conflict wording, unsaved text when a version leaves Draft), fixed later in `a20f2b3` (below).
+- **Frontend hardening (2026-11-30; committed and pushed as `a20f2b3`, `fix(content): harden frontend content
+  workflows`; frontend only):** content request bodies hold exactly their contract's fields, with the item and version
+  ids in the URL only (Defect B; the API still ignores unknown fields, backend rejection not implemented); Restore and
+  an open Restore form are offered only while the client-known restore conditions hold, so never on an archived item
+  (the API stays the authority); Defect A L1 (test context cleanup after failures), L2 (the conflict text says the
+  version was changed elsewhere, in Bangla and English) and L3 (a dismissible notice when a version leaves Draft while
+  its editor is open; the unsaved text is not shown as saved). Targeted verification: content unit tests 33 passed,
+  the mocked content-workflow spec 24 passed (0 failed, 0 skipped each); the full frontend unit suite 408 passed
+  before the F1–F3 test hardening; the C0 real-API spec was not rerun (PROJECT_STATUS "C0: Content governance" →
+  "Frontend hardening").
 - **Real-API browser E2E (2026-11-29 UTC, i.e. 2026-11-30 local time; one isolated run):** `frontend/tests/e2e/integration/real-api-content.spec.ts`
   (committed in `5bdda6a`; untracked when it ran) passed **8 of 8** on a disposable stack: permissions and class scope, CSRF/Origin,
   author ≠ reviewer (AcademicAdmin and SuperAdmin), revision and supersede, withdrawal and restoration, archive
