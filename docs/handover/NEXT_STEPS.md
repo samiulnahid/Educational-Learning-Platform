@@ -102,7 +102,7 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   (`test(content): add isolated real-api content coverage`); a complete `test:e2e:api` run with it is still open. **Targeted backend coverage (2026-11-30;
   committed in `1605679`):** two new `ContentApiTests` tests cover explicit Student and Marketing 403 calls on all 13 content
   endpoints and the "edition not active" refusal of publish and restore (filtered class: 29 passed, 0 failed,
-  0 skipped, on disposable Testcontainers). **L1 delete versus content create (2026-11-30; uncommitted):** a
+  0 skipped, on disposable Testcontainers). **L1 delete versus content create (2026-11-30; committed in `156e7fd`):** a
   deterministic concurrency test (8 cases, both lock orders) passes; the filtered class 37 passed, 0 failed,
   0 skipped. **Still open:** the L1 soft-delete guard stays application-only; a database-level guard is an owner
   decision (PROJECT_STATUS "C0: Content governance"). No Student content endpoint or Student
