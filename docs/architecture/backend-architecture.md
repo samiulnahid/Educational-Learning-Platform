@@ -424,63 +424,120 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
-### 8.1 G1 email outbox: approved design directions (owner, 2026-11-30; design only, implementation not approved)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30; documentation and design only, implementation not authorized)
 
-The owner approved these directions for documentation and architecture planning. **Nothing is implemented**: no
-outbox table, dispatcher, Hangfire package, `hangfire` schema or `notification` schema (planned, not yet created),
-configuration or contract change exists, and implementation needs a separate approval. Current state (verified 2026-11-30): account emails (invitation,
-password reset) are sent synchronously after the token's transaction commits (`InvitationDelivery`,
-`RequestPasswordResetHandler`); only the Development (log-only) and Disabled senders exist (D6); the Worker is a plain
-host with no jobs; Hangfire is not referenced by any project.
+**Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
+§7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
+proxy trust, HSTS, configuration checklist). In this section, "backup/DR milestone" means roadmap G3 and
+"terms/privacy milestone" means roadmap G4.
+
+**Status.** The owner approved the directions below for documentation and design. **This does not authorize
+implementation**: every implementation slice needs its own approval. Nothing is implemented: no outbox table,
+dispatcher, Hangfire package, `hangfire` schema or `notification` schema (planned, not yet created), configuration or
+contract change exists. Current state (verified 2026-11-30): account emails (invitation, password reset) are sent
+synchronously after the token's transaction commits (`InvitationDelivery`, `RequestPasswordResetHandler`); only the
+Development (log-only) and Disabled senders exist (D6); the Worker is a plain host with no jobs and no health endpoint;
+Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means the email was **delivered**.
+
+#### 8.1.1 Approved directions
 
 | # | Topic | Approved direction |
 |---|---|---|
-| G1-1 | Sensitive tokens | Only the raw account token is stored, encrypted with a purpose-bound ASP.NET Core Data Protection protector (the existing certificate-protected key ring, `DataProtectionSetup`). Never a raw token or a rendered link in plaintext. Never in logs, exceptions, Hangfire job arguments, dashboards or audit records. The protected payload is purged after successful delivery, terminal failure, cancellation or expiry. *Design note (recommendation, not a separate owner decision): links are rendered at dispatch by the existing `IFrontendLinks` (configured base URL, token in the fragment).* |
-| G1-2 | Retention | Sensitive payloads are purged as soon as they are no longer needed. Metadata is minimal and holds no secrets. **The metadata retention period is not decided: pending G4 and the legal retention review (LG-1).** |
-| G1-3 | Job host | The fixed stack (CLAUDE.md §3; MASTER_INSTRUCTION "Hangfire for background jobs where appropriate"): Hangfire with PostgreSQL storage, hosted in `LearningPlatform.Worker`. The **outbox's database state machine is the authority** for delivery and retry state; Hangfire's own automatic retries must not overlap it. Hangfire jobs carry no sensitive payload or token. *Design note (recommendation, not a separate owner decision): dispatch jobs run with Hangfire's automatic retries disabled, let the outbox schedule attempts, and carry at most a message id.* |
-| G1-4 | Retry policy (initial defaults, configurable) | Exponential backoff with full jitter; at most **8** delivery attempts; base **1 minute**; cap **1 hour**; no attempt is scheduled beyond the token's or message's expiry (with full jitter the delays are random, so a 60-minute password-reset message *can* receive fewer attempts than a 7-day invitation; fewer attempts are not guaranteed). Permanent failures go straight to terminal failure / dead-letter. Configuration or provider-authentication failures pause dispatch and alert instead of consuming attempts. |
-| G1-5 | Dead letters | Alert on every dead-lettered account-security message. An **audited SuperAdmin re-drive** is allowed only while the message and its token are still valid. No automatic notice to the user. |
-| G1-6 | Worker database privileges | Designed for a **dedicated least-privilege Worker database role**, never application-owner or database-owner privileges. Deployment grants are coordinated with the Deployment Readiness milestone and the backup and disaster-recovery workstream (G3). |
-| G1-7 | API response semantics | Move towards queued / accepted semantics instead of claiming an email was delivered; an admin-only delivery status may be considered. Before any contract change, the frontend and API consumers are inspected and the compatibility impact documented. **No contract change yet.** |
+| G1-1 | Payload | Only the raw account token is stored, encrypted with the versioned, purpose-bound Data Protection protector of G1-9. Never a raw token or a rendered link in plaintext. The token, the encrypted payload, recipient secrets and message content never appear in logs, exceptions, audit events, Hangfire job arguments, dashboards or any other exposed surface. Where operationally necessary, a recipient appears only as a masked identifier through the existing `EmailMask` (as today); a raw email address or a raw token never leaks. The payload is purged as defined in §8.1.2. |
+| G1-2 | Retention | Metadata is minimal and holds no secrets. **The metadata retention period is not decided: it depends on the terms/privacy milestone (roadmap G4) and LG-1.** |
+| G1-3 | Job host | The fixed stack (CLAUDE.md §3; MASTER_INSTRUCTION "Hangfire for background jobs where appropriate"): Hangfire with PostgreSQL storage, hosted in `LearningPlatform.Worker`. The outbox's database state machine is the authority for delivery and retry state; Hangfire's own automatic retries must not overlap it. Hangfire jobs carry no sensitive data. |
+| G1-4 | Retry policy (initial defaults, configurable) | Exponential backoff with full jitter; at most **8** delivery attempts; base **1 minute**; cap **1 hour**; no attempt is scheduled beyond the token's or message's expiry (with full jitter the delays are random, so a 60-minute password-reset message *can* receive fewer attempts than a 7-day invitation; fewer attempts are not guaranteed). Permanent failures stop automatic processing at once (§8.1.2). Configuration or provider-authentication failures pause dispatch and alert instead of consuming attempts. |
+| G1-5 | Dead letters and re-drive | Alert on every dead-lettered account-security message; no automatic notice to the user. Re-drive is **SuperAdmin-only** (no delegable permission is created for it), through an **API endpoint first** (a UI may be considered later), with a **metadata-only** listing that never exposes a payload or token. It is allowed only while the token is valid and the payload is still available, as a conditional, idempotent state change, audited in the same transaction as that change, with rate limiting and abuse protection. |
+| G1-6 | Worker database identity | A dedicated Worker identity with **no DDL** and only the minimum access to: the outbox, account-token validation (G1-10), the recipient lookup (G1-10), Data Protection key reads (G1-9), audit (once OB-60 settles it) and Hangfire's runtime objects. No access to academic, content or other business data. The exact grants, provisioning and per-environment setup belong to the Deployment Readiness milestone and the backup/DR milestone; any grant lists written before then are proposals, not final grants. |
+| G1-7 | API response semantics | `InvitationResponse.EmailSent` currently means **delivered** and must **not** silently change to "queued" when the flows move to the outbox. Moving the flows (slice S5) and any change of response semantics need a separate owner approval first; **no response-contract change is authorized now**. The direction remains queued / accepted semantics, after the consumers are inspected (verified 2026-11-30: the frontend has only the generated type in `frontend/src/lib/api/schema.ts` and no UI that reads it). |
 | G1-8 | Audit actor | Worker events are designed with a system actor identity and a message / job correlation id. **The final audit schema and implementation depend on OB-60** (open). Existing audit requirements are never bypassed. |
+| G1-9 | Data Protection | Only the **API** creates Data Protection keys. The Worker calls `DisableAutomaticKeyGeneration()` and has **read-only** access to `platform.data_protection_keys`. Both hosts use the same application name (`LearningPlatform`, `DataProtectionSetup`) and a securely provisioned certificate set. Account-token payloads use a versioned, purpose-bound protector whose protection lifetime does not exceed the token's expiry. The Worker **fails closed** if it cannot read or use the intended key ring or certificate, and its readiness check verifies key-ring access. A decryption failure is not retried, exposes no sensitive detail, makes re-drive impossible, and the unusable payload is purged (§8.1.2). |
+| G1-10 | Dispatch-time validity and recipient lookup | Before sending, the Worker decrypts the token, hashes it with the existing mechanism (`OpaqueToken.HashOf`) and verifies that the matching account-token record still exists and is valid for the intended purpose: not expired, not consumed, not superseded or revoked, and the account still eligible. Otherwise the message is cancelled and purged: a stale link is never sent. Recipient details are **looked up at dispatch** (the minimum needed), not stored as a PII snapshot in the outbox: less personal data at rest and current details, in exchange for minimal read access to identity data (G1-6), granted to exactly what the implementation needs. No column-level design is implied here. |
+| G1-11 | Delivery guarantee | Delivery is **at least once, not exactly once**. Claims, leases, `FOR UPDATE SKIP LOCKED` and idempotent state changes stop two workers from processing the same active claim, but cannot guarantee exactly-once delivery across the provider / database boundary. Example: the provider accepts an email, then the Worker stops before recording `Sent`; after the lease expires the message is retried and the recipient may get it twice. A message is never marked `Sent` before the provider has confirmed acceptance; provider calls run outside database transactions; a provider's idempotency support is used if the selected provider (D6) has it, but is not assumed. Duplicate delivery is an accepted residual risk and design limitation. |
+| G1-12 | Dispatch trigger | A **recurring Worker job** polls the outbox, initially about once a minute. The API is **not** a Hangfire client initially and has no Hangfire storage access. An API wake-up may be considered later only if measured latency requires it, with a separate design approval. Overlapping runs must be safe through database claims and leases. The scheduling granularity the selected Hangfire version actually supports is verified before implementation. |
+| G1-13 | Hangfire dashboard | **No dashboard in production** initially. Development only, local only, explicitly enabled by configuration; no production dashboard hosted in the API. Job arguments and dashboard-visible data hold no secrets, tokens or message payloads. |
+| G1-14 | Hangfire schema | A **privileged deployment / migrator identity** installs or upgrades the Hangfire PostgreSQL schema with a reviewed, version-pinned script. The Worker's runtime identity has no DDL rights and runtime schema creation is disabled. The exact package option and script path are verified against the selected package version before use. Integration tests provision the schema explicitly. |
+| G1-15 | Recipient throttling | Superseded messages are cancelled before dispatch. Configurable per-recipient throttling **delays** eligible messages instead of silently dropping them; a configurable global send rate protects provider quotas. Coordinated with the existing per-address limits (D14) and OB-58. The cap values and production tuning are open. |
+| G1-16 | Monitoring and Worker health | Metric hooks: pending messages; age of the oldest due message; active and expired leases; attempts by error class; dead letters by message kind; dispatch-paused state; Data Protection decryption failures; payload purge backlog. Alerts: dead-lettered account-security messages; dispatch paused by a provider or configuration failure; an oldest due message that is too old. Worker **liveness and readiness signals are required**. Monitoring tools, ownership and thresholds are **OB-55**. |
+| G1-17 | Security-message priority | As in [business-modules.md](business-modules.md) §2.7, security and account messages take priority over other notifications. Priority never bypasses recipient throttling, expiry, token validity, authorization, retry limits or account isolation. No priority values or scheduling algorithm are decided yet. |
+| G1-18 | Packages (candidates, **not approved**) | `Hangfire.Core`, `Hangfire.NetCore` (the generic-host server for the non-web Worker) and `Hangfire.PostgreSql`. `Hangfire.AspNetCore` is not needed under this design (the API neither hosts a dashboard nor acts as a Hangfire client). **Prerequisites before package approval:** exact versions, licence review, Npgsql dependency compatibility, .NET 10 validation, and a maintenance and security review. **No package installation is authorized.** |
 
-The table records the owner's approved directions. Text marked *Design note* is an implementation recommendation that
-follows from them; it is not a separately approved owner decision and can be revisited in the implementation plan.
+#### 8.1.2 Message lifecycle (approved semantics; state names are illustrative, no schema is designed yet)
 
-**Reconciliation with the bullets above (§8):** they stay valid, with these clarifications.
-- "Use cases write the message to an outbox in the same transaction as the token" (S1.4b decision 10) is unchanged:
-  the business transaction writes the outbox record (with G1-1's protected payload); the Worker delivers it.
-- "Jobs must be idempotent and safe to retry" applies; under G1-3 the outbox, not Hangfire, decides retries.
-- "The API enqueues jobs only (as a Hangfire client)": whether the API enqueues a dispatch job at all, or the Worker
-  only polls the outbox on a recurring job, is still open (below).
-- "The Hangfire dashboard is exposed only to SuperAdmin": where it is hosted is still open (below), because the Worker
-  is not a web host.
+- **Pending:** waiting for its next attempt.
+- **Claimed:** held by one dispatcher under a lease; when the lease expires it can be claimed again (G1-11).
+- **Sent:** the provider confirmed acceptance; the payload is purged.
+- **DeadLettered:** **automatic processing has stopped** (retries exhausted or a permanent failure). The encrypted
+  payload is **kept only while the token remains valid**, so a SuperAdmin can re-drive it (G1-5); it is purged as soon
+  as re-drive becomes impossible.
+- **Cancelled:** the token was superseded, consumed or revoked, the account is no longer eligible, or the message was
+  cancelled; the payload is purged.
+- **Expired:** the token or message expired; the payload is purged.
 
-**Still open (owner decisions or design choices before implementation):**
-1. **Dispatch trigger:** a recurring Worker job that polls the outbox (no Hangfire client in the API; latency bounded by
-   the polling interval; Hangfire's minimum recurring interval for this setup is not verified), or the API enqueueing a
-   fire-and-forget job with the message id after commit (lower latency; makes the API a Hangfire client), or both.
-2. **Hangfire dashboard:** none in production, hosted by the API behind the SuperAdmin policy, or another host.
-3. **Hangfire schema management:** Hangfire's PostgreSQL storage normally creates its own schema at startup, which
-   conflicts with G1-6 (no DDL rights for the Worker) and with "migrations in Infrastructure/Persistence/Migrations".
-   Options: a privileged deployment step installs the schema and the Worker runs with schema creation disabled, or the
-   schema is versioned with the project's migrations.
-4. **Data Protection in the Worker:** the Worker needs the certificate and read access to the key ring; whether it may
-   also create keys (write access to `platform.data_protection_keys`) or only the API does.
-5. **Re-drive design details:** re-drive stays **SuperAdmin-only** (G1-5); no delegable permission is created for it.
-   Still open: whether it is an API endpoint only or also has a UI, and its audit event names.
-6. **Per-recipient send throttling at dispatch** (values), alongside the endpoint limits (D14) and OB-58.
-7. **Monitoring and alerting tools and thresholds:** the existing open decision **OB-55** (operations-governance.md §7).
-8. **Packages:** Hangfire packages (core, ASP.NET Core integration if the API is a client or hosts the dashboard, and
-   the community-maintained PostgreSQL storage package) need explicit approval; compatibility with .NET 10 is not
-   verified.
-9. **D6:** the production email provider (needed for production delivery, not for building and testing the outbox
-   with the Development, Disabled and test senders).
-10. **Metadata retention** (G1-2, G4 / LG-1) and **OB-60** (G1-8), as above.
-11. **Worker role grants** (the least-privilege principle G1-6 is approved; the details are not): the exact schemas and
-    tables the Worker may use; the DML and read permissions on each (for example the `notification` outbox, the account
-    data needed to render a message, the Data Protection key ring and Hangfire's runtime tables); who provisions the
-    role; the grants per environment; coordinated with the Deployment Readiness milestone and G3.
+**Purge rule:** the encrypted payload is purged on `Sent`, `Cancelled` and `Expired`, and whenever re-drive is
+permanently impossible: an invalid or undecryptable payload (G1-9), or an underlying token that is no longer valid
+(G1-10). **Reconciliation:** the wording first recorded on 2026-11-30 ("purged after … terminal failure") is replaced.
+The end of automated processing (`DeadLettered`) is not by itself a reason to purge; only the loss of any possible
+re-drive is.
+
+#### 8.1.3 Reconciliation with §8
+
+- S1.4b decision 10 ("use cases write the message to an outbox in the same transaction as the token") is unchanged.
+- "Jobs must be idempotent and safe to retry" applies; the outbox, not Hangfire, decides retries (G1-3).
+- "The API enqueues jobs only (as a Hangfire client)" is **superseded for G1**: the API is not a Hangfire client
+  initially (G1-12).
+- "The Hangfire dashboard is exposed only to SuperAdmin" is narrowed by G1-13: no dashboard in production initially.
+
+#### 8.1.4 Design notes (recommendations, not separately approved owner decisions)
+
+- Links are rendered at dispatch by the existing `IFrontendLinks` (configured base URL, token in the fragment).
+- The dispatch job runs with Hangfire's automatic retries disabled and carries at most a message id.
+- A time-limited protector (`ITimeLimitedDataProtector`) is one way to enforce G1-9's lifetime limit.
+- An integration test runs the dispatcher under a restricted test database role, to show the access of G1-6 is enough.
+- Proposed slices, each separately approved: **S1** outbox persistence and payload protection; **S2** dispatcher core
+  (claim, lease, validity check, send, purge) with the existing senders; **S3** retry, dead-letter and metric hooks;
+  **S4** Hangfire in the Worker; **S5** moving the invitation and reset flows (needs the G1-7 approval); **S6**
+  re-drive; **S7** production items (§8.1.6).
+
+#### 8.1.5 Still open (owner decisions)
+
+1. **Re-drive details:** the exact audit event names, a per-message re-drive limit, and the endpoint (and any later
+   UI) contract beyond "API first".
+2. **Throttling values:** the per-recipient caps, the global send rate and their production tuning (G1-15).
+3. **Flow migration and `EmailSent` semantics** (G1-7), before slice S5.
+4. **Package approval** (G1-18), after its prerequisites.
+5. **Exact Worker grants** (G1-6), with the Deployment Readiness milestone and the backup/DR milestone.
+6. **Priority values and scheduling** for security messages (G1-17).
+7. **Implementation authorization**, slice by slice.
+
+#### 8.1.6 Production-only dependencies
+
+- **D6:** the production email provider. The core can be built and tested with the Development, Disabled and test
+  (capturing) senders.
+- **Metadata retention period:** the terms/privacy milestone (roadmap G4) and LG-1.
+- **OB-55:** monitoring tools, ownership and thresholds.
+- **OB-60:** the Worker's audit actor and correlation, needed before the Worker writes audit events.
+- **Deployment Readiness milestone and backup/DR milestone:** production role provisioning and grants, certificate
+  distribution, the Hangfire schema deployment, and per-environment configuration.
+
+#### 8.1.7 Tests (when implemented)
+
+**Owner-required (approved 2026-11-30, G1-11):**
+- **Crash after provider acceptance, before `Sent` is recorded, and lease recovery:** the lease expires and the
+  message is retried; the possible duplicate is the documented residual risk.
+
+**Recommended (design recommendations, not owner-approved requirements):**
+- Enqueue in the business transaction; a rollback leaves no outbox row.
+- No raw token at rest, in logs, in exceptions, in audit events or in job arguments; recipients appear only masked.
+- The protector's purpose isolation and lifetime; the Worker creates no keys and fails closed without a usable key
+  ring or certificate.
+- Dispatch-time validity: a superseded, consumed or expired token, or an ineligible account, leads to `Cancelled`,
+  a purged payload and no send.
+- Two dispatchers never process the same active claim.
+- Retry limits and the expiry bound; `DeadLettered` keeps the payload only while re-drive is possible, then purges it.
+- Re-drive: SuperAdmin only (403 for every other role, 404 for unknown ids), refused when expired or purged,
+  idempotent, audited in the same transaction, rate-limited.
+- The restricted Worker role is enough; no real email is ever sent in tests.
 
 ## 9. C# Coding Conventions
 

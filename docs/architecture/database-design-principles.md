@@ -22,8 +22,8 @@ There is one database and one `AppDbContext`, with a separate PostgreSQL schema 
 | `subscription` | Plans, prices, academic durations, coupons, student subscriptions |
 | `billing` | Payments, payment transactions, invoices, refunds |
 | `platform` | `languages` and `settings` (default language): created in F4 by the first migration, `20261104040248_Platform_AddLanguagesAndSettings`; Data Protection keys (`data_protection_keys`, created in S1.1 by `20261105013537_Identity_Initial`, together with the `identity` and `audit` schemas); feature flags and other settings (Zone 4, later) |
-| `hangfire` | Background-job storage (managed by Hangfire; not created yet; how its schema is installed is open, [backend-architecture.md](backend-architecture.md) §8.1) |
-| `notification` | Planned, not yet created (G1): the email outbox, delivery attempts and later preferences ([business-modules.md](business-modules.md) §2.7; design directions in [backend-architecture.md](backend-architecture.md) §8.1) |
+| `hangfire` | Background-job storage for Hangfire (not created yet). Installed and upgraded by a privileged deployment identity with a reviewed, version-pinned script; the Worker's runtime identity has no DDL ([backend-architecture.md](backend-architecture.md) §8.1, G1-14) |
+| `notification` | Planned, not yet created (G1 Email Outbox milestone; encrypted token-only payloads, no recipient PII snapshot): the email outbox, delivery attempts and later preferences ([business-modules.md](business-modules.md) §2.7; design directions in [backend-architecture.md](backend-architecture.md) §8.1) |
 
 A foreign key across schemas is allowed when the relationship is real, for example `subscription.student_subscriptions.user_id → identity.users.id`. The Application layer still accesses another module only through that module's interfaces.
 

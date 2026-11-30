@@ -167,16 +167,18 @@ are given per module.
 
 - **Responsibilities:** templates in bn and en, email (outbox; the email provider is open, D6), SMS (provider open,
   OB-9), in-app notifications, renewal reminders, delivery status and retries, communication preferences.
-- **Owned data:** schema `notification` (planned, not yet created): the outbox, messages, delivery attempts, preferences.
+- **Owned data:** schema `notification` (planned, not yet created): the outbox, message metadata (no token-bearing message content), delivery attempts, preferences.
 - **Depends on:** nobody's internals. Other modules publish requests; Notification never decides business rules.
 - **Failure and retry:** the outbox with retries and a dead-letter state; security messages (verification, reset) are
   prioritized.
 - **Must not own:** the decision **whether** to notify, which belongs to the business module.
-- **G1 design directions (owner, 2026-11-30; design only, not implemented):** encrypted token-only payloads with
-  purge, Hangfire in the Worker with the outbox as the retry authority, 8 attempts with jittered backoff (1 minute to
-  1 hour, never past expiry), audited SuperAdmin re-drive, a least-privilege Worker role; metadata retention (G4) and
-  the audit actor (OB-60) are open. Details and remaining decisions: [backend-architecture.md](backend-architecture.md)
-  §8.1.
+- **G1 Email Outbox milestone design (owner-approved directions, 2026-11-30; implementation not authorized):**
+  encrypted token-only payloads, kept for a dead letter only while re-drive is possible; dispatch-time token
+  validity and recipient lookup (no PII snapshot); at-least-once delivery with duplicates as a known residual risk;
+  a Worker recurring job on Hangfire, with the outbox as the retry authority; no production dashboard; SuperAdmin-only
+  re-drive; least-privilege Worker identity; security messages keep their priority without bypassing any control.
+  Metadata retention (roadmap G4, LG-1) and the Worker audit actor (OB-60) are open. Details, open decisions and
+  production dependencies: [backend-architecture.md](backend-architecture.md) §8.1.
 
 ### 2.8 Platform Operations & Governance (Zones 4, 6, 8, 9 and operations)
 
