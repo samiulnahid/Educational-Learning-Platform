@@ -190,6 +190,16 @@ model and the read rules) are implemented without change. Files, schema details 
   the mocked content-workflow spec 24 passed (0 failed, 0 skipped each); the full frontend unit suite 408 passed
   before the F1–F3 test hardening; the C0 real-API spec was not rerun (PROJECT_STATUS "C0: Content governance" →
   "Frontend hardening").
+- **Repository transaction guard (2026-11-30; committed locally as `de48b9c403e6e1c7400426fd5a09471e115d3a22`,
+  `fix(content): enforce transaction guard before writes`; not yet pushed; backend only, no migration):** the
+  repository's `Update` helper received an already-started SQL task and only then checked for a transaction, so
+  outside `ITransactionRunner` an `UPDATE` could commit before the guard threw (no caller did this; a defence-in-depth
+  gap). `Update` now takes a statement factory and checks first, protecting `SubmitAsync`, `RetractAsync`,
+  `RequestRevisionAsync`, `ArchiveVersionAsync` and `ArchiveItemAsync`; the SQL, its conditions, the one-row check
+  and the lock order are unchanged. Evidence: five no-transaction tests failed before the fix and pass after it
+  (database unchanged), five positive controls pass, `ContentApiTests` 47 of 47 (L1 race 8 of 8), architecture tests
+  7 of 7, build 0 warnings. Review: PASS WITH FINDINGS, nothing Critical, High or Medium (PROJECT_STATUS "C0: Content
+  governance" → "Repository transaction guard").
 - **Real-API browser E2E (2026-11-29 UTC, i.e. 2026-11-30 local time; one isolated run):** `frontend/tests/e2e/integration/real-api-content.spec.ts`
   (committed in `5bdda6a`; untracked when it ran) passed **8 of 8** on a disposable stack: permissions and class scope, CSRF/Origin,
   author ≠ reviewer (AcademicAdmin and SuperAdmin), revision and supersede, withdrawal and restoration, archive
