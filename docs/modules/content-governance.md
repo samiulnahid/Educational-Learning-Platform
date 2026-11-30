@@ -190,8 +190,8 @@ model and the read rules) are implemented without change. Files, schema details 
   the mocked content-workflow spec 24 passed (0 failed, 0 skipped each); the full frontend unit suite 408 passed
   before the F1–F3 test hardening; the C0 real-API spec was not rerun (PROJECT_STATUS "C0: Content governance" →
   "Frontend hardening").
-- **Repository transaction guard (2026-11-30; committed locally as `de48b9c403e6e1c7400426fd5a09471e115d3a22`,
-  `fix(content): enforce transaction guard before writes`; not yet pushed; backend only, no migration):** the
+- **Repository transaction guard (2026-11-30; committed and pushed as `de48b9c403e6e1c7400426fd5a09471e115d3a22`,
+  `fix(content): enforce transaction guard before writes`, to GitHub `main`; backend only, no migration):** the
   repository's `Update` helper received an already-started SQL task and only then checked for a transaction, so
   outside `ITransactionRunner` an `UPDATE` could commit before the guard threw (no caller did this; a defence-in-depth
   gap). `Update` now takes a statement factory and checks first, protecting `SubmitAsync`, `RetractAsync`,
