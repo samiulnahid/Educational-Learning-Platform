@@ -110,7 +110,7 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
 
         // The version row is rewritten (no value changes) so its xmin token moves: a later save with the old token
         // is refused, like any other stale change.
-        await Update(db.Database.ExecuteSqlAsync(
+        await Update(() => db.Database.ExecuteSqlAsync(
             $"UPDATE content.versions SET state = state WHERE id = {versionId} AND state = 'Draft'", cancellationToken), "touch draft");
     }
 
@@ -127,19 +127,19 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
     }
 
     public Task SubmitAsync(Guid versionId, string requiredLanguageCode, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        Update(db.Database.ExecuteSqlAsync(
+        Update(() => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE content.versions SET state = 'Submitted', submitted_at = {at}, required_language_code = {requiredLanguageCode}
             WHERE id = {versionId} AND state = 'Draft'
             """, cancellationToken), "submit");
 
     public Task RetractAsync(Guid versionId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        Update(db.Database.ExecuteSqlAsync(
+        Update(() => db.Database.ExecuteSqlAsync(
             $"UPDATE content.versions SET state = 'Retracted', retracted_at = {at} WHERE id = {versionId} AND state = 'Submitted'",
             cancellationToken), "retract");
 
     public Task RequestRevisionAsync(Guid versionId, Guid decisionId, CancellationToken cancellationToken = default) =>
-        Update(db.Database.ExecuteSqlAsync(
+        Update(() => db.Database.ExecuteSqlAsync(
             $"UPDATE content.versions SET state = 'RevisionRequested', revision_decision_id = {decisionId} WHERE id = {versionId} AND state = 'Submitted'",
             cancellationToken), "request revision");
 
@@ -149,13 +149,13 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
         // 1. The current version leaves Published first (one Published per item is an immediate unique index).
         if (currentPublishedVersionId is { } current)
         {
-            await Update(db.Database.ExecuteSqlAsync(
+            await Update(() => db.Database.ExecuteSqlAsync(
                 $"UPDATE content.versions SET state = 'Superseded', superseded_at = {at} WHERE id = {current} AND item_id = {itemId} AND state = 'Published'",
                 cancellationToken), "supersede");
         }
 
         // 2. The approved version becomes Published with its approval decision (write-once).
-        await Update(db.Database.ExecuteSqlAsync(
+        await Update(() => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE content.versions SET state = 'Published', published_at = {at}, approval_decision_id = {decisionId}
             WHERE id = {versionId} AND item_id = {itemId} AND state = 'Submitted'
@@ -168,7 +168,7 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
     public async Task WithdrawAsync(Guid itemId, Guid versionId, Guid by, WithdrawalReasonCategory category, string reason, DateTimeOffset at, CancellationToken cancellationToken = default)
     {
         RequireTransaction();
-        await Update(db.Database.ExecuteSqlAsync(
+        await Update(() => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE content.versions
             SET state = 'Withdrawn', withdrawn_by = {by}, withdrawn_at = {at}, withdrawal_reason_category = {category.ToString()}, withdrawal_reason = {reason}
@@ -180,7 +180,7 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
     public async Task RestoreAsync(Guid itemId, Guid versionId, Guid decisionId, DateTimeOffset at, CancellationToken cancellationToken = default)
     {
         RequireTransaction();
-        await Update(db.Database.ExecuteSqlAsync(
+        await Update(() => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE content.versions SET state = 'Published', published_at = {at}, restore_decision_id = {decisionId}
             WHERE id = {versionId} AND item_id = {itemId} AND state = 'Superseded'
@@ -189,26 +189,31 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
     }
 
     public Task ArchiveVersionAsync(Guid versionId, Guid by, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        Update(db.Database.ExecuteSqlAsync(
+        Update(() => db.Database.ExecuteSqlAsync(
             $"UPDATE content.versions SET state = 'Archived', archived_by = {by}, archived_at = {at} WHERE id = {versionId} AND state IN ('Draft', 'Retracted')",
             cancellationToken), "archive version");
 
     public Task ArchiveItemAsync(Guid itemId, Guid by, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        Update(db.Database.ExecuteSqlAsync(
+        Update(() => db.Database.ExecuteSqlAsync(
             $"""
             UPDATE content.items SET status = 'Archived', archived_by = {by}, archived_at = {at}
             WHERE id = {itemId} AND status = 'Active' AND published_version_id IS NULL
             """, cancellationToken), "archive item");
 
     private Task MovePointerAsync(Guid itemId, Guid? versionId, CancellationToken cancellationToken) =>
-        Update(db.Database.ExecuteSqlAsync(
+        Update(() => db.Database.ExecuteSqlAsync(
             $"UPDATE content.items SET published_version_id = {versionId} WHERE id = {itemId} AND status = 'Active'",
             cancellationToken), "move pointer");
 
-    private Task Update(Task<int> statement, string what)
+    /// <summary>
+    /// Runs one write that must change exactly one row. The statement is passed as a factory so the transaction check
+    /// runs before it starts: outside a transaction nothing is sent to the database (a started statement would commit
+    /// on its own before the check could refuse it).
+    /// </summary>
+    private Task Update(Func<Task<int>> statement, string what)
     {
         RequireTransaction();
-        return ExpectOneAsync(statement, what);
+        return ExpectOneAsync(statement(), what);
     }
 
     private static async Task ExpectOneAsync(Task<int> statement, string what)

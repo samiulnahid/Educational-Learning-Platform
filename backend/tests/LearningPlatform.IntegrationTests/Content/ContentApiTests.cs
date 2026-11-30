@@ -1,10 +1,13 @@
 using System.Net;
+using System.Diagnostics;
+using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Content;
 using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Contracts.Common;
 using LearningPlatform.Contracts.Content;
 using LearningPlatform.Contracts.Identity;
 using LearningPlatform.Domain.Academic;
+using LearningPlatform.Domain.Content;
 using LearningPlatform.Domain.Identity;
 using LearningPlatform.IntegrationTests.Academic;
 using LearningPlatform.IntegrationTests.Infrastructure;
@@ -789,6 +792,132 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         var created = await CreateAsync(author, "Class", Class6);
         using var response = await _api.SendAsync(HttpMethod.Get, $"{Items}/{created.Item.Id}", author);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+    }
+
+    // ---------------------------------------------------------------- repository transaction guard (C0 follow-up)
+
+    /// <summary>The repository writes whose only transaction check ran inside <c>Update</c>, after their statement started.</summary>
+    public static TheoryData<string> GuardedWrites => new() { "Submit", "Retract", "RequestRevision", "ArchiveVersion", "ArchiveItem" };
+
+    /// <summary>
+    /// A content write must refuse to run outside <see cref="ITransactionRunner"/> before any SQL starts. Called without
+    /// a transaction, it throws and leaves the database exactly as it was: the target row and every content row. A
+    /// statement that started anyway would autocommit on its own, so the target row is watched for a while afterwards.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(GuardedWrites))]
+    public async Task Repository_GuardedWriteWithoutTransaction_ThrowsBeforeAnySql_AndChangesNothing(string write)
+    {
+        var target = await GuardTargetAsync(write);
+        var row = TargetRow(target);
+        var content = ContentSnapshot();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IContentItemRepository>();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunGuardedWrite(repository, target, CancellationToken.None));
+        Assert.Contains("must run inside ITransactionRunner", error.Message, StringComparison.Ordinal);
+
+        Assert.Equal(row, await TargetRowAfterSettlingAsync(target, row));
+        Assert.Equal(content, ContentSnapshot());
+    }
+
+    /// <summary>The positive control: the same write inside <see cref="ITransactionRunner"/> applies its change.</summary>
+    [Theory]
+    [MemberData(nameof(GuardedWrites))]
+    public async Task Repository_GuardedWriteInsideTransaction_AppliesTheChange(string write)
+    {
+        var target = await GuardTargetAsync(write);
+        var row = TargetRow(target);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IContentItemRepository>();
+        await scope.ServiceProvider.GetRequiredService<ITransactionRunner>()
+            .ExecuteAsync(token => RunGuardedWrite(repository, target, token));
+
+        Assert.NotEqual(row, TargetRow(target));
+        Assert.Equal(target.ExpectedState, TargetState(target));
+    }
+
+    /// <summary>The item or version a guarded write targets, prepared through the real API in the state the write needs.</summary>
+    private sealed record GuardTarget(string Write, Guid ItemId, Guid VersionId, Guid AuthorId, Guid DecisionId, string RequiredLanguage, string ExpectedState);
+
+    private async Task<GuardTarget> GuardTargetAsync(string write)
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var item = await CreateAsync(author, "Class", Class6);
+        if (write is "Retract" or "RequestRevision")
+        {
+            item = await ActAsync(author, item, null, "submit");
+        }
+        else if (write == "ArchiveItem")
+        {
+            item = await ActAsync(author, item, null, "archive"); // no open version, nothing published: archivable
+        }
+
+        var decision = Guid.Empty;
+        if (write == "RequestRevision")
+        {
+            // The RevisionRequested decision the new state refers to (the handler writes it in the same transaction).
+            decision = Guid.NewGuid();
+            await using var scope = factory.Services.CreateAsyncScope();
+            var repository = scope.ServiceProvider.GetRequiredService<IContentItemRepository>();
+            var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
+            await scope.ServiceProvider.GetRequiredService<ITransactionRunner>().ExecuteAsync(token => repository.InsertDecisionAsync(
+                new NewContentDecision(decision, Version(item, 1).Id, author.UserId, reviewer.UserId, ContentDecisionKind.RevisionRequested, "Add an example.", now),
+                token));
+        }
+
+        var expected = write switch
+        {
+            "Submit" => "Submitted",
+            "Retract" => "Retracted",
+            "RequestRevision" => "RevisionRequested",
+            "ArchiveVersion" or "ArchiveItem" => "Archived",
+            _ => throw new ArgumentOutOfRangeException(nameof(write), write, null),
+        };
+        return new GuardTarget(write, item.Item.Id, Version(item, 1).Id, author.UserId, decision, DefaultLanguage, expected);
+    }
+
+    private Task RunGuardedWrite(IContentItemRepository repository, GuardTarget target, CancellationToken token)
+    {
+        var at = factory.Services.GetRequiredService<TimeProvider>().GetUtcNow();
+        return target.Write switch
+        {
+            "Submit" => repository.SubmitAsync(target.VersionId, target.RequiredLanguage, at, token),
+            "Retract" => repository.RetractAsync(target.VersionId, at, token),
+            "RequestRevision" => repository.RequestRevisionAsync(target.VersionId, target.DecisionId, token),
+            "ArchiveVersion" => repository.ArchiveVersionAsync(target.VersionId, target.AuthorId, at, token),
+            "ArchiveItem" => repository.ArchiveItemAsync(target.ItemId, target.AuthorId, at, token),
+            _ => throw new ArgumentOutOfRangeException(nameof(target), target.Write, null),
+        };
+    }
+
+    /// <summary>The whole target row (item for an item write, version otherwise), as one hash.</summary>
+    private string TargetRow(GuardTarget target) => target.Write == "ArchiveItem"
+        ? _api.Db.Single($"SELECT md5(i::text) FROM content.items i WHERE id = '{target.ItemId}'")
+        : _api.Db.Single($"SELECT md5(v::text) FROM content.versions v WHERE id = '{target.VersionId}'");
+
+    private string TargetState(GuardTarget target) => target.Write == "ArchiveItem"
+        ? _api.Db.Single($"SELECT status FROM content.items WHERE id = '{target.ItemId}'")
+        : _api.Db.Single($"SELECT state FROM content.versions WHERE id = '{target.VersionId}'");
+
+    /// <summary>
+    /// The target row once a statement the call may have started has had time to autocommit: returned at the first
+    /// change, or after two seconds without one.
+    /// </summary>
+    private async Task<string> TargetRowAfterSettlingAsync(GuardTarget target, string before)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            var now = TargetRow(target);
+            if (now != before || watch.Elapsed > TimeSpan.FromSeconds(2))
+            {
+                return now;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
     }
 
     // ---------------------------------------------------------------- helpers
