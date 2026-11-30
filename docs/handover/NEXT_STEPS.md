@@ -75,8 +75,8 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 - **C0 follow-ups (2026-11-29):** a role with only content permissions has no navigation to content pages (the entry
   is on the academic pages, which need `academic.manage`); L1 soft deletes are guarded by the application reference
   check, not re-checked by the database; the submit-time default-language snapshot can lag a settings change by up to
-  60 seconds (approved C1); the review's Low findings and the missing tests (PROJECT_STATUS "C0: Content
-  governance"); the three deferred Defect A Low findings (test context cleanup, conflict wording, unsaved text when a
+  60 seconds (approved C1); the review's Low findings (PROJECT_STATUS "C0: Content governance"; the targeted
+  backend test gaps from the C0 audit are now covered); the three deferred Defect A Low findings (test context cleanup, conflict wording, unsaved text when a
   version leaves Draft); a complete `test:e2e:api` run with `real-api-content.spec.ts` (committed in `5bdda6a`; the
   run needs approval and a disposable stack); Defect B (not started). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
   Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
@@ -102,8 +102,10 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   (`test(content): add isolated real-api content coverage`); a complete `test:e2e:api` run with it is still open. **Targeted backend coverage (2026-11-30;
   committed in `1605679`):** two new `ContentApiTests` tests cover explicit Student and Marketing 403 calls on all 13 content
   endpoints and the "edition not active" refusal of publish and restore (filtered class: 29 passed, 0 failed,
-  0 skipped, on disposable Testcontainers). **Still not verified:** the L1-delete race (the L1 soft-delete guard
-  stays application-only; PROJECT_STATUS "C0: Content governance"). No Student content endpoint or Student
+  0 skipped, on disposable Testcontainers). **L1 delete versus content create (2026-11-30; uncommitted):** a
+  deterministic concurrency test (8 cases, both lock orders) passes; the filtered class 37 passed, 0 failed,
+  0 skipped. **Still open:** the L1 soft-delete guard stays application-only; a database-level guard is an owner
+  decision (PROJECT_STATUS "C0: Content governance"). No Student content endpoint or Student
   lesson access.
 - **Next, each only with its own approval:** by the approved plan, R (blocked as below); the C0 follow-ups; L2 once
   its gates below are met.

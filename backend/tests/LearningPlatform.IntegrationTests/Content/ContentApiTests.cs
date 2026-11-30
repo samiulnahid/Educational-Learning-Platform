@@ -10,6 +10,7 @@ using LearningPlatform.IntegrationTests.Academic;
 using LearningPlatform.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using static LearningPlatform.IntegrationTests.Academic.AcademicTestClient;
 
 namespace LearningPlatform.IntegrationTests.Content;
@@ -517,6 +518,164 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         }
     }
 
+    /// <summary>
+    /// L1 soft delete against content creation on the same anchor (review of 2026-11-30). A separate connection holds the
+    /// class lock both paths take first; the requests are started one after the other and each is seen waiting on that
+    /// lock (<see cref="AcademicTestClient.WaitForLockWaiterAsync"/>), so PostgreSQL's lock queue decides the order, not
+    /// timing. Whichever wins, no content is left on a deleted anchor.
+    /// </summary>
+    [Theory]
+    [InlineData("Subject", true)]
+    [InlineData("Subject", false)]
+    [InlineData("Chapter", true)]
+    [InlineData("Chapter", false)]
+    [InlineData("Topic", true)]
+    [InlineData("Topic", false)]
+    [InlineData("Subtopic", true)]
+    [InlineData("Subtopic", false)]
+    public async Task Concurrent_L1DeleteAndContentCreate_TheLockOrderDecides_AndNoContentIsLeftOnADeletedAnchor(string kind, bool createFirst)
+    {
+        var timeout = TimeSpan.FromSeconds(30);
+        var (author, _) = await TwoAdminsAsync(Class6);
+        GrantAcademicAdmin(Permissions.AcademicManage);
+        var anchor = NewDraftAnchor(kind);
+        var table = $"{kind.ToLowerInvariant()}s";
+        var column = $"{kind.ToLowerInvariant()}_id";
+        var version = _api.Db.Single($"SELECT xmin::text FROM academic.{table} WHERE id = '{anchor}'");
+        var itemsBefore = int.Parse(_api.Db.Single("SELECT count(*) FROM content.items"));
+        var createdBefore = int.Parse(AuditActions("content.item_created"));
+        var deletedBefore = int.Parse(AuditActions("academic.node_deleted"));
+
+        Task<HttpResponseMessage> StartCreate() => _api.SendAsync(HttpMethod.Post, Items, author, NewNote(kind, anchor));
+        Task<HttpResponseMessage> StartDelete() => _api.SendAsync(HttpMethod.Delete, $"/api/v1/academic/{table}/{anchor}?version={version}", author);
+
+        // This test owns every request it starts: each one is awaited (bounded) and its response disposed on every path, after
+        // the assertions on the success path. A request still running after the bound fails the test; on a failure path the
+        // original failure is kept and reported together with it.
+        var started = new List<Task<HttpResponseMessage>>();
+        try
+        {
+            await RaceAsync();
+        }
+        catch (Exception failure)
+        {
+            if (await FinishAndDisposeAsync(started, timeout) is > 0 and var running)
+            {
+                throw new AggregateException(failure, StillRunning(running, timeout));
+            }
+
+            throw;
+        }
+
+        if (await FinishAndDisposeAsync(started, timeout) is > 0 and var stillRunning)
+        {
+            throw StillRunning(stillRunning, timeout);
+        }
+
+        async Task RaceAsync()
+        {
+            await using (var holder = new NpgsqlConnection(factory.PostgresConnectionString))
+            {
+                await holder.OpenAsync();
+                var holding = await holder.BeginTransactionAsync();
+                try
+                {
+                    await using (var command = new NpgsqlCommand($"SELECT id FROM academic.classes WHERE id = '{Class6}' FOR NO KEY UPDATE", holder, holding))
+                    {
+                        await command.ExecuteNonQueryAsync();
+                    }
+
+                    started.Add(createFirst ? StartCreate() : StartDelete());
+                    await _api.WaitForLockWaiterAsync("academic.classes", timeout, minimum: 1);
+                    started.Add(createFirst ? StartDelete() : StartCreate());
+                    await _api.WaitForLockWaiterAsync("academic.classes", timeout, minimum: 2);
+                    Assert.All(started, request => Assert.False(request.IsCompleted, "Both requests must wait for the class lock."));
+
+                    await holding.CommitAsync();
+                }
+                finally
+                {
+                    // Releases the class lock on every path (an uncommitted holder is rolled back).
+                    await holding.DisposeAsync();
+                }
+            }
+
+            // The lock is released: both requests must finish within the bound. The delay is only that bound; it never
+            // orders the requests.
+            var both = Task.WhenAll(started);
+            Assert.True(await Task.WhenAny(both, Task.Delay(timeout)) == both, $"The two requests did not finish within {timeout} of the lock's release.");
+            var first = await started[0];
+            var second = await started[1];
+            var (createResponse, deleteResponse) = createFirst ? (first, second) : (second, first);
+            await AssertRaceOutcomeAsync(createResponse, deleteResponse);
+        }
+
+        async Task AssertRaceOutcomeAsync(HttpResponseMessage createResponse, HttpResponseMessage deleteResponse)
+        {
+            var referencing = _api.Db.Single($"SELECT count(*) FROM content.items WHERE {column} = '{anchor}'");
+            var isDeleted = _api.Db.Single($"SELECT is_deleted::text FROM academic.{table} WHERE id = '{anchor}'");
+            var nodeDeletedEvents = _api.Db.Single($"SELECT count(*) FROM audit.audit_logs WHERE action = 'academic.node_deleted' AND entity_id = '{anchor}'");
+
+            if (createFirst)
+            {
+                Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+                await AssertProblemAsync(deleteResponse, HttpStatusCode.UnprocessableEntity, "academic.node.referenced");
+                Assert.Equal(("false", "1", "0"), (isDeleted, referencing, nodeDeletedEvents));
+                Assert.Equal("1", _api.Db.Single(
+                    $"SELECT count(*) FROM audit.audit_logs WHERE action = 'content.item_created' AND entity_id IN (SELECT id::text FROM content.items WHERE {column} = '{anchor}')"));
+            }
+            else
+            {
+                Assert.Equal(HttpStatusCode.NoContent, deleteResponse.StatusCode);
+                await AssertProblemAsync(createResponse, HttpStatusCode.NotFound, ContentErrorCodes.AnchorNotFound);
+                Assert.Equal(("true", "0", "1"), (isDeleted, referencing, nodeDeletedEvents));
+            }
+
+            // Exactly one of the two operations took effect, once.
+            var expectedNewItems = createFirst ? 1 : 0;
+            Assert.Equal(itemsBefore + expectedNewItems, int.Parse(_api.Db.Single("SELECT count(*) FROM content.items")));
+            Assert.Equal(createdBefore + expectedNewItems, int.Parse(AuditActions("content.item_created")));
+            Assert.Equal(deletedBefore + (createFirst ? 0 : 1), int.Parse(AuditActions("academic.node_deleted")));
+
+            // The invariant, over every item: its anchor and every ancestor exist and are not soft-deleted.
+            Assert.Equal("0", _api.Db.Single(
+                "SELECT count(*) FROM content.items i " +
+                "WHERE content.anchor_class_id(i.anchor_kind, i.subject_id, i.chapter_id, i.topic_id, i.subtopic_id, i.class_id) IS DISTINCT FROM i.class_id"));
+        }
+    }
+
+    /// <summary>
+    /// Waits, up to <paramref name="timeout"/>, for every started request and disposes each response it produced. Never
+    /// throws (a failed request has no response to dispose). Returns how many requests are still running after the bound.
+    /// </summary>
+    private static async Task<int> FinishAndDisposeAsync(IReadOnlyList<Task<HttpResponseMessage>> requests, TimeSpan timeout)
+    {
+        var all = Task.WhenAll(requests);
+        await Task.WhenAny(all, Task.Delay(timeout));
+        if (all.IsFaulted)
+        {
+            _ = all.Exception; // observed: the failure itself is asserted (or reported) by the test
+        }
+
+        var running = 0;
+        foreach (var request in requests)
+        {
+            if (request.IsCompletedSuccessfully)
+            {
+                (await request).Dispose();
+            }
+            else if (!request.IsCompleted)
+            {
+                running++;
+            }
+        }
+
+        return running;
+    }
+
+    private static TimeoutException StillRunning(int running, TimeSpan timeout) =>
+        new($"{running} request(s) were still running {timeout} after the class lock was released; they would run into the next test.");
+
     [Fact]
     public async Task Concurrent_ArchiveItemAndCreateVersion_NeverLeaveAnOpenVersionOnAnArchivedItem()
     {
@@ -753,6 +912,27 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         _api.Db.Execute($"INSERT INTO academic.subjects (id, edition_id, class_id, code, display_order, created_at) VALUES ('{id}', '{edition}', '{classId}', '{code}', 1, now()); " +
             $"INSERT INTO academic.subject_translations (subject_id, language_code, name, created_at) VALUES ('{id}', 'bn', 'বিষয় {code}', now());");
         return id;
+    }
+
+    private string AuditActions(string action) => _api.Db.Single($"SELECT count(*) FROM audit.audit_logs WHERE action = '{action}'");
+
+    /// <summary>A never-published Draft L1 node of <paramref name="kind"/> in Class 6, with its Draft ancestors (deletable).</summary>
+    private Guid NewDraftAnchor(string kind)
+    {
+        var subject = _api.InsertSubject(Class6, $"C0R{Random.Shared.Next(10000, 99999)}");
+        if (kind == "Subject")
+        {
+            return subject;
+        }
+
+        var chapter = _api.InsertChild("chapters", "subject_id", subject);
+        if (kind == "Chapter")
+        {
+            return chapter;
+        }
+
+        var topic = _api.InsertChild("topics", "chapter_id", chapter);
+        return kind == "Topic" ? topic : _api.InsertChild("subtopics", "topic_id", topic);
     }
 
     private string AuditFloor() => _api.Db.Single("SELECT coalesce(max(occurred_at), '-infinity')::text FROM audit.audit_logs");
