@@ -120,6 +120,9 @@ public static class DependencyInjection
         services.AddScoped<Content.Items.ContentItemHandlers>();
         services.AddScoped<Content.Versions.ContentVersionHandlers>();
 
+        // G1 Email Outbox, S1: the transactional outbox (no email flow uses it yet; moving the flows is slice S5).
+        services.AddScoped<Notification.INotificationOutbox, Notification.NotificationOutbox>();
+
         return services;
     }
 }

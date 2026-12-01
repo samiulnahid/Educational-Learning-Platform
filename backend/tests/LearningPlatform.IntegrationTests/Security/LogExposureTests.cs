@@ -285,6 +285,77 @@ public sealed class LogExposureTests
         Assert.All(secrets, secret => Assert.DoesNotContain(secret, logs, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// G1 Email Outbox, S1: enqueueing an account-token email and opening its payload write neither the token, its
+    /// protected payload nor the recipient's address to the logs (every log event, including EF's SQL, captured).
+    /// </summary>
+    [Fact]
+    public async Task OutboxEnqueue_LeaksNoTokenPayloadOrAddressIntoTheLogs()
+    {
+        var originalOut = Console.Out;
+        var captured = new StringWriter();
+        var logging = new Dictionary<string, string>
+        {
+            ["Serilog__WriteTo__0__Name"] = "Console",
+            ["Serilog__MinimumLevel__Default"] = "Verbose",
+            ["Serilog__MinimumLevel__Override__Microsoft"] = "Debug",
+            ["Serilog__MinimumLevel__Override__Microsoft.EntityFrameworkCore.Database.Command"] = "Information",
+            ["Serilog__MinimumLevel__Override__System"] = "Debug",
+        };
+        Console.SetOut(TextWriter.Synchronized(captured));
+        foreach (var (name, value) in logging)
+        {
+            Environment.SetEnvironmentVariable(name, value);
+        }
+
+        var secrets = new List<string>();
+        int before;
+        try
+        {
+            var factory = new LogCaptureApiFactory();
+            await ((IAsyncLifetime)factory).InitializeAsync();
+            try
+            {
+                var account = await TestAccounts.CreateAsync(factory, SystemRoles.AcademicAdmin);
+                var token = System.Buffers.Text.Base64Url.EncodeToString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+                secrets.Add(token);
+                secrets.Add(account.Email);
+                before = captured.ToString().Length; // only what the outbox itself logs is examined
+
+                await using var scope = factory.Services.CreateAsyncScope();
+                var outbox = scope.ServiceProvider.GetRequiredService<Application.Notification.INotificationOutbox>();
+                await scope.ServiceProvider.GetRequiredService<ITransactionRunner>().ExecuteAsync(ct => outbox.EnqueueAccountTokenEmailAsync(
+                    new Application.Notification.AccountTokenEmail(Domain.Notification.OutboxMessageKind.PasswordReset, account.Id, token, factory.Clock.GetUtcNow().AddHours(1)), ct));
+
+                var payload = Convert.FromHexString(new TestDatabase(factory.PostgresConnectionString).Single(
+                    $"SELECT encode(protected_payload, 'hex') FROM notification.outbox_messages WHERE recipient_user_id = '{account.Id}'"));
+                secrets.Add(Convert.ToHexString(payload));
+                secrets.Add(Convert.ToHexString(payload).ToLowerInvariant());
+                secrets.Add(Convert.ToBase64String(payload));
+                var opened = scope.ServiceProvider.GetRequiredService<Application.Notification.IAccountTokenPayloadProtector>()
+                    .Unprotect(Domain.Notification.OutboxMessageKind.PasswordReset, account.Id, payload);
+                Assert.IsType<Application.Notification.TokenPayloadResult.Valid>(opened);
+            }
+            finally
+            {
+                await ((IAsyncLifetime)factory).DisposeAsync();
+            }
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+            foreach (var name in logging.Keys)
+            {
+                Environment.SetEnvironmentVariable(name, null);
+            }
+        }
+
+        var logs = captured.ToString()[before..];
+        Assert.Contains("notification.outbox_messages", logs, StringComparison.Ordinal); // the capture really saw the outbox SQL
+        Assert.Contains("identity.users", logs, StringComparison.Ordinal);
+        Assert.All(secrets, secret => Assert.DoesNotContain(secret, logs, StringComparison.Ordinal));
+    }
+
     private static async Task<HttpResponseMessage> Send(HttpClient client, HttpMethod method, string path, string cookies)
     {
         using var request = new HttpRequestMessage(method, path);

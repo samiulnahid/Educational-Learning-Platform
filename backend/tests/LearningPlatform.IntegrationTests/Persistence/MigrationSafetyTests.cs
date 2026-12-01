@@ -12,7 +12,7 @@ namespace LearningPlatform.IntegrationTests.Persistence;
 public sealed class MigrationSafetyApiFactory : ContainersApiFactory;
 
 /// <summary>
-/// Migration safety for the S1, L1, S4 and C0 migrations (approved S1.1 safeguard), only against disposable
+/// Migration safety for the S1, L1, S4, C0 and G1 (notification outbox) migrations (approved S1.1 safeguard), only against disposable
 /// containers: rolling back removes exactly the S1.1 objects and never touches the F4 localization
 /// tables, their data or their history row; the migration can be re-applied; and the idempotent
 /// deployment script can run twice.
@@ -29,6 +29,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string StudentDeclaredClassMigration = "20261119111027_Identity_StudentDeclaredClass";
     private const string ClassAccessMigration = "20261119114059_Identity_ClassAccess";
     private const string ContentInitialMigration = "20261128151522_Content_Initial";
+    private const string NotificationInitialMigration = "20261201013733_Notification_Initial";
 
     [Fact]
     public async Task RollbackToF4_RemovesOnlyS1Objects_KeepsF4Data_AndCanBeReapplied()
@@ -41,7 +42,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -49,6 +50,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'audit'"));
         Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'academic'"));
         Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'content'"));
+        Assert.False(await ExistsAsync("SELECT 1 FROM pg_namespace WHERE nspname = 'notification'"));
         Assert.False(await ExistsAsync("SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'content'"));
         Assert.False(await ExistsAsync("SELECT 1 WHERE to_regclass('platform.data_protection_keys') IS NOT NULL"));
         Assert.False(await ExistsAsync("SELECT 1 FROM pg_proc WHERE proname = 'reject_audit_log_change'"));
@@ -65,6 +67,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.Equal(["8"], await ListAsync("SELECT count(*)::text FROM academic.classes"));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_constraint WHERE conname = 'fk_items_published_version' AND condeferrable AND condeferred"));
         Assert.Equal(["3"], await ListAsync("SELECT count(*)::text FROM identity.permissions WHERE \"group\" = 'content'"));
+        Assert.True(await ExistsAsync("SELECT 1 WHERE to_regclass('notification.outbox_messages') IS NOT NULL"));
         Assert.Equal(["\"en\""], await ListAsync("SELECT value::text FROM platform.settings WHERE key = 'localization.default_language'"));
     }
 
@@ -86,7 +89,8 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["10"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["1"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'notification'", target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'student_profiles' AND column_name = 'declared_class_id' AND is_nullable = 'YES'",
             target));

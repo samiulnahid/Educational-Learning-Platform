@@ -1,0 +1,58 @@
+using LearningPlatform.Application.Notification;
+using LearningPlatform.Domain.Notification;
+using LearningPlatform.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace LearningPlatform.Infrastructure.Notification;
+
+/// <summary>
+/// <see cref="IOutboxMessageRepository"/> as explicit SQL statements in the caller's transaction (G1 Email Outbox, S1).
+/// Every method checks for that transaction first, so outside <c>ITransactionRunner</c> no statement is ever started
+/// (a started statement would commit on its own before a later check could refuse it).
+/// </summary>
+internal sealed class OutboxMessageRepository(AppDbContext db) : IOutboxMessageRepository
+{
+    public Task<int> CancelPendingAsync(
+        Guid recipientUserId, OutboxMessageKind kind, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        RequireTransaction();
+        return db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE notification.outbox_messages
+            SET status = 'Cancelled', protected_payload = NULL, status_changed_at = GREATEST({at}, created_at)
+            WHERE recipient_user_id = {recipientUserId} AND kind = {kind.ToString()} AND status = 'Pending'
+            """, cancellationToken);
+    }
+
+    public async Task AddAsync(OutboxMessage message, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        RequireTransaction();
+        if (message.Status != OutboxMessageStatus.Pending || message.LeaseUntil is not null || message.ProtectedPayload is null)
+        {
+            throw new InvalidOperationException("Only a new pending message with a payload and no lease can be inserted.");
+        }
+
+        var rows = await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO notification.outbox_messages
+                (id, kind, recipient_user_id, protected_payload, status, created_at, expires_at, status_changed_at,
+                 next_attempt_at, attempts, lease_until)
+            VALUES ({message.Id}, {message.Kind.ToString()}, {message.RecipientUserId}, {message.ProtectedPayload},
+                    {message.Status.ToString()}, {message.CreatedAt}, {message.ExpiresAt}, {message.StatusChangedAt},
+                    {message.NextAttemptAt}, {message.Attempts}, NULL)
+            """, cancellationToken);
+        if (rows != 1)
+        {
+            throw new InvalidOperationException($"Inserting an outbox message changed {rows} rows instead of one.");
+        }
+    }
+
+    private void RequireTransaction()
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Outbox writes must run inside ITransactionRunner.");
+        }
+    }
+}

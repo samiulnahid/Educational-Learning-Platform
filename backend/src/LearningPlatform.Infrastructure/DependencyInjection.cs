@@ -93,6 +93,14 @@ public static class DependencyInjection
         services.AddScoped<Application.Content.IContentReadQueries, Content.ContentReadQueries>();
         services.AddScoped<IAcademicReferenceCheck, Content.ContentAcademicReferenceCheck>();
 
+        // G1 Email Outbox, S1: outbox persistence and the purpose-bound token payload protection (no flow uses it yet).
+        // The recipient row lock is Identity's (module boundary): Notification never queries identity.users itself.
+        services.AddScoped<Application.Identity.Accounts.IAccountRowLock, Identity.Users.AccountRowLock>();
+        // The account-token format is Identity's too (stateless): Notification checks tokens through it.
+        services.AddSingleton<Application.Identity.AccountTokens.IAccountTokenFormat, Identity.AccountTokens.AccountTokenFormat>();
+        services.AddScoped<Application.Notification.IOutboxMessageRepository, Notification.OutboxMessageRepository>();
+        services.AddScoped<Application.Notification.IAccountTokenPayloadProtector, Notification.DataProtectionAccountTokenPayloadProtector>();
+
         // C.1a: the visible academic tree (Student browsing, level by level, scope in SQL).
         // C.1b: its Redis cache, only when StudentAcademicCache:Enabled is true (off by default). The generation token in
         // platform.settings is always maintained (every academic write rotates it), whether the cache is on or off.

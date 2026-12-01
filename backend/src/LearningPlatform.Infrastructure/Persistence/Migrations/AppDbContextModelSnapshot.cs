@@ -2012,6 +2012,99 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Notification.OutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<byte[]>("ProtectedPayload")
+                        .HasColumnType("bytea")
+                        .HasColumnName("protected_payload");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("StatusChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("status_changed_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_outbox_messages");
+
+                    b.HasIndex("RecipientUserId")
+                        .HasDatabaseName("ix_outbox_messages_recipient_user_id");
+
+                    b.HasIndex("NextAttemptAt", "Id")
+                        .HasDatabaseName("ix_outbox_messages_due")
+                        .HasFilter("status = 'Pending'");
+
+                    b.HasIndex("RecipientUserId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ux_outbox_messages_pending_per_recipient_kind")
+                        .HasFilter("status = 'Pending'");
+
+                    b.ToTable("outbox_messages", "notification", t =>
+                        {
+                            t.HasCheckConstraint("ck_outbox_messages_attempts", "attempts >= 0");
+
+                            t.HasCheckConstraint("ck_outbox_messages_expiry", "expires_at > created_at");
+
+                            t.HasCheckConstraint("ck_outbox_messages_kind", "kind IN ('PasswordReset', 'Invitation')");
+
+                            t.HasCheckConstraint("ck_outbox_messages_lease", "(status = 'Claimed') = (lease_until IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_outbox_messages_next_attempt_at", "next_attempt_at >= created_at");
+
+                            t.HasCheckConstraint("ck_outbox_messages_payload_by_status", "(status IN ('Pending', 'Claimed') AND protected_payload IS NOT NULL) OR (status IN ('Sent', 'Cancelled', 'Expired') AND protected_payload IS NULL) OR status = 'DeadLettered'");
+
+                            t.HasCheckConstraint("ck_outbox_messages_payload_length", "protected_payload IS NULL OR octet_length(protected_payload) BETWEEN 1 AND 512");
+
+                            t.HasCheckConstraint("ck_outbox_messages_status", "status IN ('Pending', 'Claimed', 'Sent', 'DeadLettered', 'Cancelled', 'Expired')");
+
+                            t.HasCheckConstraint("ck_outbox_messages_status_changed_at", "status_changed_at >= created_at");
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Platform.Language", b =>
                 {
                     b.Property<string>("Code")
@@ -2776,6 +2869,16 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_user_class_access_users_user_id_role_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Notification.OutboxMessage", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_outbox_messages_users_recipient_user_id");
                 });
 
             modelBuilder.Entity("LearningPlatform.Infrastructure.Identity.ApplicationUser", b =>
