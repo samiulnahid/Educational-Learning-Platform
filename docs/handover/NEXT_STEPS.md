@@ -1,6 +1,42 @@
-# Next Steps (updated 2026-11-30: G1 Email Outbox milestone technical design directions approved (documentation and design only; implementation not authorized); open decisions and production dependencies in `docs/architecture/backend-architecture.md` §8.1.5–8.1.6. Earlier, 2026-11-30: the C0 repository transaction guard (content writes check for a transaction before any SQL starts) is committed and pushed to GitHub `main` as `de48b9c` (documented in `5d8b62e`); `ContentApiTests` 47 of 47. Earlier, 2026-11-30: the C0 frontend hardening (Defect B, Restore hidden on archived items, Defect A L1–L3) is committed and pushed as `a20f2b3`; content unit tests 33 of 33 and the mocked content-workflow spec 24 of 24; the C0 real-API spec was not rerun. Earlier, 2026-11-30: the complete real-API suite `npm run test:e2e:api` passed 50 of 50 on a disposable stack with the sign-in fix `0364e6f`, committed and pushed (local `main`, `origin/main` and GitHub `main` at `0364e6f`). Earlier, 2026-11-30: the shared real-API disposable-target guard is committed in `ecd2419` (guard unit tests 32 of 32). Earlier, 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is committed in `5bdda6a`. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
+# Next Steps (updated 2026-12-01: G1 Email Outbox milestone slice S1 (outbox persistence and payload protection) implemented 2026-12-01, committed as `8b56c76` and pushed to `origin/main`; its migration is not applied to the local Development database; S2 not authorized; see `docs/architecture/backend-architecture.md` §8.1.8. Earlier, 2026-11-30: G1 Email Outbox milestone technical design directions approved (documentation and design only; implementation not authorized); open decisions and production dependencies in `docs/architecture/backend-architecture.md` §8.1.5–8.1.6. Earlier, 2026-11-30: the C0 repository transaction guard (content writes check for a transaction before any SQL starts) is committed and pushed to GitHub `main` as `de48b9c` (documented in `5d8b62e`); `ContentApiTests` 47 of 47. Earlier, 2026-11-30: the C0 frontend hardening (Defect B, Restore hidden on archived items, Defect A L1–L3) is committed and pushed as `a20f2b3`; content unit tests 33 of 33 and the mocked content-workflow spec 24 of 24; the C0 real-API spec was not rerun. Earlier, 2026-11-30: the complete real-API suite `npm run test:e2e:api` passed 50 of 50 on a disposable stack with the sign-in fix `0364e6f`, committed and pushed (local `main`, `origin/main` and GitHub `main` at `0364e6f`). Earlier, 2026-11-30: the shared real-API disposable-target guard is committed in `ecd2419` (guard unit tests 32 of 32). Earlier, 2026-11-30: the C0 real-API browser spec `real-api-content.spec.ts` passed 8 of 8 in one isolated disposable-stack run; the spec is committed in `5bdda6a`. Earlier, 2026-11-29: the C0 Defect A fix committed and pushed as `ce08f44`; C0 content governance committed and pushed (`52532ae`) and migrated locally (10 migrations, 0 pending); C.1b committed and pushed as `5c039d0`, off by default. Earlier, 2026-11-28: Student academic browsing (C.1a, C.1c, C.1d) implemented and verified, merged into `main` through PR #2 (merge commit `a7212dc`); C.1b (the Redis cache) implemented and verified on 2026-11-28 (committed later that day as `5c039d0`) and off by default; free preview lessons not started. Earlier: L1 merged; S4, OB-59 and Next.js 16.4.6 merged into `main` at `4ad8bc1`; all 9 migrations applied locally; D-1 closed by owner waiver; OB-56 approved 2026-11-25: reconciled plan, R and C next)
 
 _First written at the S1 pause (2026-11-07); updated to the verified state of 2026-11-11. Every step needs the project owner's **fresh, explicit approval** before it starts. One step at a time: run it, report, wait. "Confirmed" = recorded in the approved documents or verified. "Recommendation" = a proposal that still needs approval. Full evidence for each step: [PROJECT_STATUS.md](../../PROJECT_STATUS.md), section "S1.8b"._
+
+## 0. Restart point (2026-12-01): G1 Email Outbox milestone, slice S1 complete
+
+"G1" is the roadmap milestone G1 Email Outbox (not the S2.8 deployment decision G1); "slice S1" is its first slice
+(not the Security Zone S1). Full record: `docs/architecture/backend-architecture.md` §8.1.8 and PROJECT_STATUS
+"G1 Email Outbox milestone, slice S1".
+
+- **Source control:** branch `main`. `8b56c76` `feat(notification): implement G1 outbox S1` (27 backend source,
+  migration and test files; parent `b285455`), then the documentation commit `docs(notification): record G1 outbox S1
+  completion` (6 Markdown files, this handover included). Both pushed to `origin/main` without force on 2026-12-01.
+- **State:** S1 (outbox persistence and payload protection, with the review corrections M1, M2 and Option B) is
+  implemented, documented, committed and pushed. No email flow uses the outbox. **The S1 migration
+  `20261201013733_Notification_Initial` is NOT applied to the local Development database** (applied only to
+  disposable Testcontainers). **S2 has not started and is not authorized.**
+- **Tests (2026-12-01, separate runs, never added together):** final run before the commit: `dotnet build
+  -warnaserror` 0 warnings, 0 errors; unit 870/870; focused S1 integration including the model-drift tests 56/56;
+  integration regression (Worker composition, account email, password reset, invitations, log exposure, email
+  configuration, account token store, Identity core services) 173/173. Earlier the same day: focused 53/53 and the
+  final read-only audit (model drift, boundary, token format) 19/19.
+- **Open findings, S2 prerequisites:** **L1:** classify the non-cryptographic exceptions that `Unprotect` lets
+  propagate (retry or permanent). **L2:** remove the token from the record equality and hash codes of
+  `AccountTokenEmail` and `TokenPayloadResult.Valid`. Also Low: the Notification boundary scan does not cover every
+  dependency form (attributes, local variable types, generic constraints, events, some generic method arguments,
+  `calli`).
+- **First recommended task:** review and resolve L1 and L2 (each with its own approval), then prepare a **read-only**
+  S2 readiness assessment for separate approval.
+- **Not authorized (each needs its own approval):** applying the S1 migration to the local Development database; S2
+  implementation; any later slice (S3–S7), including moving the invitation and reset flows (S5, also needs the G1-7
+  approval).
+- **Resume:** `git switch main`, `git pull --ff-only`, `git log --oneline -3` (the S1 code and documentation commits
+  on top of `b285455`) and `git status` (clean). Start Docker Desktop only when a task needs it. Backend checks from
+  `backend/`: `dotnet build -warnaserror`, `dotnet test tests/LearningPlatform.UnitTests`, and integration tests only
+  on disposable Testcontainers (`TESTCONTAINERS_RYUK_DISABLED=true` for the test process). The project's Docker
+  containers (`learning-platform-postgres-1`, `-redis-1`, `-pgadmin-1`) were stopped and their volumes kept. Neither
+  starting them nor running the API applies a migration (no startup migration exists in `backend/src`); applying the
+  S1 migration locally is a separate, explicitly approved step.
 
 ## 1. S1.8b sequence
 
@@ -132,7 +168,9 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   architecture tests 7 of 7; build 0 warnings. Independent review: PASS WITH FINDINGS (no Critical, High or Medium;
   the Low settling-window note is informational). No Student content endpoint or Student
   lesson access.
-- **Next, each only with its own approval:** by the approved plan, R (blocked as below); G1 Email Outbox (design directions approved 2026-11-30; each implementation slice needs
+- **Next, each only with its own approval:** by the approved plan, R (blocked as below); G1 Email Outbox (design directions approved 2026-11-30; slice S1 implemented 2026-12-01, committed
+  as `8b56c76` and pushed; applying its migration locally needs a separate approval; S2 needs its own
+  approval and must first resolve the S1 findings L1 and L2 (backend-architecture.md §8.1.8); each later slice needs
   its own approval and the decisions open in backend-architecture.md §8.1.5); the C0 follow-ups; L2 once
   its gates below are met.
   - **L2:** needs the open file-storage decision OB-61, recorded 2026-11-28 (no provider selected; L2 not authorized),

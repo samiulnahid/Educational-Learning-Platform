@@ -419,22 +419,25 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 
 - **The API** enqueues jobs only (as a Hangfire client).
 - **The Worker** hosts the Hangfire server and recurring jobs.
-- **Email outbox (required before a production email provider, S1.4b decision 10):** use cases write the message to an outbox in the same transaction as the token, and the Worker delivers it with retries. S1.4 sends synchronously after the commit, which is acceptable only with the Development (log-only) sender. Not implemented yet.
+- **Email outbox (required before a production email provider, S1.4b decision 10):** use cases write the message to an outbox in the same transaction as the token, and the Worker delivers it with retries. S1.4 sends synchronously after the commit, which is acceptable only with the Development (log-only) sender. Only the outbox's persistence and payload protection exist (G1 Email Outbox slice S1, §8.1.8: committed as `8b56c76`; its migration is not applied to any persistent database); delivery is not implemented and no flow uses the outbox yet.
 - Storage: PostgreSQL (`hangfire` schema).
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30; documentation and design only, implementation not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30) and slice S1 (implemented 2026-12-01, committed as `8b56c76`; later slices not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
 proxy trust, HSTS, configuration checklist). In this section, "backup/DR milestone" means roadmap G3 and
 "terms/privacy milestone" means roadmap G4.
 
-**Status.** The owner approved the directions below for documentation and design. **This does not authorize
-implementation**: every implementation slice needs its own approval. Nothing is implemented: no outbox table,
-dispatcher, Hangfire package, `hangfire` schema or `notification` schema (planned, not yet created), configuration or
-contract change exists. Current state (verified 2026-11-30): account emails (invitation, password reset) are sent
+**Status.** The owner approved the directions below for documentation and design; every implementation slice needs
+its own approval. **Slice S1** (outbox persistence and payload protection) was approved and implemented on 2026-12-01,
+with the review corrections M1, M2 and Option B (§8.1.8), committed as `8b56c76` and pushed to `origin/main`. Its
+migration (`20261201013733_Notification_Initial`) has been applied only to disposable test containers, **not** to the
+local Development database or any other persistent database. Nothing beyond S1 is
+implemented: no dispatcher, Hangfire package, `hangfire` schema, configuration or contract change exists, and no email
+flow uses the outbox. Current state of the flows (verified 2026-11-30, unchanged by S1): account emails (invitation, password reset) are sent
 synchronously after the token's transaction commits (`InvitationDelivery`, `RequestPasswordResetHandler`); only the
 Development (log-only) and Disabled senders exist (D6); the Worker is a plain host with no jobs and no health endpoint;
 Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means the email was **delivered**.
@@ -452,7 +455,7 @@ Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means 
 | G1-7 | API response semantics | `InvitationResponse.EmailSent` currently means **delivered** and must **not** silently change to "queued" when the flows move to the outbox. Moving the flows (slice S5) and any change of response semantics need a separate owner approval first; **no response-contract change is authorized now**. The direction remains queued / accepted semantics, after the consumers are inspected (verified 2026-11-30: the frontend has only the generated type in `frontend/src/lib/api/schema.ts` and no UI that reads it). |
 | G1-8 | Audit actor | Worker events are designed with a system actor identity and a message / job correlation id. **The final audit schema and implementation depend on OB-60** (open). Existing audit requirements are never bypassed. |
 | G1-9 | Data Protection | Only the **API** creates Data Protection keys. The Worker calls `DisableAutomaticKeyGeneration()` and has **read-only** access to `platform.data_protection_keys`. Both hosts use the same application name (`LearningPlatform`, `DataProtectionSetup`) and a securely provisioned certificate set. Account-token payloads use a versioned, purpose-bound protector whose protection lifetime does not exceed the token's expiry. The Worker **fails closed** if it cannot read or use the intended key ring or certificate, and its readiness check verifies key-ring access. A decryption failure is not retried, exposes no sensitive detail, makes re-drive impossible, and the unusable payload is purged (§8.1.2). |
-| G1-10 | Dispatch-time validity and recipient lookup | Before sending, the Worker decrypts the token, hashes it with the existing mechanism (`OpaqueToken.HashOf`) and verifies that the matching account-token record still exists and is valid for the intended purpose: not expired, not consumed, not superseded or revoked, and the account still eligible. Otherwise the message is cancelled and purged: a stale link is never sent. Recipient details are **looked up at dispatch** (the minimum needed), not stored as a PII snapshot in the outbox: less personal data at rest and current details, in exchange for minimal read access to identity data (G1-6), granted to exactly what the implementation needs. No column-level design is implied here. |
+| G1-10 | Dispatch-time validity and recipient lookup | Before sending, the Worker decrypts the token and, only through Identity-owned Application interfaces (the token format through `IAccountTokenFormat`; the record lookup through an Identity interface designed in S2), has Identity hash it with its existing mechanism and verify that the matching account-token record still exists and is valid for the intended purpose: not expired, not consumed, not superseded or revoked, and the account still eligible. Otherwise the message is cancelled and purged: a stale link is never sent. Recipient details are **looked up at dispatch** (the minimum needed), not stored as a PII snapshot in the outbox: less personal data at rest and current details, in exchange for minimal read access to identity data (G1-6), granted to exactly what the implementation needs. No column-level design is implied here. |
 | G1-11 | Delivery guarantee | Delivery is **at least once, not exactly once**. Claims, leases, `FOR UPDATE SKIP LOCKED` and idempotent state changes stop two workers from processing the same active claim, but cannot guarantee exactly-once delivery across the provider / database boundary. Example: the provider accepts an email, then the Worker stops before recording `Sent`; after the lease expires the message is retried and the recipient may get it twice. A message is never marked `Sent` before the provider has confirmed acceptance; provider calls run outside database transactions; a provider's idempotency support is used if the selected provider (D6) has it, but is not assumed. Duplicate delivery is an accepted residual risk and design limitation. |
 | G1-12 | Dispatch trigger | A **recurring Worker job** polls the outbox, initially about once a minute. The API is **not** a Hangfire client initially and has no Hangfire storage access. An API wake-up may be considered later only if measured latency requires it, with a separate design approval. Overlapping runs must be safe through database claims and leases. The scheduling granularity the selected Hangfire version actually supports is verified before implementation. |
 | G1-13 | Hangfire dashboard | **No dashboard in production** initially. Development only, local only, explicitly enabled by configuration; no production dashboard hosted in the API. Job arguments and dashboard-visible data hold no secrets, tokens or message payloads. |
@@ -462,7 +465,7 @@ Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means 
 | G1-17 | Security-message priority | As in [business-modules.md](business-modules.md) §2.7, security and account messages take priority over other notifications. Priority never bypasses recipient throttling, expiry, token validity, authorization, retry limits or account isolation. No priority values or scheduling algorithm are decided yet. |
 | G1-18 | Packages (candidates, **not approved**) | `Hangfire.Core`, `Hangfire.NetCore` (the generic-host server for the non-web Worker) and `Hangfire.PostgreSql`. `Hangfire.AspNetCore` is not needed under this design (the API neither hosts a dashboard nor acts as a Hangfire client). **Prerequisites before package approval:** exact versions, licence review, Npgsql dependency compatibility, .NET 10 validation, and a maintenance and security review. **No package installation is authorized.** |
 
-#### 8.1.2 Message lifecycle (approved semantics; state names are illustrative, no schema is designed yet)
+#### 8.1.2 Message lifecycle (approved semantics; slice S1 adopted these six names as the stored statuses, §8.1.8)
 
 - **Pending:** waiting for its next attempt.
 - **Claimed:** held by one dispatcher under a lease; when the lease expires it can be claimed again (G1-11).
@@ -538,6 +541,131 @@ re-drive is.
 - Re-drive: SuperAdmin only (403 for every other role, 404 for unknown ids), refused when expired or purged,
   idempotent, audited in the same transaction, rate-limited.
 - The restricted Worker role is enough; no real email is ever sent in tests.
+
+#### 8.1.8 Slice S1: outbox persistence and payload protection (implemented 2026-12-01; committed as `8b56c76`)
+
+**Scope and state.** Approved as slice S1 only, with these decisions: all six statuses of §8.1.2; the 68-byte
+envelope (option A) with the recipient UUID in RFC 9562 big-endian order; a 1–512 byte payload limit (above 256 bytes
+is an early warning); a Pending-only unique index plus the recipient row lock inside enqueue; a full
+`recipient_user_id` index; a due index on `(next_attempt_at, id)`; a required `status_changed_at`; the three
+scheduling and lease columns; a cross-schema foreign key with `RESTRICT`; only the `PasswordReset` and `Invitation`
+kinds; tests on disposable Testcontainers only. **Not done and not authorized:** applying the migration to the local
+Development database or any persistent database, S2 and later slices, moving the invitation and reset flows (S5),
+any contract, frontend, Worker, Data Protection configuration or package change. The code and tests are committed as
+`8b56c76` (`feat(notification): implement G1 outbox S1`).
+
+**Domain** (`Domain/Notification`): `OutboxMessageKind` (`PasswordReset`, `Invitation`); `OutboxMessageStatus`
+(`Pending`, `Claimed`, `Sent`, `DeadLettered`, `Cancelled`, `Expired`); `OutboxMessage` (UUID v7 id;
+`OutboxMessage.ForAccountToken` creates a `Pending` message due at once, with no attempts and no lease, and refuses an
+unknown kind, an empty recipient, a payload outside 1–512 bytes or an expiry not after its creation). There is no
+`Cancel()` method: cancelling is one SQL statement in the repository.
+
+**Table `notification.outbox_messages`** (migration `20261201013733_Notification_Initial`): `id`, `kind`,
+`recipient_user_id`, `protected_payload` (`bytea`, nullable), `status`, `created_at`, `expires_at`,
+`status_changed_at`, `next_attempt_at`, `attempts`, `lease_until` (nullable) and `xmin` as the row version. No column
+has a default. The database enforces the rules whatever writes the rows:
+
+| Rule | Constraint or index |
+|---|---|
+| Kind and status are one of the approved values | `ck_outbox_messages_kind`, `ck_outbox_messages_status` |
+| `expires_at > created_at`; `status_changed_at >= created_at`; `next_attempt_at >= created_at`; `attempts >= 0` | `ck_outbox_messages_expiry`, `ck_outbox_messages_status_changed_at`, `ck_outbox_messages_next_attempt_at`, `ck_outbox_messages_attempts` |
+| Payload NULL or 1–512 bytes | `ck_outbox_messages_payload_length` |
+| Payload present for `Pending` and `Claimed`; purged (NULL) for `Sent`, `Cancelled` and `Expired`; either for `DeadLettered` (kept only while re-drive is possible, §8.1.2) | `ck_outbox_messages_payload_by_status` |
+| A lease exactly when `Claimed` | `ck_outbox_messages_lease` |
+| At most one `Pending` message per recipient and kind | `ux_outbox_messages_pending_per_recipient_kind` (unique, `WHERE status = 'Pending'`) |
+| Recipient lookups; due messages | `ix_outbox_messages_recipient_user_id`; `ix_outbox_messages_due (next_attempt_at, id) WHERE status = 'Pending'` |
+| The recipient is an account and cannot be deleted while referenced | `fk_outbox_messages_users_recipient_user_id` → `identity.users (id)`, `ON DELETE RESTRICT` |
+
+`Down` drops the table and then the schema (`RESTRICT`). It destroys every queued message, so once a flow enqueues
+(slice S5) a production rollback must not use it.
+
+**Enqueue** (`Application/Notification`): `INotificationOutbox.EnqueueAccountTokenEmailAsync(AccountTokenEmail)`
+(`NotificationOutbox`) runs in the caller's transaction and, in this order:
+1. locks the recipient's account row through Identity's `IAccountRowLock` (the lock order of the account-token flows:
+   the user row first); a missing or soft-deleted account is refused before the token is protected;
+2. reads the time from `TimeProvider` **only after the lock is held** (review M1), so a request that waited never uses
+   a time from before a message committed while it waited;
+3. protects the token (`IAccountTokenPayloadProtector`);
+4. cancels the recipient's earlier `Pending` message of the same kind and purges its payload (supersession), with
+   `status_changed_at = GREATEST(@at, created_at)` (review M1), so a message stamped by a clock that runs ahead can
+   never break `ck_outbox_messages_status_changed_at`;
+5. inserts the new `Pending` message.
+
+Every repository method and the row lock check for the transaction **before any SQL** and refuse outside
+`ITransactionRunner`; all SQL is parameterised. If the transaction rolls back, all of it does: an earlier valid email
+is never lost without its replacement.
+
+**Payload envelope** (`Infrastructure/Notification/DataProtectionAccountTokenPayloadProtector`): ASP.NET Core Data
+Protection with the purpose `LearningPlatform.Notification.AccountTokenPayload.v1` and the message kind as a
+sub-purpose, so a payload of one kind never opens as another. The plaintext is a fixed 68-byte envelope, version 1:
+`[0]` version `0x01`; `[1..8]` the expiry as UTC ticks, big-endian; `[9..24]` the recipient id in RFC 9562 big-endian
+order; `[25..67]` the 43-character token. Measured protected size: 164 bytes. Opening fails closed: anything that does
+not decrypt or parse exactly, or names another recipient, is `Invalid`; a payload past its expiry is `Expired`; no
+exception text, bytes or token are exposed. Plaintext buffers are cleared after use (the token string itself cannot
+be). `AccountTokenEmail` and `TokenPayloadResult.Valid` redact the token from `ToString()`.
+
+**Module boundaries** (review M2 and Option B). Notification uses Identity only through Identity-owned Application
+interfaces:
+- `IAccountRowLock.LockExistingAccountAsync` (`Application/Identity/Accounts`), implemented by
+  `Infrastructure/Identity/Users/AccountRowLock` (`SELECT … FROM identity.users WHERE id = … AND is_deleted = false
+  FOR UPDATE`). Notification never queries `identity.users` itself.
+- `IAccountTokenFormat.IsWellFormed` (`Application/Identity/AccountTokens`), implemented by
+  `Infrastructure/Identity/AccountTokens/AccountTokenFormat` with Identity's existing check (`OpaqueToken.HashOf`).
+  Its semantics are unchanged; it fails closed for `null` and malformed values, clears the computed hash in a
+  `finally` block and is registered as a stateless singleton. `OpaqueToken` stays `internal` to Identity's
+  Infrastructure.
+
+The dependency direction is `Infrastructure.Notification` → Identity's Application interfaces ←
+`Infrastructure.Identity`; Identity references nothing in Notification. The recipient foreign key in the EF
+configuration (`Persistence/Configurations/Notification`, `HasOne<ApplicationUser>()`) is shared persistence mapping,
+like the other cross-schema foreign keys, not a feature-module dependency.
+
+**G1-10 clarification (2026-12-01).** G1-10 first read "the Worker … hashes it with the existing mechanism
+(`OpaqueToken.HashOf`)". It now states the approved boundary: Identity's Infrastructure alone owns and calls
+`OpaqueToken.HashOf`; Notification and the Worker validate the token format through `IAccountTokenFormat` and reach
+the account-token record check through an Identity-owned Application interface, which is part of the S2 design. The
+token-format and validity semantics are unchanged; nothing else in G1-10 changed.
+
+**Tests.** Unit: the entity's rules; the enqueue order (lock, time, protect, cancel, insert) and the time read after
+the lock; token redaction; three architecture tests (`NotificationModuleBoundaryTests`: Notification's Application
+layer uses exactly one Identity type, `IAccountRowLock`; the repository has no lock of its own; no Notification source
+file names the `identity` schema in SQL). Integration (disposable Testcontainers): enqueue, rollback, no SQL at all
+outside a transaction, unknown recipient, supersession and purge; concurrency serialized by the row lock; the M1
+lock-wait test (a raw connection holds the row lock, the enqueue waits with the clock frozen at T0, and a newer
+`Pending` message stamped T1 is committed meanwhile; the enqueue succeeds, uses T1, and cancels and purges that
+message); the M1 clock-skew test (a message stamped by a clock 10 minutes ahead is cancelled with
+`status_changed_at = created_at`); the envelope layout and a known UUID vector, purpose and kind isolation, tampering,
+crafted and mixed-endian envelopes, expiry and `Protect` refusals; every schema constraint, index and the `RESTRICT`
+foreign key; migration rollback, re-apply and the idempotent script; no token, payload or address in the logs;
+`IAccountTokenFormat` (valid, `null` and malformed values, and its DI registration); and
+`NotificationInfrastructureBoundaryTests`, which scans every type in `Infrastructure.Notification` (including
+compiler-generated ones) for any use of an `Infrastructure.Identity` type in base types, interfaces, fields,
+properties, method and constructor signatures and IL operands, with a positive control. Each M1 test, and the boundary
+scan, was shown to fail when its fix was temporarily undone.
+
+**Verification (2026-12-01; separate runs, not one combined run):** `dotnet build -warnaserror` 0 warnings, 0 errors;
+unit suite 870/870; focused integration suite (Notification, schema, migration safety, token format, boundary) 53/53;
+integration regression suite (Worker composition, account email, password reset and its limits, invitations and
+their limits, log exposure, email configuration, account token store, Identity core services) 173/173; in the final
+read-only audit, the model-drift, boundary and token-format tests 19/19. Final run before the commit (same day,
+separate runs): build 0 warnings, 0 errors; unit 870/870; focused integration including the model-drift tests
+56/56; integration regression 173/173.
+
+**Open findings (none Critical, High or Medium):**
+- **L1 (S2 prerequisite):** `Unprotect` turns only `CryptographicException` into `Invalid`; other exceptions (for
+  example a key ring that cannot be loaded) propagate. That is right for transient failures, but S2 must classify them
+  (retry or permanent) before the dispatcher relies on it.
+- **L2 (S2 prerequisite):** `AccountTokenEmail` and `TokenPayloadResult.Valid` redact the token from `ToString()`,
+  but their compiler-generated equality and hash codes include it; this must be addressed before S2 logs, compares or
+  keys on these records.
+- **Low, boundary-scan coverage:** the scan does not inspect custom attributes, local variable types, generic
+  constraints, events, generic method type arguments that appear in neither the parameters nor the return type, or
+  `calli` signatures. It covers the realistic forms, including the original breach, but it does not prove the absence
+  of every possible dependency form.
+- **Informational:** the token string cannot be cleared from memory; the clearing of the format check's hash is
+  verified by reading the code, since it cannot be observed from outside; the payload protector is registered as
+  scoped although it is stateless; a failing test may print a throwaway test token; the integration tests' command
+  counter could fail falsely (never pass falsely) if Data Protection reads its key ring inside the measured window.
 
 ## 9. C# Coding Conventions
 
