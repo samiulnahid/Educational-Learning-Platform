@@ -424,7 +424,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`) and slice S2 (implemented 2026-12-03, not committed; later slices not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`) and slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed; later slices not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -436,8 +436,10 @@ its own approval. **Slice S1** (outbox persistence and payload protection) was a
 with the review corrections M1, M2 and Option B (§8.1.8), committed as `8b56c76` and pushed to `origin/main`. Its
 migration (`20261201013733_Notification_Initial`) has been applied only to disposable test containers, **not** to the
 local Development database or any other persistent database. **Slice S2** (the dispatcher core, §8.1.10) was
-authorized and implemented on 2026-12-03; it is **not committed**, and its migration
-(`20261203104514_Notification_Dispatch`) has likewise been applied only to disposable test containers. Nothing beyond
+authorized, implemented and verified on 2026-12-03; it is committed as `802838dd1842e1ffb444e61d53d0d368d483d02f` and
+pushed to `origin/main` (local `main` and `origin/main` synchronized), and its migration
+(`20261203104514_Notification_Dispatch`) has likewise been applied only to disposable test containers, **not** to the
+local Development database. Nothing beyond
 S2 is implemented: nothing schedules the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no
 configuration or contract changed, and no email flow uses the outbox. Current state of the flows (verified 2026-11-30,
 unchanged by S1 and S2): account emails (invitation, password reset) are sent
@@ -788,12 +790,14 @@ outcome; `Invalid` dead-letters with the payload kept. S2 reuses nothing across 
   non-reversible fingerprint with documented purpose and retention, never the raw key id); circuit-breaker and alert
   thresholds are set by the owner (OB-55), not invented.
 
-#### 8.1.10 Slice S2: dispatcher core (implemented 2026-12-03; not committed)
+#### 8.1.10 Slice S2: dispatcher core (implemented and verified 2026-12-03; committed as `802838d` and pushed)
 
 **Status and scope.** Authorized by the owner on 2026-12-03 after the read-only design brief, the correctness
 assessment and the final freeze validation; implemented the same day in two passes (schema, enqueue, repositories and
-Identity check; then the dispatcher). **Not committed or pushed.** The migration `20261203104514_Notification_Dispatch`
-has been applied only to disposable Testcontainers databases, never to the local Development database. **Not in S2 and
+Identity check; then the dispatcher), and verified. **Committed** on `main` as
+`802838dd1842e1ffb444e61d53d0d368d483d02f` and **pushed** to `origin/main`; local `main` and `origin/main` are
+synchronized. The migration `20261203104514_Notification_Dispatch` has been applied only to disposable Testcontainers
+databases and has **not** been applied to the local Development database. **Not in S2 and
 not authorized:** scheduling (Hangfire, a Worker job, S4), moving the invitation and reset flows (S5), re-drive (S6),
 production items (S7), backoff with jitter, configurable limits, metrics and alerts (S3), any audit event (OB-60), any
 API, contract, frontend, Worker, configuration or package change.
