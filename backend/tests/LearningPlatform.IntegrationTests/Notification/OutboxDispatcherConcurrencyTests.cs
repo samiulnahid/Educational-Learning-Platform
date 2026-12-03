@@ -147,7 +147,7 @@ public sealed class OutboxDispatcherConcurrencyTests : IClassFixture<OutboxDispa
 
         var takeover = Task.Run(() => InTransactionAsync(async (repository, ct) =>
         {
-            tookOver.SetResult((await repository.ClaimNextAsync(Now(), OutboxDispatchSettings.Default.Lease, 8, ct))!);
+            tookOver.SetResult((await repository.ClaimNextAsync(Now(), OutboxDispatchSettings.Default.Lease, OutboxDispatchSettings.MaxAttempts, [], ct))!);
             await hold.Task.WaitAsync(Wait, ct);
             return true;
         }));
@@ -304,7 +304,7 @@ public sealed class OutboxDispatcherConcurrencyTests : IClassFixture<OutboxDispa
     private async Task<ClaimedOutboxMessage> ClaimAsync() => Assert.IsType<ClaimedOutboxMessage>(await ClaimOrNullAsync());
 
     private Task<ClaimedOutboxMessage?> ClaimOrNullAsync() =>
-        InTransactionAsync((repository, ct) => repository.ClaimNextAsync(Now(), OutboxDispatchSettings.Default.Lease, 8, ct));
+        InTransactionAsync((repository, ct) => repository.ClaimNextAsync(Now(), OutboxDispatchSettings.Default.Lease, OutboxDispatchSettings.MaxAttempts, [], ct));
 
     private async Task<(Guid Id, string Token)> IssueAndEnqueueAsync(Guid userId)
     {

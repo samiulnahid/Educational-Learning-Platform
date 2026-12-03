@@ -104,6 +104,12 @@ public static class DependencyInjection
         // deliverable, and to whom" check (Notification never reads identity tables itself).
         services.AddScoped<Application.Notification.IOutboxDispatchRepository, Notification.OutboxDispatchRepository>();
         services.AddScoped<Application.Identity.AccountTokens.IAccountTokenDispatchCheck, Identity.AccountTokens.AccountTokenDispatchCheck>();
+        // G1 S3: the dispatcher's settings (only the retry delays are configurable, within G1-4; validated at startup),
+        // the retry jitter and the in-process metrics (no exporter: OB-55).
+        Notification.NotificationDispatchOptions.Register(services, configuration);
+        services.AddSingleton<Application.Notification.Dispatch.IOutboxRetryJitter, Notification.SharedRandomRetryJitter>();
+        services.AddMetrics();
+        services.AddSingleton<Application.Notification.Dispatch.IOutboxDispatchMetrics, Notification.OutboxDispatchMetrics>();
 
         // C.1a: the visible academic tree (Student browsing, level by level, scope in SQL).
         // C.1b: its Redis cache, only when StudentAcademicCache:Enabled is true (off by default). The generation token in

@@ -424,7 +424,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`) and slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed; later slices not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`) slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, not committed; later slices not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -439,9 +439,11 @@ local Development database or any other persistent database. **Slice S2** (the d
 authorized, implemented and verified on 2026-12-03; it is committed as `802838dd1842e1ffb444e61d53d0d368d483d02f` and
 pushed to `origin/main` (local `main` and `origin/main` synchronized), and its migration
 (`20261203104514_Notification_Dispatch`) has likewise been applied only to disposable test containers, **not** to the
-local Development database. Nothing beyond
-S2 is implemented: nothing schedules the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no
-configuration or contract changed, and no email flow uses the outbox. Current state of the flows (verified 2026-11-30,
+local Development database. **Slice S3** (backoff, configuration and metrics, §8.1.11) was authorized and
+implemented on 2026-12-03 and is verified but **not committed**; it has no migration. Nothing beyond S3 is
+implemented: nothing schedules the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no contract
+changed, the only new configuration is the optional `Notification:Dispatch` section (§8.1.11), and no email flow uses
+the outbox. Current state of the flows (verified 2026-11-30,
 unchanged by S1 and S2): account emails (invitation, password reset) are sent
 synchronously after the token's transaction commits (`InvitationDelivery`, `RequestPasswordResetHandler`); only the
 Development (log-only) and Disabled senders exist (D6); the Worker is a plain host with no jobs and no health endpoint;
@@ -511,8 +513,9 @@ is not by itself a reason to purge; only the loss of any possible re-drive is.
 - Proposed slices, each separately approved: **S1** outbox persistence and payload protection; **S2** dispatcher core
   (claim, lease, validity check, send, purge) with the existing senders, plus (owner decisions M-1, M-2 and B,
   2026-12-03) the dead letter of an `Invalid` payload, the dead letter at the fixed maximum of 8 attempts, a fixed
-  retry delay and the expiry sweep (§8.1.10); **S3** exponential backoff with jitter, configurable limits and delays,
-  metric hooks and alerts; **S4** Hangfire in the Worker; **S5** moving the invitation and reset flows (needs the G1-7
+  retry delay and the expiry sweep (§8.1.10); **S3** exponential backoff with full jitter, the two configurable
+  retry delays within G1-4 and in-process metrics (implemented 2026-12-03, §8.1.11; alerts and monitoring stay with
+  OB-55); **S4** Hangfire in the Worker; **S5** moving the invitation and reset flows (needs the G1-7
   approval); **S6** re-drive; **S7** production items (§8.1.6).
 
 #### 8.1.5 Still open (owner decisions)
@@ -813,7 +816,7 @@ API, contract, frontend, Worker, configuration or package change.
 | A | Active-message invariant: the unique index covers `Pending` **and** `Claimed` (`ux_outbox_messages_active_per_recipient_kind`, replacing S1's Pending-only index); the enqueue cancels and purges both, clearing the lease and claim id. `DeadLettered` is outside the index and untouched by the enqueue. |
 | B | At the approved maximum of 8 attempts (G1-4), S2 dead-letters: a provider failure on the 8th attempt directly; a crash during the 8th attempt after its lease runs out; any `Pending` at 8 or more as a safety net. No ninth provider call. |
 | R-1 | Leases use the database clock only: `lease_until = clock_timestamp() + 5 min`, expiry of a lease is `lease_until < clock_timestamp()`. The time left before sending is measured on the Worker's monotonic clock (`TimeProvider.GetTimestamp`) from just before the claim statement. `expires_at`, `next_attempt_at`, `created_at` and `status_changed_at` keep the application `TimeProvider`. |
-| Timing | Lease 5 min; provider timeout 60 s; at least 2 min of lease left before calling the provider; result write 30 s on its own token (never linked to shutdown); retry delay after a provider failure 1 min; hold after `KeyUnavailable` or an unknown outcome 5 min; `KeyRingUnavailable` releases with `next_attempt_at` unchanged and ends the cycle; at most 10 messages per cycle, sequentially. |
+| Timing | Lease 5 min; provider timeout 60 s; at least 2 min of lease left before calling the provider; result write 30 s on its own token (never linked to shutdown); retry delay after a provider failure 1 min (superseded by S3's full-jitter backoff, §8.1.11); hold after `KeyUnavailable` or an unknown outcome 5 min; `KeyRingUnavailable` releases with `next_attempt_at` unchanged and ends the cycle; at most 10 messages per cycle, sequentially. |
 | Boundary | The Notification module boundary test is widened deliberately to `IAccountTokenDispatchCheck` (Application) and `AccountTokenPurpose` (Domain). |
 
 **Schema (migration `Notification_Dispatch`).** Adds `claim_id uuid NULL`; replaces `ck_outbox_messages_lease` with
@@ -950,16 +953,98 @@ the skew (never lease safety).
 
 **Requirements for later slices (recorded; each needs its own approval).**
 - **S3:** exponential backoff with full jitter and the cap (G1-4), configurable limits and delays, metric hooks and
-  alerts (OB-55), throttling (G1-15, OB-58), priority if assigned (G1-17).
+  alerts (OB-55), throttling (G1-15, OB-58), priority if assigned (G1-17). *Implemented 2026-12-03 as narrowed by the
+  owner (§8.1.11): backoff, the two retry delays and in-process metrics. Alerts and monitoring stay with OB-55;
+  throttling (G1-15, OB-58) and priority (G1-17) were not part of S3 and remain open.*
 - **S4:** the recurring job; the host's shutdown timeout must be at least 2 minutes (the 60 s provider wait plus the
   30 s result write), otherwise a shutdown during a send is the crash case; a Worker readiness check that compares the
   application clock with PostgreSQL's and reports (without blocking) a skew above a bound the owner sets;
-  `DisableAutomaticKeyGeneration` and the key-ring readiness probe (§8.1.9).
+  `DisableAutomaticKeyGeneration` and the key-ring readiness probe (§8.1.9); database-backed gauges such as the
+  backlog and the oldest due message (D-S3-4, §8.1.11).
 - **S5:** the enqueue must run in the same transaction as `IAccountTokenStore.IssueAsync`, so cancelling the older
   message coincides with the older token being superseded; `EmailSent` semantics (G1-7).
 - **S7:** the provider supports an idempotency key and the dispatcher passes the outbox message id; the production
   sender never uses `AppDbContext` or `ITransactionRunner` (the architecture test enforces it); it throws
-  `EmailDeliveryUnavailableException` only when nothing was submitted.
+  `EmailDeliveryUnavailableException` only when nothing was submitted; provider configuration and authentication
+  failures are classified and pause dispatch without consuming attempts (D-S3-5, **mandatory before production**).
+
+#### 8.1.11 Slice S3: backoff, configuration and metrics (implemented and verified 2026-12-03; not committed)
+
+**Status and scope.** Authorized by the owner on 2026-12-03 ("Implement G1 S3 — Backoff, Configuration and Metrics")
+after the read-only design brief and the owner's decisions and corrections; implemented and verified the same day;
+**not committed**. No migration, no schema change, no package, no contract, API, frontend or Worker change. Every S2
+guarantee is unchanged: claim fencing (`claim_id`), leases on the database clock, the monotonic send budget, the
+provider timeout and result-write timeout, the attempt give-back, the 5-minute hold after `KeyUnavailable` or an
+unknown outcome, Data Protection classification (§8.1.9), the expiry sweep and the Identity check. **Not in S3:**
+database-backed gauges and scheduling (S4), the flows (S5), re-drive (S6), production provider items (S7), alerts and
+monitoring (OB-55), throttling (G1-15, OB-58), priority (G1-17).
+
+**Owner decisions (2026-12-03).**
+
+| # | Decision |
+|---|---|
+| D-S3-1 | A cycle never claims a message it already claimed in that cycle (the ids are excluded in the claim query); the next cycle may. |
+| D-S3-2 | A retry whose backoff would end at or after `expires_at` is **parked**: it stays `Pending` with `next_attempt_at = expires_at`, so it is never claimed again (a claim needs `expires_at > now`), and the existing sweep expires it and purges the payload. A parked message is not a re-drive candidate (S6 re-drives only `DeadLettered`). |
+| D-S3-3 | Only `Notification:Dispatch:RetryBaseDelaySeconds` (default 60, allowed 60–3600) and `Notification:Dispatch:RetryMaxDelaySeconds` (default 3600, allowed base–3600) are configurable, within G1-4 (1 minute to 1 hour). |
+| D-S3-3a | The attempt limit stays **fixed at 8** (`OutboxDispatchSettings.MaxAttempts`); it is not configurable. |
+| D-S3-4 | Metrics are in-process counters and histograms only. Database-backed gauges (backlog, oldest due message) go to S4; exporters, alerts and thresholds to OB-55. |
+| D-S3-5 | Classifying provider configuration and authentication failures, and pausing without consuming attempts, belong to S7 with D6 and are **mandatory before production**. Until then such a failure counts as an ordinary provider failure. |
+
+**Backoff (full jitter).** After a provider failure or timeout on attempt *n* (1–7; the 8th dead-letters as in S2):
+ceiling = min(max, base × 2^(n−1)), computed in ticks with an overflow guard (the exponent is capped at 62 and the
+shift is replaced by the maximum when it would exceed it); delay = ⌊u × ceiling⌋ with u from `IOutboxRetryJitter`,
+clamped into [0, 1) (NaN counts as 0), so the delay is always in [0, ceiling). `next_attempt_at` = application
+now + delay, or `expires_at` when that is not earlier (parking, D-S3-2). With the defaults the ceilings are 1, 2, 4,
+8, 16, 32 and 60 minutes. The production jitter is `Random.Shared` (not security-sensitive: it only spreads load). The
+pure function is `OutboxRetryBackoff` (Application); the handler is the only caller.
+
+**Configuration.** `NotificationDispatchOptions` (Infrastructure) binds `Notification:Dispatch` with
+`ErrorOnUnknownConfiguration`, validates both limits and is registered with `ValidateOnStart`, so an unknown key, a
+value that is not a whole number, or a value outside the limits stops the API and the Worker at startup (both call
+`AddInfrastructure`). A missing section gives the defaults, so no `appsettings*.json` change was needed. The
+resulting `OutboxDispatchSettings` (a singleton, validated again by its own `Validate()`) is `Default` with the two
+delays replaced. No secret belongs in the section.
+
+**Metrics.** Meter `LearningPlatform.Notification.Outbox` through `IMeterFactory` (`AddMetrics()`; the assemblies were
+already referenced transitively, no package added), no exporter. Instruments: `learning_platform.outbox.dispatch.cycles`
+(tag `stop`), `.sweep.expired`, `.attempt_limit.dead_lettered`, `.messages.claimed` (`kind`, `claim` = due/takeover),
+`.payload.unprotect_failures` (`failure`), `.provider.attempts` and `.provider.duration` in seconds (`kind`,
+`result` = accepted/failed/timed_out/not_submitted), `.retry.delay` in seconds (`kind`) and `.messages.outcomes`
+(`kind`, `outcome`: sent, retry_scheduled, retry_parked, held, released, cancelled, expired, dead_lettered_invalid,
+dead_lettered_attempts, fenced, write_failed). Every tag value is a fixed string mapped from an enum: no id, address,
+token, payload, exception text or other high-cardinality value. **Isolation:** the handler calls the metrics only
+through one helper that swallows every exception, never inside a transaction callback and never between the lease
+check and the provider call; a throwing metrics implementation cannot change any dispatch outcome. `ProviderCalled` is
+recorded only after the provider outcome's write (sent, retry, parked, released or dead-lettered) has completed, so no
+metric callback runs between the provider's answer and that write (pre-commit review F1). The isolation covers
+exceptions only, **not latency**: the calls are synchronous (a `MeterListener` callback runs on the recording thread)
+and have no timeout, so a slow or blocking listener delays the dispatch cycle, including its reaction to cancellation
+and shutdown. If such a delay elsewhere (for example after a claim) lets a lease run out before a later write, the
+claim-id fencing rejects that stale write and lease recovery takes over; the effect is the documented at-least-once
+case (a possible extra attempt or duplicate), never a lost or double-owned message.
+
+**Tests.**
+- Unit: `OutboxRetryBackoffTests` (ceilings, the cap, overflow at huge attempt numbers and large bases, clamping of
+  out-of-range and NaN jitter, seeded distribution, invalid arguments); `DispatchDueMessagesTests` (delay = jitter ×
+  ceiling, parking at the expiry, per-cycle exclusion, the G1-4 settings limits, fixed metric values, and a throwing
+  metrics implementation across 17 dispatch scenarios with identical outcomes, and a blocking `ProviderCalled`
+  callback that finds the outcome write already done for a sent message, a retry and a dead letter).
+- Integration (disposable Testcontainers): the eight-failure test now checks every exact `next_attempt_at` of the
+  backoff (fixed jitter 0.5) and that the message is not due one second earlier, then the dead letter without a ninth
+  send; a retry parked at the expiry, never claimed, then expired and purged by the sweep; a message due again at once
+  is claimed once per cycle. `OutboxDispatchConfigurationTests`: defaults for a missing section, accepted boundary
+  values, rejected values (59, 0, −1, 3601, a maximum below the base, `abc`, `60.5`, `1h`) and unknown keys
+  (`MaxAttempts`, `Foo`) through the startup validator, a failing API host start, and a `MeterListener` check that
+  every tag key and value is from the fixed sets.
+
+**Rollback.** Revert the S3 commit; no schema or data change to undo. Messages already scheduled with a jittered
+`next_attempt_at` stay valid under S2's fixed delay; a parked message is expired by the S2 sweep.
+
+**Residual risks.** Provider configuration or authentication failures still consume attempts and can dead-letter
+messages until S7 (D-S3-5, mandatory before production). Retry timing uses the application clock (as in S2). Without
+S4 nothing runs the dispatcher, and without OB-55 nothing exports or alerts on the metrics. Metric calls are not
+latency-isolated: a blocking listener (none is registered today; listeners and exporters arrive with OB-55) delays the
+cycle and its shutdown handling, and a delay that outlasts a lease ends in fencing and lease recovery as above.
 
 ## 9. C# Coding Conventions
 

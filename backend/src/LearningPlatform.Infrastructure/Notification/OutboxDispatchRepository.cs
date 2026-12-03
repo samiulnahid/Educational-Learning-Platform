@@ -68,11 +68,17 @@ internal sealed class OutboxDispatchRepository(AppDbContext db) : IOutboxDispatc
     }
 
     public async Task<ClaimedOutboxMessage?> ClaimNextAsync(
-        DateTimeOffset now, TimeSpan lease, int maxAttempts, CancellationToken cancellationToken = default)
+        DateTimeOffset now, TimeSpan lease, int maxAttempts, IReadOnlyCollection<Guid> excludedMessageIds,
+        CancellationToken cancellationToken = default)
     {
         RequireTransaction();
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(lease, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttempts);
+        ArgumentNullException.ThrowIfNull(excludedMessageIds);
+
+        // G1 S3 (D-S3-1): the messages this cycle already claimed are never claimed again in it ("<> ALL" of an empty
+        // array is true, so an empty list excludes nothing).
+        var excluded = excludedMessageIds.ToArray();
 
         // Takeover first: a Claimed message whose lease ran out (its worker crashed or stalled). It stays Claimed under a
         // new claim id, so it never passes through Pending (no collision with a newer message is possible anyway: the
@@ -83,6 +89,7 @@ internal sealed class OutboxDispatchRepository(AppDbContext db) : IOutboxDispatc
             WITH candidate AS (
                 SELECT id FROM notification.outbox_messages
                 WHERE status = 'Claimed' AND lease_until < clock_timestamp() AND expires_at > {now} AND attempts < {maxAttempts}
+                  AND id <> ALL({excluded})
                 ORDER BY lease_until, id
                 LIMIT 1
                 FOR UPDATE SKIP LOCKED)
@@ -91,8 +98,10 @@ internal sealed class OutboxDispatchRepository(AppDbContext db) : IOutboxDispatc
             FROM candidate
             WHERE m.id = candidate.id
               AND m.status = 'Claimed' AND m.lease_until < clock_timestamp() AND m.expires_at > {now} AND m.attempts < {maxAttempts}
+              AND m.id <> ALL({excluded})
             RETURNING m.id, m.claim_id, m.kind, m.recipient_user_id, m.protected_payload, m.expires_at, m.attempts
             """).ToListAsync(cancellationToken);
+        var takeover = rows.Count > 0;
 
         if (rows.Count == 0)
         {
@@ -101,6 +110,7 @@ internal sealed class OutboxDispatchRepository(AppDbContext db) : IOutboxDispatc
                 WITH candidate AS (
                     SELECT id FROM notification.outbox_messages
                     WHERE status = 'Pending' AND next_attempt_at <= {now} AND expires_at > {now} AND attempts < {maxAttempts}
+                      AND id <> ALL({excluded})
                     ORDER BY next_attempt_at, id
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED)
@@ -110,6 +120,7 @@ internal sealed class OutboxDispatchRepository(AppDbContext db) : IOutboxDispatc
                 FROM candidate
                 WHERE m.id = candidate.id
                   AND m.status = 'Pending' AND m.next_attempt_at <= {now} AND m.expires_at > {now} AND m.attempts < {maxAttempts}
+                  AND m.id <> ALL({excluded})
                 RETURNING m.id, m.claim_id, m.kind, m.recipient_user_id, m.protected_payload, m.expires_at, m.attempts
                 """).ToListAsync(cancellationToken);
         }
@@ -131,7 +142,8 @@ internal sealed class OutboxDispatchRepository(AppDbContext db) : IOutboxDispatc
             row.RecipientUserId,
             row.ProtectedPayload,
             row.ExpiresAt,
-            row.Attempts);
+            row.Attempts,
+            takeover);
     }
 
     public Task<bool> MarkSentAsync(OutboxClaim claim, DateTimeOffset now, CancellationToken cancellationToken = default)

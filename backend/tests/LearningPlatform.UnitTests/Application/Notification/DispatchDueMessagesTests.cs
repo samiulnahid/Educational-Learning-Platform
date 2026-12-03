@@ -11,8 +11,9 @@ namespace LearningPlatform.UnitTests.Application.Notification;
 /// <summary>
 /// G1 S2: the dispatcher's decision table with fakes (backend-architecture.md §8.1.10): every payload outcome, the
 /// Identity check, the checks before sending, the provider outcomes, the attempt give-back and the attempt limit, the
-/// fencing, the separate result-write token and the abandoned send. The SQL, the database clock and the races are covered
-/// by the integration tests.
+/// fencing, the separate result-write token and the abandoned send. G1 S3: the full-jitter backoff, parking at the expiry,
+/// the per-cycle exclusion and the metric hooks, including their isolation (a throwing metric changes nothing). The SQL,
+/// the database clock and the races are covered by the integration tests.
 /// </summary>
 public sealed class DispatchDueMessagesTests
 {
@@ -27,6 +28,8 @@ public sealed class DispatchDueMessagesTests
     private readonly FakeEmails _emails = new();
     private readonly FakeSender _sender = new();
     private readonly SettableTime _time = new(Now);
+    private readonly FakeJitter _jitter = new();
+    private IOutboxDispatchMetrics _metrics = new RecordingMetrics();
 
     public DispatchDueMessagesTests() => _repository = new FakeDispatchRepository(_transactions);
 
@@ -216,15 +219,68 @@ public sealed class DispatchDueMessagesTests
     // ------------------------------------------------------------ provider outcomes
 
     [Fact]
-    public async Task AProviderFailure_KeepsTheAttempt_AndRetriesAfterOneMinute()
+    public async Task AProviderFailure_KeepsTheAttempt_AndRetriesAfterTheFullJitterBackoff()
     {
         _emails.Behavior = (_, _) => Task.FromException(new IOException("provider down"));
-        _repository.Enqueue(Message(attempts: 3));
+        _repository.Enqueue(Message(attempts: 3)); // ceiling min(1 h, 1 min × 2²) = 4 min; jitter 0.5 → 2 min
 
         var result = await Handler().DispatchAsync();
 
-        Assert.Contains($"release:giveBack=False:next={Now.AddMinutes(1):O}", _repository.Calls);
+        Assert.Contains($"release:giveBack=False:next={Now.AddMinutes(2):O}", _repository.Calls);
         Assert.Equal((1, 0), (result.Released, result.Sent));
+    }
+
+    [Theory]
+    [InlineData(1, 0.0, 0)]
+    [InlineData(1, 0.5, 30)]
+    [InlineData(4, 0.25, 120)]
+    [InlineData(7, 0.5, 1800)] // 1 min × 2⁶ = 64 min, capped at 1 h
+    public async Task TheRetryDelay_IsTheJitterTimesTheCeiling(int attempts, double jitter, int expectedSeconds)
+    {
+        _jitter.Value = jitter;
+        _emails.Behavior = (_, _) => Task.FromException(new IOException("provider down"));
+        _repository.Enqueue(Message(attempts: attempts, expiresAt: Now.AddDays(7)));
+
+        await Handler().DispatchAsync();
+
+        Assert.Contains($"release:giveBack=False:next={Now.AddSeconds(expectedSeconds):O}", _repository.Calls);
+    }
+
+    [Theory]
+    [InlineData(0.5, 31, false)] // 30 s < 31 s: retried normally
+    [InlineData(0.5, 30, true)]  // exactly at the expiry: parked
+    [InlineData(0.9, 30, true)]  // 54 s, after the expiry: parked
+    public async Task ARetryAtOrAfterTheExpiry_IsParkedAtTheExpiry(double jitter, int expiresInSeconds, bool parked)
+    {
+        _jitter.Value = jitter;
+        var expiresAt = Now.AddSeconds(expiresInSeconds);
+        _emails.Behavior = (_, _) => Task.FromException(new IOException("provider down"));
+        _repository.Enqueue(Message(attempts: 1, expiresAt: expiresAt));
+
+        var result = await Handler().DispatchAsync();
+
+        var next = parked ? expiresAt : Now.AddSeconds(jitter * 60);
+        Assert.Contains($"release:giveBack=False:next={next:O}", _repository.Calls);
+        Assert.Equal((1, OutboxDispatchStop.None), (result.Released, result.Stop));
+        var metrics = (RecordingMetrics)_metrics;
+        Assert.Contains($"outcome:PasswordReset:{(parked ? "RetryParked" : "RetryScheduled")}", metrics.Calls);
+        Assert.Equal(!parked, metrics.Calls.Any(call => call.StartsWith("retry:", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task ACycle_NeverClaimsAMessageItAlreadyClaimed()
+    {
+        var first = Message();
+        var second = Message();
+        _repository.Enqueue(first);
+        _repository.Enqueue(second);
+
+        await Handler().DispatchAsync();
+
+        Assert.Equal(3, _repository.Excluded.Count);
+        Assert.Empty(_repository.Excluded[0]);
+        Assert.Equal([first.Claim.MessageId], _repository.Excluded[1]);
+        Assert.Equal([first.Claim.MessageId, second.Claim.MessageId], _repository.Excluded[2]);
     }
 
     [Fact]
@@ -271,8 +327,9 @@ public sealed class DispatchDueMessagesTests
 
         var result = await Handler(Settings() with { ProviderTimeout = TimeSpan.FromMilliseconds(200) }).DispatchAsync();
 
-        Assert.Contains($"release:giveBack=False:next={Now.AddMinutes(1):O}", _repository.Calls);
+        Assert.Contains($"release:giveBack=False:next={Now.AddMinutes(1):O}", _repository.Calls); // attempt 2: 2 min × 0.5
         Assert.Equal((1, 0, OutboxDispatchStop.None), (result.Released, result.Sent, result.Stop));
+        Assert.Contains("provider:PasswordReset:TimedOut", ((RecordingMetrics)_metrics).Calls);
         Assert.True(providerToken.IsCancellationRequested);
         var callsBefore = _repository.Calls.Count;
 
@@ -344,9 +401,11 @@ public sealed class DispatchDueMessagesTests
 
         Assert.Equal(
             (TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(60), TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(1),
-                TimeSpan.FromMinutes(5), 8, 10),
+                TimeSpan.FromHours(1), TimeSpan.FromMinutes(5), 10, 100),
             (settings.Lease, settings.ProviderTimeout, settings.MinimumLeaseBeforeSend, settings.ResultWriteTimeout,
-                settings.ProviderFailureRetryDelay, settings.KeyUnavailableHold, settings.MaxAttempts, settings.MaxMessagesPerCycle));
+                settings.RetryBaseDelay, settings.RetryMaxDelay, settings.KeyUnavailableHold, settings.MaxMessagesPerCycle, settings.BatchSize));
+        Assert.Equal(8, OutboxDispatchSettings.MaxAttempts);
+        Assert.Equal((TimeSpan.FromMinutes(1), TimeSpan.FromHours(1)), (OutboxDispatchSettings.MinimumRetryDelay, OutboxDispatchSettings.MaximumRetryDelay));
         settings.Validate();
     }
 
@@ -355,8 +414,198 @@ public sealed class DispatchDueMessagesTests
     {
         Assert.Throws<InvalidOperationException>(() => (Settings() with { MinimumLeaseBeforeSend = TimeSpan.FromSeconds(89) }).Validate());
         Assert.Throws<InvalidOperationException>(() => (Settings() with { Lease = TimeSpan.FromSeconds(119) }).Validate());
-        Assert.Throws<InvalidOperationException>(() => (Settings() with { MaxAttempts = 0 }).Validate());
+        Assert.Throws<InvalidOperationException>(() => (Settings() with { MaxMessagesPerCycle = 0 }).Validate());
         Assert.Throws<InvalidOperationException>(() => Handler(Settings() with { ResultWriteTimeout = TimeSpan.Zero }));
+    }
+
+    [Theory]
+    [InlineData(59, 3600)]   // base below 1 minute
+    [InlineData(0, 3600)]
+    [InlineData(-60, 3600)]
+    [InlineData(3601, 3601)] // base above 1 hour
+    [InlineData(60, 3601)]   // maximum above 1 hour
+    [InlineData(600, 599)]   // maximum below the base
+    [InlineData(60, 0)]
+    public void RetryDelays_OutsideG1Four_AreRefused(int baseSeconds, int maxSeconds)
+    {
+        var settings = Settings() with { RetryBaseDelay = TimeSpan.FromSeconds(baseSeconds), RetryMaxDelay = TimeSpan.FromSeconds(maxSeconds) };
+
+        Assert.Throws<InvalidOperationException>(settings.Validate);
+    }
+
+    [Theory]
+    [InlineData(60, 60)]
+    [InlineData(60, 3600)]
+    [InlineData(3600, 3600)]
+    [InlineData(300, 1800)]
+    public void RetryDelays_WithinG1Four_AreAccepted(int baseSeconds, int maxSeconds) =>
+        (Settings() with { RetryBaseDelay = TimeSpan.FromSeconds(baseSeconds), RetryMaxDelay = TimeSpan.FromSeconds(maxSeconds) }).Validate();
+
+    // ------------------------------------------------------------ metrics (G1 S3)
+
+    [Fact]
+    public async Task ASentMessage_RecordsOnlyFixedValues()
+    {
+        _repository.Enqueue(Message());
+
+        await Handler().DispatchAsync();
+
+        Assert.Equal(
+            ["batches:0:0", "claimed:PasswordReset:due", "outcome:PasswordReset:Sent", "provider:PasswordReset:Accepted", "cycle:None"],
+            ((RecordingMetrics)_metrics).Calls);
+    }
+
+    /// <summary>
+    /// S3 review F1: the provider's metric runs only after the provider outcome's write. A <c>ProviderCalled</c> callback
+    /// that blocks finds that write already done, so it cannot delay it; once released, the cycle ends normally.
+    /// </summary>
+    [Theory]
+    [InlineData(1, "accepted", "sent")]
+    [InlineData(2, "failed", "release:giveBack=False:next=2026-12-03T09:01:00.0000000+00:00")]
+    [InlineData(8, "failed", "dead:giveBack=False")]
+    public async Task ABlockingProviderMetric_RunsOnlyAfterTheOutcomeWrite(int attempts, string provider, string write)
+    {
+        if (provider == "failed")
+        {
+            _emails.Behavior = (_, _) => Task.FromException(new IOException("provider down"));
+        }
+
+        using var entered = new ManualResetEventSlim();
+        using var gate = new ManualResetEventSlim();
+        string[]? writesWhenCalled = null;
+        _metrics = new BlockingProviderMetrics(() =>
+        {
+            writesWhenCalled = [.. _repository.Calls];
+            entered.Set();
+            gate.Wait(TimeSpan.FromSeconds(30));
+        });
+        _repository.Enqueue(Message(attempts: attempts));
+
+        var cycle = Task.Run(() => Handler().DispatchAsync());
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(30)), "the provider metric was never recorded");
+        Assert.False(cycle.IsCompleted); // still blocked inside the metric callback
+
+        Assert.NotNull(writesWhenCalled);
+        Assert.Equal(write, writesWhenCalled[^1]); // the outcome write had already completed
+        gate.Set();
+        var result = await cycle;
+
+        Assert.Equal(OutboxDispatchStop.None, result.Stop);
+        Assert.Equal(1, result.Claimed);
+        Assert.Equal(write, _repository.Calls[^2]); // nothing was written while the callback blocked
+        Assert.Equal("claim:00:05:00", _repository.Calls[^1]);
+    }
+
+    [Fact]
+    public async Task ATakeover_AndAProviderFailure_AreRecorded()
+    {
+        _emails.Behavior = (_, _) => Task.FromException(new IOException("provider down"));
+        _repository.Enqueue(Message(attempts: 2, takeover: true));
+
+        await Handler().DispatchAsync();
+
+        var calls = ((RecordingMetrics)_metrics).Calls;
+        Assert.Contains("claimed:PasswordReset:takeover", calls);
+        Assert.Contains("provider:PasswordReset:Failed", calls);
+        Assert.Contains("retry:PasswordReset:00:01:00", calls);
+        Assert.Contains("outcome:PasswordReset:RetryScheduled", calls);
+    }
+
+    /// <summary>
+    /// The isolation rule (G1 S3): with a metrics implementation that throws on every call, every scenario of the
+    /// decision table makes exactly the same provider calls, writes and result as with working metrics.
+    /// </summary>
+    [Theory]
+    [InlineData("sent")]
+    [InlineData("retry")]
+    [InlineData("parked")]
+    [InlineData("deadLetterAtLimit")]
+    [InlineData("invalid")]
+    [InlineData("keyUnavailable")]
+    [InlineData("unknownPayloadOutcome")]
+    [InlineData("keyRingUnavailable")]
+    [InlineData("expiredPayload")]
+    [InlineData("cancelled")]
+    [InlineData("failureBeforeProvider")]
+    [InlineData("insufficientLease")]
+    [InlineData("notSubmitted")]
+    [InlineData("timeout")]
+    [InlineData("fenced")]
+    [InlineData("writeFailed")]
+    [InlineData("deliveryDisabled")]
+    public async Task AThrowingMetric_NeverChangesWhatTheDispatcherDoes(string scenario)
+    {
+        var withMetrics = await RunAsync(scenario, new RecordingMetrics());
+        var withThrowingMetrics = await RunAsync(scenario, new ThrowingMetrics());
+
+        Assert.Equal(withMetrics, withThrowingMetrics);
+    }
+
+    private static async Task<string> RunAsync(string scenario, IOutboxDispatchMetrics metrics)
+    {
+        var test = new DispatchDueMessagesTests { _metrics = metrics };
+        var settings = Settings();
+        var message = Message(attempts: 1);
+        switch (scenario)
+        {
+            case "retry":
+                test._emails.Behavior = (_, _) => Task.FromException(new IOException("provider down"));
+                break;
+            case "parked":
+                test._emails.Behavior = (_, _) => Task.FromException(new IOException("provider down"));
+                message = Message(attempts: 1, expiresAt: Now.AddSeconds(10));
+                break;
+            case "deadLetterAtLimit":
+                test._emails.Behavior = (_, _) => Task.FromException(new IOException("provider down"));
+                message = Message(attempts: OutboxDispatchSettings.MaxAttempts);
+                break;
+            case "invalid":
+                test._protector.Result = TokenPayloadResult.Invalid;
+                break;
+            case "keyUnavailable":
+                test._protector.Result = TokenPayloadResult.KeyUnavailable;
+                break;
+            case "unknownPayloadOutcome":
+                test._protector.Result = null!; // no other outcome can be constructed; handled like KeyUnavailable
+                break;
+            case "keyRingUnavailable":
+                test._protector.Result = TokenPayloadResult.KeyRingUnavailable;
+                break;
+            case "expiredPayload":
+                test._protector.Result = TokenPayloadResult.Expired;
+                break;
+            case "cancelled":
+                test._check.Recipient = null;
+                break;
+            case "failureBeforeProvider":
+                test._check.Failure = new InvalidOperationException("database down");
+                break;
+            case "insufficientLease":
+                settings = settings with { Lease = settings.MinimumLeaseBeforeSend };
+                break;
+            case "notSubmitted":
+                test._emails.Behavior = (_, _) => Task.FromException(new EmailDeliveryUnavailableException());
+                break;
+            case "timeout":
+                test._emails.Behavior = (_, _) => new TaskCompletionSource().Task;
+                settings = settings with { ProviderTimeout = TimeSpan.FromMilliseconds(100) };
+                break;
+            case "fenced":
+                test._repository.WritesApply = false;
+                break;
+            case "writeFailed":
+                test._repository.WriteFailure = new InvalidOperationException("database down");
+                break;
+            case "deliveryDisabled":
+                test._sender.CanDeliver = false;
+                break;
+        }
+
+        test._repository.Enqueue(message);
+        test._repository.Enqueue(Message(attempts: 1));
+        var result = await test.Handler(settings).DispatchAsync();
+        var calls = test._repository.Calls.Select(call => call.Replace(message.Claim.MessageId.ToString(), "id", StringComparison.Ordinal));
+        return $"{result} | {string.Join(", ", calls)} | sent {test._emails.Sent.Count}";
     }
 
     [Fact]
@@ -376,11 +625,11 @@ public sealed class DispatchDueMessagesTests
     private static OutboxDispatchSettings Settings() => OutboxDispatchSettings.Default;
 
     private DispatchDueMessagesHandler Handler(OutboxDispatchSettings? settings = null) =>
-        new(_transactions, _repository, _protector, _check, _emails, _sender, settings ?? Settings(), _time);
+        new(_transactions, _repository, _protector, _check, _emails, _sender, settings ?? Settings(), _jitter, _metrics, _time);
 
     private static ClaimedOutboxMessage Message(
-        OutboxMessageKind kind = OutboxMessageKind.PasswordReset, int attempts = 1, DateTimeOffset? expiresAt = null) =>
-        new(new OutboxClaim(Guid.NewGuid(), Guid.NewGuid()), kind, Guid.NewGuid(), [1, 2, 3, 4], expiresAt ?? Now.AddHours(1), attempts);
+        OutboxMessageKind kind = OutboxMessageKind.PasswordReset, int attempts = 1, DateTimeOffset? expiresAt = null, bool takeover = false) =>
+        new(new OutboxClaim(Guid.NewGuid(), Guid.NewGuid()), kind, Guid.NewGuid(), [1, 2, 3, 4], expiresAt ?? Now.AddHours(1), attempts, takeover);
 
     private static async Task WaitUntilDisposedAsync(CancellationToken token)
     {
@@ -418,6 +667,9 @@ public sealed class DispatchDueMessagesTests
 
         public List<string> Calls { get; } = [];
 
+        /// <summary>The message ids excluded by each claim, in order (G1 S3, D-S3-1).</summary>
+        public List<Guid[]> Excluded { get; } = [];
+
         public bool WritesApply { get; set; } = true;
 
         public Exception? WriteFailure { get; set; }
@@ -434,8 +686,12 @@ public sealed class DispatchDueMessagesTests
         public Task<int> DeadLetterExhaustedAsync(int maxAttempts, DateTimeOffset now, int limit, CancellationToken cancellationToken = default) =>
             Record($"exhaust:{maxAttempts}", 0);
 
-        public Task<ClaimedOutboxMessage?> ClaimNextAsync(DateTimeOffset now, TimeSpan lease, int maxAttempts, CancellationToken cancellationToken = default) =>
-            Record($"claim:{lease:c}", _due.Count > 0 ? _due.Dequeue() : null);
+        public Task<ClaimedOutboxMessage?> ClaimNextAsync(
+            DateTimeOffset now, TimeSpan lease, int maxAttempts, IReadOnlyCollection<Guid> excludedMessageIds, CancellationToken cancellationToken = default)
+        {
+            Excluded.Add([.. excludedMessageIds]);
+            return Record($"claim:{lease:c}", _due.Count > 0 ? _due.Dequeue() : null);
+        }
 
         public Task<bool> MarkSentAsync(OutboxClaim claim, DateTimeOffset now, CancellationToken cancellationToken = default) =>
             Write("sent", cancellationToken);
@@ -529,6 +785,79 @@ public sealed class DispatchDueMessagesTests
                 Interlocked.Decrement(ref _concurrent);
             }
         }
+    }
+
+    private sealed class FakeJitter : IOutboxRetryJitter
+    {
+        public double Value { get; set; } = 0.5;
+
+        public double NextUnitInterval() => Value;
+    }
+
+    private sealed class RecordingMetrics : IOutboxDispatchMetrics
+    {
+        public List<string> Calls { get; } = [];
+
+        public void CycleCompleted(OutboxDispatchStop stop) => Calls.Add($"cycle:{stop}");
+
+        public void BatchesCompleted(int expired, int deadLetteredAtLimit) => Calls.Add($"batches:{expired}:{deadLetteredAtLimit}");
+
+        public void MessageClaimed(OutboxMessageKind kind, bool takeover) => Calls.Add($"claimed:{kind}:{(takeover ? "takeover" : "due")}");
+
+        public void PayloadUnprotectFailed(OutboxPayloadFailure failure) => Calls.Add($"unprotect:{failure}");
+
+        public void ProviderCalled(OutboxMessageKind kind, OutboxProviderResult result, TimeSpan duration) => Calls.Add($"provider:{kind}:{result}");
+
+        public void RetryScheduled(OutboxMessageKind kind, TimeSpan delay) => Calls.Add($"retry:{kind}:{delay:c}");
+
+        public void OutcomeRecorded(OutboxMessageKind kind, OutboxDispatchOutcome outcome) => Calls.Add($"outcome:{kind}:{outcome}");
+    }
+
+    private sealed class BlockingProviderMetrics(Action onProviderCalled) : IOutboxDispatchMetrics
+    {
+        public void CycleCompleted(OutboxDispatchStop stop)
+        {
+        }
+
+        public void BatchesCompleted(int expired, int deadLetteredAtLimit)
+        {
+        }
+
+        public void MessageClaimed(OutboxMessageKind kind, bool takeover)
+        {
+        }
+
+        public void PayloadUnprotectFailed(OutboxPayloadFailure failure)
+        {
+        }
+
+        public void ProviderCalled(OutboxMessageKind kind, OutboxProviderResult result, TimeSpan duration) => onProviderCalled();
+
+        public void RetryScheduled(OutboxMessageKind kind, TimeSpan delay)
+        {
+        }
+
+        public void OutcomeRecorded(OutboxMessageKind kind, OutboxDispatchOutcome outcome)
+        {
+        }
+    }
+
+    private sealed class ThrowingMetrics : IOutboxDispatchMetrics
+    {
+        public void CycleCompleted(OutboxDispatchStop stop) => throw new InvalidOperationException("metrics down");
+
+        public void BatchesCompleted(int expired, int deadLetteredAtLimit) => throw new InvalidOperationException("metrics down");
+
+        public void MessageClaimed(OutboxMessageKind kind, bool takeover) => throw new InvalidOperationException("metrics down");
+
+        public void PayloadUnprotectFailed(OutboxPayloadFailure failure) => throw new InvalidOperationException("metrics down");
+
+        public void ProviderCalled(OutboxMessageKind kind, OutboxProviderResult result, TimeSpan duration) =>
+            throw new InvalidOperationException("metrics down");
+
+        public void RetryScheduled(OutboxMessageKind kind, TimeSpan delay) => throw new InvalidOperationException("metrics down");
+
+        public void OutcomeRecorded(OutboxMessageKind kind, OutboxDispatchOutcome outcome) => throw new InvalidOperationException("metrics down");
     }
 
     private sealed class FakeSender : IEmailSender

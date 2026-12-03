@@ -23,7 +23,8 @@ namespace LearningPlatform.IntegrationTests.Notification;
 /// <summary>
 /// G1 S2: the dispatcher's host on its own disposable database (Testcontainers): the adjustable application clock, a
 /// <see cref="GatedEmailSender"/> in place of the configured sender, an interceptor that can make chosen statements fail
-/// (a crash or an outage at a precise point) and every application log event captured.
+/// (a crash or an outage at a precise point) and every application log event captured. G1 S3: a fixed retry jitter, so
+/// every backoff delay is exact.
 /// </summary>
 public class OutboxDispatcherApiFactory : AuthApiFactory
 {
@@ -33,12 +34,15 @@ public class OutboxDispatcherApiFactory : AuthApiFactory
 
     public CapturedLogEvents Logs { get; } = new();
 
+    public FixedRetryJitter Jitter { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IEmailSender>(Emails);
+            services.AddSingleton<IOutboxRetryJitter>(Jitter);
             services.AddSingleton<ILogEventSink>(Logs);
             services.ConfigureDbContext<LearningPlatform.Infrastructure.Persistence.AppDbContext>(options => options.AddInterceptors(FailingCommands));
         });
@@ -102,6 +106,7 @@ public sealed class OutboxDispatcherTests : IClassFixture<OutboxDispatcherApiFac
         _db.Execute("DELETE FROM notification.outbox_messages");
         factory.Emails.Reset();
         factory.FailingCommands.FailWhen = null;
+        factory.Jitter.Value = FixedRetryJitter.DefaultValue;
     }
 
     public void Dispose()
@@ -109,6 +114,7 @@ public sealed class OutboxDispatcherTests : IClassFixture<OutboxDispatcherApiFac
         _factory.Clock.Reset();
         _factory.Emails.Reset();
         _factory.FailingCommands.FailWhen = null;
+        _factory.Jitter.Value = FixedRetryJitter.DefaultValue;
     }
 
     // ------------------------------------------------------------ the normal path
@@ -250,31 +256,97 @@ public sealed class OutboxDispatcherTests : IClassFixture<OutboxDispatcherApiFac
 
     // ------------------------------------------------------------ the attempt limit (decision B)
 
+    /// <summary>
+    /// G1 S3 with G1 S2's limit: every retry after a provider failure follows the full-jitter backoff exactly (fixed jitter
+    /// 0.5: half of min(1 h, 1 min × 2^(n − 1))), is not due a moment earlier, and the 8th failure dead-letters without a
+    /// ninth send. An invitation (7 days), so no retry is parked at the expiry.
+    /// </summary>
     [Fact]
-    public async Task EightProviderFailures_DeadLetterTheMessage_WithoutANinthSend()
+    public async Task EightProviderFailures_FollowTheBackoff_ThenDeadLetter_WithoutANinthSend()
     {
-        var account = await TestAccounts.CreateAsync(_factory);
-        var (id, _) = await IssueAndEnqueueAsync(account.Id, OutboxMessageKind.PasswordReset);
+        _factory.Clock.FreezeAt(TestTimeProvider.WholeSecondNow()); // exact instants (PostgreSQL keeps microseconds)
+        var invited = await TestAccounts.CreateAsync(_factory, password: null, emailConfirmed: false);
+        var (id, _) = await IssueAndEnqueueAsync(invited.Id, OutboxMessageKind.Invitation);
         _factory.Emails.Behavior = (_, _) => Task.FromException(new IOException("provider outage"));
+        var expectedMinutes = new[] { 0.5, 1, 2, 4, 8, 16, 30 };
 
         for (var attempt = 1; attempt <= 7; attempt++)
         {
+            var failedAt = _factory.Clock.GetUtcNow();
             var result = await DispatchAsync();
             Assert.Equal((1, 1), (result.Claimed, result.Released));
             Assert.Equal($"Pending|false|<null>|<null>|{attempt}", RowState(id));
-            Assert.Equal("true", _db.Single(
-                $"SELECT (next_attempt_at > created_at)::text FROM notification.outbox_messages WHERE id = '{id}'"));
-            Assert.Equal(0, (await DispatchAsync()).Claimed); // not due before the retry delay
-            _factory.Clock.Advance(TimeSpan.FromSeconds(61));
+            var due = _db.Instant($"SELECT next_attempt_at FROM notification.outbox_messages WHERE id = '{id}'");
+            Assert.Equal(failedAt.AddMinutes(expectedMinutes[attempt - 1]), due);
+
+            _factory.Clock.FreezeAt(due.AddSeconds(-1));
+            Assert.Equal(0, (await DispatchAsync()).Claimed); // not due a moment before the backoff ends
+            _factory.Clock.FreezeAt(due);
         }
 
         var last = await DispatchAsync();
-        _factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        _factory.Clock.Advance(TimeSpan.FromHours(2));
         var after = await DispatchAsync();
 
         Assert.Equal(1, last.DeadLettered);
         Assert.Equal("DeadLettered|false|<null>|<null>|8", RowState(id));
         Assert.Equal((0, 8), (after.Claimed, _factory.Emails.Calls));
+    }
+
+    /// <summary>
+    /// G1 S3 (D-S3-2): a retry whose backoff would end at or after the message's expiry is parked at the expiry: Pending,
+    /// payload kept, never claimed again; at the expiry the existing sweep expires it and purges the payload. No further
+    /// provider call, and nothing re-drives it.
+    /// </summary>
+    [Fact]
+    public async Task ARetryDueAtOrAfterTheExpiry_IsParked_ThenExpiredAndPurgedBySweep()
+    {
+        var account = await TestAccounts.CreateAsync(_factory);
+        var (id, _) = await IssueAndEnqueueAsync(account.Id, OutboxMessageKind.PasswordReset);
+        var expiresAt = _db.Instant($"SELECT expires_at FROM notification.outbox_messages WHERE id = '{id}'");
+        _factory.Clock.FreezeAt(expiresAt.AddSeconds(-30)); // still valid; the first backoff (up to 1 min) would pass the expiry
+        _factory.Jitter.Value = 0.9;
+        _factory.Emails.Behavior = (_, _) => Task.FromException(new IOException("provider outage"));
+
+        var failed = await DispatchAsync();
+
+        Assert.Equal((1, 1), (failed.Claimed, failed.Released));
+        Assert.Equal("Pending|false|<null>|<null>|1", RowState(id)); // payload kept while parked
+        Assert.Equal(expiresAt, _db.Instant($"SELECT next_attempt_at FROM notification.outbox_messages WHERE id = '{id}'"));
+
+        _factory.Clock.FreezeAt(expiresAt.AddTicks(-10));
+        Assert.Equal(0, (await DispatchAsync()).Claimed); // parked: never due while unexpired
+
+        _factory.Clock.FreezeAt(expiresAt);
+        var swept = await DispatchAsync();
+
+        Assert.Equal((1, 0), (swept.Swept, swept.Claimed));
+        Assert.Equal("Expired|true|<null>|<null>|1", RowState(id)); // payload purged by the sweep
+        Assert.Equal(1, _factory.Emails.Calls);
+    }
+
+    /// <summary>
+    /// G1 S3 (D-S3-1): with a jittered delay of zero the failed message is due again at once, but the same cycle never
+    /// claims it again; the next cycle does.
+    /// </summary>
+    [Fact]
+    public async Task AMessageDueAgainAtOnce_IsNotClaimedTwiceInOneCycle_ButInTheNext()
+    {
+        var account = await TestAccounts.CreateAsync(_factory);
+        var (id, _) = await IssueAndEnqueueAsync(account.Id, OutboxMessageKind.PasswordReset);
+        _factory.Jitter.Value = 0;
+        _factory.Emails.Behavior = (_, _) => Task.FromException(new IOException("provider outage"));
+
+        var first = await DispatchAsync();
+
+        Assert.Equal((1, 1, 1), (first.Claimed, first.Released, _factory.Emails.Calls));
+        Assert.Equal("true", _db.Single(
+            $"SELECT (next_attempt_at <= '{_factory.Clock.GetUtcNow():O}'::timestamptz)::text FROM notification.outbox_messages WHERE id = '{id}'"));
+
+        var second = await DispatchAsync();
+
+        Assert.Equal((1, 2), (second.Claimed, _factory.Emails.Calls));
+        Assert.Equal("Pending|false|<null>|<null>|2", RowState(id));
     }
 
     [Fact]
@@ -555,7 +627,7 @@ public sealed class OutboxDispatcherTests : IClassFixture<OutboxDispatcherApiFac
         await using var scope = _factory.Services.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IOutboxDispatchRepository>();
         return await scope.ServiceProvider.GetRequiredService<ITransactionRunner>().ExecuteAsync(ct =>
-            repository.ClaimNextAsync(_factory.Clock.GetUtcNow(), OutboxDispatchSettings.Default.Lease, 8, ct));
+            repository.ClaimNextAsync(_factory.Clock.GetUtcNow(), OutboxDispatchSettings.Default.Lease, OutboxDispatchSettings.MaxAttempts, [], ct));
     }
 
     /// <summary>Sent, release, dead letter, cancel, expire: each in its own transaction, as a stale worker would.</summary>

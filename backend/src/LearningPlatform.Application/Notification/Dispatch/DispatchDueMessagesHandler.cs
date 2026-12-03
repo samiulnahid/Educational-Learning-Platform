@@ -7,19 +7,28 @@ using LearningPlatform.Domain.Notification;
 namespace LearningPlatform.Application.Notification.Dispatch;
 
 /// <summary>
-/// One dispatch cycle of the email outbox (G1 S2; backend-architecture.md §8.1.10). Nothing schedules it yet (Hangfire is
-/// slice S4) and no flow enqueues yet (slice S5). In order:
+/// One dispatch cycle of the email outbox (G1 S2, with the S3 backoff, per-cycle exclusion and metrics;
+/// backend-architecture.md §8.1.10, §8.1.11). Nothing schedules it yet (Hangfire is slice S4) and no flow enqueues yet
+/// (slice S5). In order:
 /// <list type="number">
 /// <item>Delivery disabled: nothing happens.</item>
 /// <item>The expiry sweep, then the attempt limit, each in its own short transaction.</item>
 /// <item>Up to <see cref="OutboxDispatchSettings.MaxMessagesPerCycle"/> messages, one after another: claim (one
 /// transaction), open the payload, Identity's read-only check, the checks before sending, the provider call (outside any
-/// transaction, bounded by <see cref="OutboxDispatchSettings.ProviderTimeout"/>), and one fenced outcome write.</item>
+/// transaction, bounded by <see cref="OutboxDispatchSettings.ProviderTimeout"/>), and one fenced outcome write. A message
+/// already claimed in this cycle is never claimed again in it (D-S3-1).</item>
 /// </list>
+/// A provider failure below the attempt limit is retried after a full-jitter backoff (G1-4); a retry that would fall at or
+/// after the message's expiry is parked until then, and the sweep expires it (D-S3-2).
 /// Delivery is at least once: a crash after the provider accepted sends the email again after the lease, bounded by the
 /// attempt limit (provider idempotency is a slice S7 requirement). Outcomes decided before the provider call give the
 /// attempt back (M-4). No payload is purged before its expiry except when it is sent, superseded or no longer current.
-/// Nothing is cached across messages or cycles, and nothing is logged: the result holds counts only.
+/// Nothing is cached across messages or cycles, and nothing is logged: the result holds counts only. Metric calls
+/// (<see cref="IOutboxDispatchMetrics"/>) run outside every transaction and never between the lease-budget check and
+/// the provider call; the provider's metric runs only after the provider outcome's write has completed. They are
+/// isolated against exceptions only (a failing metric never changes an outcome), not against latency: they are
+/// synchronous and have no timeout, so a blocking listener delays the cycle. If such a delay lets the lease run out
+/// before a later write, the claim-id fencing rejects that stale write and lease recovery takes over (at least once).
 /// </summary>
 public sealed class DispatchDueMessagesHandler
 {
@@ -30,6 +39,8 @@ public sealed class DispatchDueMessagesHandler
     private readonly IAccountEmails _emails;
     private readonly IEmailSender _emailSender;
     private readonly OutboxDispatchSettings _settings;
+    private readonly IOutboxRetryJitter _jitter;
+    private readonly IOutboxDispatchMetrics _metrics;
     private readonly TimeProvider _timeProvider;
 
     public DispatchDueMessagesHandler(
@@ -40,6 +51,8 @@ public sealed class DispatchDueMessagesHandler
         IAccountEmails emails,
         IEmailSender emailSender,
         OutboxDispatchSettings settings,
+        IOutboxRetryJitter jitter,
+        IOutboxDispatchMetrics metrics,
         TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -51,6 +64,8 @@ public sealed class DispatchDueMessagesHandler
         _emails = emails;
         _emailSender = emailSender;
         _settings = settings;
+        _jitter = jitter;
+        _metrics = metrics;
         _timeProvider = timeProvider;
     }
 
@@ -59,6 +74,7 @@ public sealed class DispatchDueMessagesHandler
         Accepted,
         NotSubmitted,
         Failed,
+        TimedOut,
     }
 
     /// <summary>
@@ -70,39 +86,45 @@ public sealed class DispatchDueMessagesHandler
         var tally = new Tally();
         if (!_emailSender.CanDeliver)
         {
-            return tally.Result(OutboxDispatchStop.DeliveryDisabled);
+            return End(tally, OutboxDispatchStop.DeliveryDisabled);
         }
 
         var now = Now();
         tally.Swept = await _transactions.ExecuteAsync(ct => _messages.ExpireDueAsync(now, _settings.BatchSize, ct), cancellationToken);
         tally.Exhausted = await _transactions.ExecuteAsync(
-            ct => _messages.DeadLetterExhaustedAsync(_settings.MaxAttempts, now, _settings.BatchSize, ct), cancellationToken);
+            ct => _messages.DeadLetterExhaustedAsync(OutboxDispatchSettings.MaxAttempts, now, _settings.BatchSize, ct), cancellationToken);
+        Record(metrics => metrics.BatchesCompleted(tally.Swept, tally.Exhausted));
 
+        // D-S3-1: the messages this cycle claimed; none is claimed twice in one cycle.
+        var claimedIds = new List<Guid>(_settings.MaxMessagesPerCycle);
         for (var processed = 0; processed < _settings.MaxMessagesPerCycle; processed++)
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                return tally.Result(OutboxDispatchStop.Cancelled);
+                return End(tally, OutboxDispatchStop.Cancelled);
             }
 
             // The lease starts at the database during the claim statement, so measuring from here errs on the safe side.
             var claimStarted = _timeProvider.GetTimestamp();
+            var excluded = claimedIds.ToArray();
             var claimed = await _transactions.ExecuteAsync(
-                ct => _messages.ClaimNextAsync(Now(), _settings.Lease, _settings.MaxAttempts, ct), cancellationToken);
+                ct => _messages.ClaimNextAsync(Now(), _settings.Lease, OutboxDispatchSettings.MaxAttempts, excluded, ct), cancellationToken);
             if (claimed is null)
             {
                 break;
             }
 
+            claimedIds.Add(claimed.Claim.MessageId);
             tally.Claimed++;
+            Record(metrics => metrics.MessageClaimed(claimed.Kind, claimed.Takeover));
             var stop = await ProcessAsync(claimed, claimStarted, tally, cancellationToken);
             if (stop != OutboxDispatchStop.None)
             {
-                return tally.Result(stop);
+                return End(tally, stop);
             }
         }
 
-        return tally.Result(OutboxDispatchStop.None);
+        return End(tally, OutboxDispatchStop.None);
     }
 
     private async Task<OutboxDispatchStop> ProcessAsync(ClaimedOutboxMessage message, long claimStarted, Tally tally, CancellationToken cycle)
@@ -119,24 +141,31 @@ public sealed class DispatchDueMessagesHandler
             }
             else if (opened == TokenPayloadResult.Expired)
             {
-                return await CloseAsync(claim, OutboxMessageStatus.Expired, tally);
+                return await CloseAsync(message, OutboxMessageStatus.Expired, tally);
             }
             else if (opened == TokenPayloadResult.Invalid)
             {
                 // M-1: a permanent failure stops automatic processing; the payload stays until the sweep (D1).
-                return Count(await FinishAsync(ct => _messages.DeadLetterAsync(claim, giveBackAttempt: true, Now(), ct)), tally, () => tally.DeadLettered++);
+                Record(metrics => metrics.PayloadUnprotectFailed(OutboxPayloadFailure.Invalid));
+                return Count(
+                    await FinishAsync(ct => _messages.DeadLetterAsync(claim, giveBackAttempt: true, Now(), ct)),
+                    tally, () => tally.DeadLettered++, message.Kind, OutboxDispatchOutcome.DeadLetteredInvalid);
             }
             else if (opened == TokenPayloadResult.KeyRingUnavailable)
             {
                 // A condition of this host: release unchanged (due again as soon as the ring is back) and end the cycle.
-                var released = Count(await ReleaseAsync(claim, giveBackAttempt: true, nextAttemptAt: null), tally, () => tally.Released++);
+                Record(metrics => metrics.PayloadUnprotectFailed(OutboxPayloadFailure.KeyRingUnavailable));
+                var released = await ReleaseUnchangedAsync(message, tally);
                 return released == OutboxDispatchStop.None ? OutboxDispatchStop.KeyRingUnavailable : released;
             }
             else
             {
                 // KeyUnavailable, or an outcome this code does not know: never destructive, held for a while.
+                var failure = opened == TokenPayloadResult.KeyUnavailable ? OutboxPayloadFailure.KeyUnavailable : OutboxPayloadFailure.Unknown;
+                Record(metrics => metrics.PayloadUnprotectFailed(failure));
                 return Count(
-                    await ReleaseAsync(claim, giveBackAttempt: true, nextAttemptAt: Now() + _settings.KeyUnavailableHold), tally, () => tally.Released++);
+                    await ReleaseAsync(claim, giveBackAttempt: true, nextAttemptAt: Now() + _settings.KeyUnavailableHold),
+                    tally, () => tally.Released++, message.Kind, OutboxDispatchOutcome.Held);
             }
 
             recipient = await _dispatchCheck.FindRecipientAsync(message.RecipientUserId, PurposeOf(message.Kind), token, cycle);
@@ -145,7 +174,7 @@ public sealed class DispatchDueMessagesHandler
         {
             // R-2: anything failing before the provider call (a database error, shutdown) releases the message unchanged,
             // gives the attempt back and ends the cycle. If even that fails, the lease recovers the message.
-            var released = Count(await ReleaseAsync(claim, giveBackAttempt: true, nextAttemptAt: null), tally, () => tally.Released++);
+            var released = await ReleaseUnchangedAsync(message, tally);
             return released != OutboxDispatchStop.None ? released
                 : exception is OperationCanceledException && cycle.IsCancellationRequested ? OutboxDispatchStop.Cancelled
                 : OutboxDispatchStop.Failure;
@@ -154,43 +183,48 @@ public sealed class DispatchDueMessagesHandler
         if (recipient is null)
         {
             // The token was superseded, consumed or expired, or the account no longer qualifies: never send it.
-            return await CloseAsync(claim, OutboxMessageStatus.Cancelled, tally);
+            return await CloseAsync(message, OutboxMessageStatus.Cancelled, tally);
         }
 
         if (cycle.IsCancellationRequested)
         {
-            var released = Count(await ReleaseAsync(claim, giveBackAttempt: true, nextAttemptAt: null), tally, () => tally.Released++);
+            var released = await ReleaseUnchangedAsync(message, tally);
             return released == OutboxDispatchStop.None ? OutboxDispatchStop.Cancelled : released;
         }
 
         // The provider call and the result write must both fit in what is left of the lease (monotonic clock, R-1).
         if (_settings.Lease - _timeProvider.GetElapsedTime(claimStarted) < _settings.MinimumLeaseBeforeSend)
         {
-            var released = Count(await ReleaseAsync(claim, giveBackAttempt: true, nextAttemptAt: null), tally, () => tally.Released++);
+            var released = await ReleaseUnchangedAsync(message, tally);
             return released == OutboxDispatchStop.None ? OutboxDispatchStop.InsufficientLease : released;
         }
 
         // The expiry, checked again immediately before sending.
         if (message.ExpiresAt <= Now())
         {
-            return await CloseAsync(claim, OutboxMessageStatus.Expired, tally);
+            return await CloseAsync(message, OutboxMessageStatus.Expired, tally);
         }
 
+        var sendStarted = _timeProvider.GetTimestamp();
         var outcome = await SendAsync(message.Kind, recipient, token, message.ExpiresAt, cycle);
+        var sendDuration = _timeProvider.GetElapsedTime(sendStarted);
+
+        // The provider's outcome is written first; its metric is recorded only afterwards (S3 review F1), so no metric
+        // callback runs between the provider's answer and the write that records it.
         var stop = outcome switch
         {
-            SendOutcome.Accepted => Count(await FinishAsync(ct => _messages.MarkSentAsync(claim, Now(), ct)), tally, () => tally.Sent++),
-            SendOutcome.NotSubmitted => ReleasedThen(
-                Count(await ReleaseAsync(claim, giveBackAttempt: true, nextAttemptAt: null), tally, () => tally.Released++),
-                OutboxDispatchStop.DeliveryDisabled),
+            SendOutcome.Accepted => Count(
+                await FinishAsync(ct => _messages.MarkSentAsync(claim, Now(), ct)),
+                tally, () => tally.Sent++, message.Kind, OutboxDispatchOutcome.Sent),
+            SendOutcome.NotSubmitted => ReleasedThen(await ReleaseUnchangedAsync(message, tally), OutboxDispatchStop.DeliveryDisabled),
 
             // The provider may have accepted: the attempt is kept. The last allowed attempt dead-letters (decision B).
-            _ when message.Attempts >= _settings.MaxAttempts =>
-                Count(await FinishAsync(ct => _messages.DeadLetterAsync(claim, giveBackAttempt: false, Now(), ct)), tally, () => tally.DeadLettered++),
-            _ => Count(
-                await ReleaseAsync(claim, giveBackAttempt: false, nextAttemptAt: Now() + _settings.ProviderFailureRetryDelay),
-                tally, () => tally.Released++),
+            _ when message.Attempts >= OutboxDispatchSettings.MaxAttempts => Count(
+                await FinishAsync(ct => _messages.DeadLetterAsync(claim, giveBackAttempt: false, Now(), ct)),
+                tally, () => tally.DeadLettered++, message.Kind, OutboxDispatchOutcome.DeadLetteredAttempts),
+            _ => await RetryAsync(message, tally),
         };
+        Record(metrics => metrics.ProviderCalled(message.Kind, ResultOf(outcome), sendDuration));
 
         return stop == OutboxDispatchStop.None && cycle.IsCancellationRequested ? OutboxDispatchStop.Cancelled : stop;
     }
@@ -241,7 +275,7 @@ public sealed class DispatchDueMessagesHandler
         catch (TimeoutException) when (!send.IsCompleted)
         {
             TryCancel(providerSource);
-            return SendOutcome.Failed;
+            return SendOutcome.TimedOut;
         }
         catch (EmailDeliveryUnavailableException)
         {
@@ -271,11 +305,47 @@ public sealed class DispatchDueMessagesHandler
     }
 
     /// <summary>Claimed → Cancelled or Expired, decided before the provider call (attempt given back, payload purged).</summary>
-    private async Task<OutboxDispatchStop> CloseAsync(OutboxClaim claim, OutboxMessageStatus status, Tally tally) =>
-        Count(
-            await FinishAsync(ct => _messages.CloseAsync(claim, status, Now(), ct)),
+    private async Task<OutboxDispatchStop> CloseAsync(ClaimedOutboxMessage message, OutboxMessageStatus status, Tally tally)
+    {
+        var expired = status == OutboxMessageStatus.Expired;
+        return Count(
+            await FinishAsync(ct => _messages.CloseAsync(message.Claim, status, Now(), ct)),
             tally,
-            status == OutboxMessageStatus.Expired ? () => tally.Expired++ : () => tally.Cancelled++);
+            expired ? () => tally.Expired++ : () => tally.Cancelled++,
+            message.Kind,
+            expired ? OutboxDispatchOutcome.Expired : OutboxDispatchOutcome.Cancelled);
+    }
+
+    /// <summary>Claimed → Pending with the attempt given back and the due time unchanged (a stop before the provider).</summary>
+    private async Task<OutboxDispatchStop> ReleaseUnchangedAsync(ClaimedOutboxMessage message, Tally tally) =>
+        Count(
+            await ReleaseAsync(message.Claim, giveBackAttempt: true, nextAttemptAt: null),
+            tally, () => tally.Released++, message.Kind, OutboxDispatchOutcome.Released);
+
+    /// <summary>
+    /// A provider failure or timeout below the attempt limit (the attempt is kept): retried after a full-jitter backoff
+    /// (G1-4). A retry that would fall at or after the message's expiry is parked at the expiry instead (D-S3-2): it is
+    /// never claimed again (a claim needs an unexpired message), and the sweep expires it and purges its payload.
+    /// </summary>
+    private async Task<OutboxDispatchStop> RetryAsync(ClaimedOutboxMessage message, Tally tally)
+    {
+        var delay = OutboxRetryBackoff.Delay(message.Attempts, _settings.RetryBaseDelay, _settings.RetryMaxDelay, _jitter.NextUnitInterval());
+        var next = Now() + delay;
+        var parked = next >= message.ExpiresAt;
+        if (parked)
+        {
+            next = message.ExpiresAt;
+        }
+
+        var written = await ReleaseAsync(message.Claim, giveBackAttempt: false, nextAttemptAt: next);
+        if (written == true && !parked)
+        {
+            Record(metrics => metrics.RetryScheduled(message.Kind, delay));
+        }
+
+        return Count(
+            written, tally, () => tally.Released++, message.Kind, parked ? OutboxDispatchOutcome.RetryParked : OutboxDispatchOutcome.RetryScheduled);
+    }
 
     private Task<bool?> ReleaseAsync(OutboxClaim claim, bool giveBackAttempt, DateTimeOffset? nextAttemptAt) =>
         FinishAsync(ct => _messages.ReleaseAsync(claim, giveBackAttempt, nextAttemptAt, Now(), ct));
@@ -298,20 +368,53 @@ public sealed class DispatchDueMessagesHandler
         }
     }
 
-    private static OutboxDispatchStop Count(bool? written, Tally tally, Action onWritten)
+    private OutboxDispatchStop Count(bool? written, Tally tally, Action onWritten, OutboxMessageKind kind, OutboxDispatchOutcome outcome)
     {
         switch (written)
         {
             case true:
                 onWritten();
+                Record(metrics => metrics.OutcomeRecorded(kind, outcome));
                 return OutboxDispatchStop.None;
             case false:
                 tally.Fenced++;
+                Record(metrics => metrics.OutcomeRecorded(kind, OutboxDispatchOutcome.Fenced));
                 return OutboxDispatchStop.None;
             default:
+                Record(metrics => metrics.OutcomeRecorded(kind, OutboxDispatchOutcome.WriteFailed));
                 return OutboxDispatchStop.Failure;
         }
     }
+
+    private OutboxDispatchCycleResult End(Tally tally, OutboxDispatchStop stop)
+    {
+        Record(metrics => metrics.CycleCompleted(stop));
+        return tally.Result(stop);
+    }
+
+    /// <summary>
+    /// Every metric call goes through here (G1 S3): a metric implementation or listener that throws never changes a
+    /// provider call, a write, a retry, a release, a dead letter or the cycle's result. Nothing is logged.
+    /// </summary>
+    private void Record(Action<IOutboxDispatchMetrics> record)
+    {
+        try
+        {
+            record(_metrics);
+        }
+        catch (Exception)
+        {
+            // Metrics are best effort by design.
+        }
+    }
+
+    private static OutboxProviderResult ResultOf(SendOutcome outcome) => outcome switch
+    {
+        SendOutcome.Accepted => OutboxProviderResult.Accepted,
+        SendOutcome.NotSubmitted => OutboxProviderResult.NotSubmitted,
+        SendOutcome.TimedOut => OutboxProviderResult.TimedOut,
+        _ => OutboxProviderResult.Failed,
+    };
 
     private static OutboxDispatchStop ReleasedThen(OutboxDispatchStop released, OutboxDispatchStop stop) =>
         released == OutboxDispatchStop.None ? stop : released;

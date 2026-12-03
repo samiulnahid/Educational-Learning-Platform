@@ -48,9 +48,13 @@ public interface IOutboxDispatchRepository
     /// <summary>
     /// Claims one message, or returns <c>null</c>: first a Claimed message whose lease has run out (takeover), else the
     /// earliest due Pending message; never one past <c>expires_at</c> or at <paramref name="maxAttempts"/>. The claim gets
-    /// a new claim id, <c>lease_until = clock_timestamp() + lease</c> and one more attempt (M-4). Locked rows are skipped.
+    /// a new claim id, <c>lease_until = clock_timestamp() + lease</c> and one more attempt (M-4). Locked rows are skipped,
+    /// and so is every message in <paramref name="excludedMessageIds"/>: the messages this cycle already claimed
+    /// (G1 S3, D-S3-1), so a retry with a near-zero jittered delay waits at least for the next cycle.
     /// </summary>
-    Task<ClaimedOutboxMessage?> ClaimNextAsync(DateTimeOffset now, TimeSpan lease, int maxAttempts, CancellationToken cancellationToken = default);
+    Task<ClaimedOutboxMessage?> ClaimNextAsync(
+        DateTimeOffset now, TimeSpan lease, int maxAttempts, IReadOnlyCollection<Guid> excludedMessageIds,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Claimed → Sent: the payload, lease and claim id are cleared; the attempt is kept.</summary>
     Task<bool> MarkSentAsync(OutboxClaim claim, DateTimeOffset now, CancellationToken cancellationToken = default);
@@ -82,7 +86,13 @@ public readonly record struct OutboxClaim(Guid MessageId, Guid ClaimId);
 /// only the ids, the kind and the attempt, and equality is by reference.
 /// </summary>
 public sealed class ClaimedOutboxMessage(
-    OutboxClaim claim, OutboxMessageKind kind, Guid recipientUserId, byte[] protectedPayload, DateTimeOffset expiresAt, int attempts)
+    OutboxClaim claim,
+    OutboxMessageKind kind,
+    Guid recipientUserId,
+    byte[] protectedPayload,
+    DateTimeOffset expiresAt,
+    int attempts,
+    bool takeover = false)
 {
     public OutboxClaim Claim { get; } = claim;
 
@@ -96,6 +106,9 @@ public sealed class ClaimedOutboxMessage(
 
     /// <summary>The attempts including this claim's.</summary>
     public int Attempts { get; } = attempts;
+
+    /// <summary>Whether the claim took the message over after an earlier claim's lease ran out (G1 S3 metrics).</summary>
+    public bool Takeover { get; } = takeover;
 
     public override string ToString() =>
         $"ClaimedOutboxMessage {{ MessageId = {Claim.MessageId}, Kind = {Kind}, Attempts = {Attempts}, ProtectedPayload = [redacted] }}";
