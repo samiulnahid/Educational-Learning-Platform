@@ -424,7 +424,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`) slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, not committed; later slices not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed; later slices not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -440,7 +440,8 @@ authorized, implemented and verified on 2026-12-03; it is committed as `802838dd
 pushed to `origin/main` (local `main` and `origin/main` synchronized), and its migration
 (`20261203104514_Notification_Dispatch`) has likewise been applied only to disposable test containers, **not** to the
 local Development database. **Slice S3** (backoff, configuration and metrics, §8.1.11) was authorized and
-implemented on 2026-12-03 and is verified but **not committed**; it has no migration. Nothing beyond S3 is
+implemented on 2026-12-03 and verified; it is committed as `0f8eba4b4b2026f2669591fdbfd18f3a176a03bc` and pushed to
+`origin/main` (local `main` and `origin/main` synchronized); it has no migration. Nothing beyond S3 is
 implemented: nothing schedules the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no contract
 changed, the only new configuration is the optional `Notification:Dispatch` section (§8.1.11), and no email flow uses
 the outbox. Current state of the flows (verified 2026-11-30,
@@ -968,11 +969,11 @@ the skew (never lease safety).
   `EmailDeliveryUnavailableException` only when nothing was submitted; provider configuration and authentication
   failures are classified and pause dispatch without consuming attempts (D-S3-5, **mandatory before production**).
 
-#### 8.1.11 Slice S3: backoff, configuration and metrics (implemented and verified 2026-12-03; not committed)
+#### 8.1.11 Slice S3: backoff, configuration and metrics (implemented and verified 2026-12-03; committed as `0f8eba4` and pushed)
 
 **Status and scope.** Authorized by the owner on 2026-12-03 ("Implement G1 S3 — Backoff, Configuration and Metrics")
 after the read-only design brief and the owner's decisions and corrections; implemented and verified the same day;
-**not committed**. No migration, no schema change, no package, no contract, API, frontend or Worker change. Every S2
+**committed** on `main` as `0f8eba4b4b2026f2669591fdbfd18f3a176a03bc` and **pushed** to `origin/main`. No migration, no schema change, no package, no contract, API, frontend or Worker change. Every S2
 guarantee is unchanged: claim fencing (`claim_id`), leases on the database clock, the monotonic send budget, the
 provider timeout and result-write timeout, the attempt give-back, the 5-minute hold after `KeyUnavailable` or an
 unknown outcome, Data Protection classification (§8.1.9), the expiry sweep and the Identity check. **Not in S3:**
