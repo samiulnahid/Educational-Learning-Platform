@@ -314,7 +314,7 @@ public sealed class NotificationOutboxTests(NotificationApiFactory factory, ITes
     }
 
     [Fact]
-    public void Envelope_AnotherKind_AnotherRecipient_AnotherPurpose_Tampering_OrGarbage_IsInvalid()
+    public void Envelope_AnotherKind_AnotherRecipient_AnotherPurpose_OrTampering_IsInvalid_ButGarbageIsNever()
     {
         var recipient = Guid.NewGuid();
         var payload = Protector().Protect(OutboxMessageKind.PasswordReset, recipient, NewToken(), factory.Clock.GetUtcNow().AddMinutes(30));
@@ -327,7 +327,9 @@ public sealed class NotificationOutboxTests(NotificationApiFactory factory, ITes
         Assert.Same(TokenPayloadResult.Invalid, Protector().Unprotect(OutboxMessageKind.PasswordReset, Guid.NewGuid(), payload));
         Assert.Same(TokenPayloadResult.Invalid, Protector().Unprotect(OutboxMessageKind.PasswordReset, recipient, otherPurpose));
         Assert.Same(TokenPayloadResult.Invalid, Protector().Unprotect(OutboxMessageKind.PasswordReset, recipient, tampered));
-        Assert.Same(TokenPayloadResult.Invalid, Protector().Unprotect(OutboxMessageKind.PasswordReset, recipient, RandomNumberGenerator.GetBytes(160)));
+        // L1: bytes without a recognisable Data Protection header cannot be tied to a key, so they are never called
+        // tampered (Invalid); they are KeyUnavailable and, like every decryption failure, never purged early (D1).
+        Assert.Same(TokenPayloadResult.KeyUnavailable, Protector().Unprotect(OutboxMessageKind.PasswordReset, recipient, RandomNumberGenerator.GetBytes(160)));
         Assert.Same(TokenPayloadResult.Invalid, Protector().Unprotect(OutboxMessageKind.PasswordReset, recipient, []));
         Assert.Same(TokenPayloadResult.Invalid, Protector().Unprotect(OutboxMessageKind.PasswordReset, Guid.Empty, payload));
     }

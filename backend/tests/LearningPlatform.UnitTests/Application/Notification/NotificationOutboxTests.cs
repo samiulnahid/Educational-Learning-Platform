@@ -82,6 +82,27 @@ public sealed class NotificationOutboxTests
         Assert.NotEqual(TokenPayloadResult.Expired, TokenPayloadResult.Invalid);
     }
 
+    [Fact]
+    public void FailureOutcomes_AreDistinctSingletons_WithoutAnyDetail()
+    {
+        TokenPayloadResult[] failures =
+        [
+            TokenPayloadResult.Expired,
+            TokenPayloadResult.Invalid,
+            TokenPayloadResult.KeyRingUnavailable,
+            TokenPayloadResult.KeyUnavailable,
+        ];
+
+        Assert.Equal(failures.Length, failures.Distinct().Count());
+        Assert.Same(TokenPayloadResult.KeyUnavailable, TokenPayloadResult.KeyUnavailable);
+        Assert.Same(TokenPayloadResult.KeyRingUnavailable, TokenPayloadResult.KeyRingUnavailable);
+        Assert.All(failures, failure =>
+        {
+            Assert.IsNotType<TokenPayloadResult.Valid>(failure);
+            Assert.Matches(@"^\w+ \{ \}$", failure.ToString());
+        });
+    }
+
     private sealed class FakeAccountLock(List<string> calls, bool recipientExists, Action? onLock = null) : IAccountRowLock
     {
         public Task<bool> LockExistingAccountAsync(Guid userId, CancellationToken cancellationToken = default)

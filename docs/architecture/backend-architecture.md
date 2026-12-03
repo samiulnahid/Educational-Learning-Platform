@@ -454,7 +454,7 @@ Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means 
 | G1-6 | Worker database identity | A dedicated Worker identity with **no DDL** and only the minimum access to: the outbox, account-token validation (G1-10), the recipient lookup (G1-10), Data Protection key reads (G1-9), audit (once OB-60 settles it) and Hangfire's runtime objects. No access to academic, content or other business data. The exact grants, provisioning and per-environment setup belong to the Deployment Readiness milestone and the backup/DR milestone; any grant lists written before then are proposals, not final grants. |
 | G1-7 | API response semantics | `InvitationResponse.EmailSent` currently means **delivered** and must **not** silently change to "queued" when the flows move to the outbox. Moving the flows (slice S5) and any change of response semantics need a separate owner approval first; **no response-contract change is authorized now**. The direction remains queued / accepted semantics, after the consumers are inspected (verified 2026-11-30: the frontend has only the generated type in `frontend/src/lib/api/schema.ts` and no UI that reads it). |
 | G1-8 | Audit actor | Worker events are designed with a system actor identity and a message / job correlation id. **The final audit schema and implementation depend on OB-60** (open). Existing audit requirements are never bypassed. |
-| G1-9 | Data Protection | Only the **API** creates Data Protection keys. The Worker calls `DisableAutomaticKeyGeneration()` and has **read-only** access to `platform.data_protection_keys`. Both hosts use the same application name (`LearningPlatform`, `DataProtectionSetup`) and a securely provisioned certificate set. Account-token payloads use a versioned, purpose-bound protector whose protection lifetime does not exceed the token's expiry. The Worker **fails closed** if it cannot read or use the intended key ring or certificate, and its readiness check verifies key-ring access. A decryption failure is not retried, exposes no sensitive detail, makes re-drive impossible, and the unusable payload is purged (§8.1.2). |
+| G1-9 | Data Protection | Only the **API** creates Data Protection keys. The Worker calls `DisableAutomaticKeyGeneration()` and has **read-only** access to `platform.data_protection_keys`. Both hosts use the same application name (`LearningPlatform`, `DataProtectionSetup`) and a securely provisioned certificate set. Account-token payloads use a versioned, purpose-bound protector whose protection lifetime does not exceed the token's expiry. The Worker **fails closed** if it cannot read or use the intended key ring or certificate, and its readiness check verifies key-ring access. A decryption failure exposes no sensitive detail and **never purges the payload** (L1 decision D1, 2026-12-03; replaces the earlier "not retried … makes re-drive impossible … purged" wording): the encrypted payload is kept until its own `expires_at`, after which the normal `Expired` lifecycle purges it, so an eligible message can be re-driven once the cause is corrected. Failures are classified without detail as `KeyRingUnavailable`, `KeyUnavailable` or `Invalid` (§8.1.9). |
 | G1-10 | Dispatch-time validity and recipient lookup | Before sending, the Worker decrypts the token and, only through Identity-owned Application interfaces (the token format through `IAccountTokenFormat`; the record lookup through an Identity interface designed in S2), has Identity hash it with its existing mechanism and verify that the matching account-token record still exists and is valid for the intended purpose: not expired, not consumed, not superseded or revoked, and the account still eligible. Otherwise the message is cancelled and purged: a stale link is never sent. Recipient details are **looked up at dispatch** (the minimum needed), not stored as a PII snapshot in the outbox: less personal data at rest and current details, in exchange for minimal read access to identity data (G1-6), granted to exactly what the implementation needs. No column-level design is implied here. |
 | G1-11 | Delivery guarantee | Delivery is **at least once, not exactly once**. Claims, leases, `FOR UPDATE SKIP LOCKED` and idempotent state changes stop two workers from processing the same active claim, but cannot guarantee exactly-once delivery across the provider / database boundary. Example: the provider accepts an email, then the Worker stops before recording `Sent`; after the lease expires the message is retried and the recipient may get it twice. A message is never marked `Sent` before the provider has confirmed acceptance; provider calls run outside database transactions; a provider's idempotency support is used if the selected provider (D6) has it, but is not assumed. Duplicate delivery is an accepted residual risk and design limitation. |
 | G1-12 | Dispatch trigger | A **recurring Worker job** polls the outbox, initially about once a minute. The API is **not** a Hangfire client initially and has no Hangfire storage access. An API wake-up may be considered later only if measured latency requires it, with a separate design approval. Overlapping runs must be safe through database claims and leases. The scheduling granularity the selected Hangfire version actually supports is verified before implementation. |
@@ -478,10 +478,14 @@ Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means 
 - **Expired:** the token or message expired; the payload is purged.
 
 **Purge rule:** the encrypted payload is purged on `Sent`, `Cancelled` and `Expired`, and whenever re-drive is
-permanently impossible: an invalid or undecryptable payload (G1-9), or an underlying token that is no longer valid
-(G1-10). **Reconciliation:** the wording first recorded on 2026-11-30 ("purged after … terminal failure") is replaced.
-The end of automated processing (`DeadLettered`) is not by itself a reason to purge; only the loss of any possible
-re-drive is.
+permanently impossible because the underlying token is no longer valid (G1-10). **A decryption failure is never a
+reason to purge (L1 decision D1, 2026-12-03):** whatever its classification (`Invalid`, `KeyUnavailable`,
+`KeyRingUnavailable`, §8.1.9), the encrypted payload is kept until its own `expires_at`, and only the `Expired`
+lifecycle then purges it. This replaces the earlier wording that purged "an invalid or undecryptable payload (G1-9)":
+a missing certificate or key-ring fault looks the same as a bad payload at the moment of failure, and purging would
+destroy messages that become deliverable once the configuration is corrected. **Reconciliation:** the wording first
+recorded on 2026-11-30 ("purged after … terminal failure") is replaced. The end of automated processing (`DeadLettered`)
+is not by itself a reason to purge; only the loss of any possible re-drive is.
 
 #### 8.1.3 Reconciliation with §8
 
@@ -652,9 +656,11 @@ separate runs): build 0 warnings, 0 errors; unit 870/870; focused integration in
 56/56; integration regression 173/173.
 
 **Open findings (none Critical, High or Medium):**
-- **L1 (S2 prerequisite):** `Unprotect` turns only `CryptographicException` into `Invalid`; other exceptions (for
-  example a key ring that cannot be loaded) propagate. That is right for transient failures, but S2 must classify them
-  (retry or permanent) before the dispatcher relies on it.
+- **L1 (S2 prerequisite): resolved 2026-12-03, see §8.1.9** (implementation and independent security review
+  complete; no L1 work remains open). The original
+  finding: `Unprotect` turned only `CryptographicException` into `Invalid` and let other exceptions propagate. The
+  review found the larger risk to be the opposite one: a key-ring or certificate fault was reported as `Invalid`, which
+  the old G1-9 wording would have purged.
 - **L2 (S2 prerequisite):** `AccountTokenEmail` and `TokenPayloadResult.Valid` redact the token from `ToString()`,
   but their compiler-generated equality and hash codes include it; this must be addressed before S2 logs, compares or
   keys on these records.
@@ -666,6 +672,99 @@ separate runs): build 0 warnings, 0 errors; unit 870/870; focused integration in
   verified by reading the code, since it cannot be observed from outside; the payload protector is registered as
   scoped although it is stateless; a failing test may print a throwaway test token; the integration tests' command
   counter could fail falsely (never pass falsely) if Data Protection reads its key ring inside the measured window.
+
+#### 8.1.9 L1: classifying payload decryption failures (implemented and reviewed 2026-12-03)
+
+**Status:** implementation and independent security review complete; commit and push status: see the Git history and the
+owner's authorization. Independent security review: PASS WITH FINDINGS (no Critical, High or Medium); its Low findings
+were corrected the same day, and the final independent security review found no Critical, High or Medium findings
+either; its two Low documentation findings were corrected. No L1 implementation or review work remains open.
+
+**Approved decisions (owner, 2026-12-03):** D1 never purge on a decryption failure (keep the payload until
+`expires_at`; re-drive stays possible once the cause is corrected); D2 two detail-free outcomes `KeyRingUnavailable`
+and `KeyUnavailable` beside `Valid`, `Expired` and `Invalid`; D3 classification inside the payload protector through the
+public key-management API, with Option A (the documented payload header) and its safeguards; D4 fail-safe defaults: no
+attempt is consumed for an unavailable outcome, no circuit-breaker threshold is invented.
+
+**Contract (`TokenPayloadResult`, Application):** `Valid(Token)`, `Expired`, `Invalid`, `KeyRingUnavailable`,
+`KeyUnavailable`. The four failure outcomes are member-less singletons: no key id, token, ciphertext, certificate or
+exception detail.
+
+**Classification (`DataProtectionAccountTokenPayloadProtector`, Infrastructure), only after `Unprotect` fails:**
+
+1. `IKeyManager.GetAllKeys()` throws, or the ring is empty: `KeyRingUnavailable`.
+2. The payload is not longer than the 20-byte header, its first 4 bytes are not the documented version magic
+   `09 F0 C9 F0`, or its key id matches no key or more than one key: `KeyUnavailable`. An unmatched key id is never
+   treated as evidence of tampering.
+3. The matched key is revoked, or its `Descriptor` or `CreateEncryptor()` fails (for example its certificate is not
+   configured): `KeyUnavailable`.
+4. Otherwise the key is usable: one retry. A non-cryptographic failure of the retry is `KeyRingUnavailable`. If the
+   retry fails cryptographically, a probe protects and unprotects a fixed non-secret value under the purpose
+   `LearningPlatform.Notification.AccountTokenPayload.KeyRingProbe.v1`: a failing probe (for example no usable default
+   key on a host without key generation) is `KeyRingUnavailable`; a probe payload whose key id cannot be read and
+   matched in the ring is `KeyUnavailable`; only a working probe makes the failure `Invalid` (tampered ciphertext,
+   another purpose or kind).
+
+Unknown kind, empty recipient or empty payload stay `Invalid` (argument checks, not decryption failures), and an
+envelope that decrypts but does not parse (version, length, recipient, token, expiry ticks) stays `Invalid`. No
+exception message is parsed, no private framework type is used, nothing is logged (so no key-id fingerprint is needed
+yet), and the protector never changes or deletes a payload.
+
+**Compatibility assumption (tested, not guaranteed).** Microsoft documents the header ("A 32-bit magic header that
+identifies the version of the data protection system", `09 F0 C9 F0`, then "the next 128 bits, or 16 bytes is the key
+identifier") but not the byte order of the key identifier and not a permanent stability guarantee. Reading the 16 bytes
+in .NET's `Guid` layout (`new Guid(ReadOnlySpan<byte>)`) matches `IKey.KeyId` on .NET 10.0.14; this is a **framework
+compatibility assumption pinned by a test**, not a contract. The version-pinning test
+(`AccountTokenPayloadClassificationTests.KeyIdMapping_OnARealPayloadOfThisRuntime_…`) checks real payloads of two keys,
+asserts runtime and Data Protection major version 10, and checks that the protector's own reading of the header reaches
+`Invalid` only for the identified key and `KeyUnavailable` once that key is revoked. On a framework upgrade the test
+must be re-run and re-confirmed; if the mapping changes, every affected failure becomes `KeyUnavailable` (never
+`Invalid`, never a purge), and the run-time probe check refuses `Invalid` as well.
+
+**Known limitation:** a payload protected under another application name or purpose by a misconfigured host is
+`Invalid` (its key is identified and usable, the ring works). The application name is fixed in `DataProtectionSetup`
+and the purpose in code, so this needs a code change; it is non-destructive under D1.
+
+**Tests (2026-12-03):** `AccountTokenPayloadClassificationTests` (14, own disposable container and temporary
+certificates): the version-pinning test; Key-A/Key-B with a missing and with a wrong historical certificate (and a host
+without key generation), with recovery and re-drive once the certificate returns; mixed old-key and new-key messages;
+deleted and revoked keys; a payload from another key ring; an empty ring and an expired-only key without key generation
+(`KeyRingUnavailable`; the same payload opens where keys can be generated); a key-store outage (table taken offline in
+the container) and recovery on the same host; tampered ciphertext, another purpose, kind or recipient (`Invalid`); a
+malformed or unsupported header, an unknown or empty key id, a bare or truncated header and random bytes
+(`KeyUnavailable`); every outcome leaves the payload bytes unchanged; outcomes carry no key id, token or certificate
+detail. The S1 test that expected `Invalid` for random bytes now expects `KeyUnavailable` (safeguard: no tampering is
+inferred without an identified key); a unit test checks the outcomes are distinct, detail-free singletons.
+Added after the independent L1 review (PASS WITH FINDINGS, no Critical, High or Medium): a long-lived Worker-like host
+that loaded its key ring before another host created a new key opens a payload under that new key as `Valid` (on
+.NET 10.0.14 Data Protection refreshes its cached ring for an unknown key; this test guards that behaviour, because
+without it such a payload would be classified `Invalid`); and, through a test-only decorator of the real
+`IDataProtectionProvider` (no production change), a first decryption failure that the single retry recovers is `Valid`
+after exactly two attempts, and an unexpected non-cryptographic exception never escapes and is `KeyRingUnavailable`,
+never `Invalid`. Review correction Low-1: the encryptor returned by `IKey.CreateEncryptor()` is owned and cached by the
+key, so the protector no longer disposes it.
+
+**Future requirements (recorded only; not implemented, each needs its own approval):**
+
+- **S2 (dispatcher):** `KeyRingUnavailable` and `KeyUnavailable` consume **no** delivery attempt and never purge;
+  `KeyRingUnavailable` releases the message for a later cycle; `KeyUnavailable` holds that message (others keep
+  flowing) until the key becomes usable or the message reaches `expires_at`; `Invalid` stops automatic processing for
+  the message (DeadLettered with the payload kept until `expires_at`); batches are processed per message, so one
+  unusable key never fails a batch. **Reuse within a cycle:** where safe, repeated key-classification work (the key
+  ring read, a key's usability, the key-ring probe) is reused for the messages of the **same** dispatcher cycle only, so
+  a mass failure (for example one missing certificate behind many messages) does not repeat it per message. Nothing is
+  cached across cycles, failures included: every cycle classifies afresh, so key-ring recovery, key rotation and a
+  newly configured certificate are detected in a later cycle. Reuse never changes the outcome's handling:
+  `KeyUnavailable` and `KeyRingUnavailable` stay non-destructive (no attempt consumed, no purge). **Unknown outcomes:**
+  `TokenPayloadResult` is a closed set today, but the compiler cannot force a caller to handle every case, so S2 must
+  treat any unknown, unrecognised or future outcome as non-destructive: it never purges or overwrites the payload,
+  never treats the outcome as `Invalid`, and never consumes a delivery attempt for it as if it were an ordinary invalid
+  token; the message is kept (as for `KeyUnavailable`) until it is understood or reaches `expires_at`.
+- **S4 (Worker health and monitoring, G1-16):** a Worker readiness probe of the key ring once per dispatch cycle
+  (dedicated purpose, never per payload); dispatch pauses only while that probe fails; alerts on `Invalid` payloads
+  and on newly encountered unusable keys, without sensitive detail (if deduplication needs a key identifier, a
+  non-reversible fingerprint with documented purpose and retention, never the raw key id); circuit-breaker and alert
+  thresholds are set by the owner (OB-55), not invented.
 
 ## 9. C# Coding Conventions
 

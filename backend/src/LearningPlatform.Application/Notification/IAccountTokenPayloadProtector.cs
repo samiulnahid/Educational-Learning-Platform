@@ -17,9 +17,22 @@ public interface IAccountTokenPayloadProtector
     byte[] Protect(OutboxMessageKind kind, Guid recipientUserId, string token, DateTimeOffset notAfter);
 
     /// <summary>
-    /// Opens a payload for <paramref name="expectedRecipientUserId"/>. Never throws for a bad payload: anything tampered,
-    /// malformed, of another purpose, kind, recipient or envelope version is <see cref="TokenPayloadResult.Invalid"/>,
-    /// and a payload past its expiry is <see cref="TokenPayloadResult.Expired"/>. No detail of the failure is exposed.
+    /// Opens a payload for <paramref name="expectedRecipientUserId"/>. Never throws for a bad payload, and no detail of a
+    /// failure is exposed (G1-9, L1):
+    /// <list type="bullet">
+    /// <item><see cref="TokenPayloadResult.Invalid"/>: the payload decrypted but its envelope is of another recipient,
+    /// version or layout, or it did not decrypt although its key was positively identified, confirmed usable, a single
+    /// retry failed and the key ring itself works (tampered, another purpose or kind). Also an unknown kind, an empty
+    /// recipient or an empty payload.</item>
+    /// <item><see cref="TokenPayloadResult.Expired"/>: a valid envelope past its expiry.</item>
+    /// <item><see cref="TokenPayloadResult.KeyRingUnavailable"/>: the key ring could not be read or cannot protect and
+    /// unprotect at all (store outage, empty ring, no usable default key). A condition of this host, not of the
+    /// payload.</item>
+    /// <item><see cref="TokenPayloadResult.KeyUnavailable"/>: the payload's key is absent, revoked or unusable here (for
+    /// example its certificate is not configured), or the payload's key cannot be identified safely.</item>
+    /// </list>
+    /// Only <see cref="TokenPayloadResult.Valid"/> and <see cref="TokenPayloadResult.Expired"/> are final for the payload;
+    /// none of the failures justifies discarding it before its own expiry (D1).
     /// </summary>
     TokenPayloadResult Unprotect(OutboxMessageKind kind, Guid expectedRecipientUserId, byte[] payload);
 }
@@ -35,6 +48,12 @@ public abstract record TokenPayloadResult
 
     public static TokenPayloadResult Invalid { get; } = new InvalidResult();
 
+    /// <summary>The key ring could not be used at all; a condition of the host, not of the payload. Carries no detail.</summary>
+    public static TokenPayloadResult KeyRingUnavailable { get; } = new KeyRingUnavailableResult();
+
+    /// <summary>The payload's key is absent, revoked, unusable or unidentifiable here. Carries no key id or other detail.</summary>
+    public static TokenPayloadResult KeyUnavailable { get; } = new KeyUnavailableResult();
+
     /// <summary>The payload opened: <see cref="Token"/> is the raw token, which <see cref="ToString"/> never shows.</summary>
     public sealed record Valid(string Token) : TokenPayloadResult
     {
@@ -48,4 +67,8 @@ public abstract record TokenPayloadResult
     private sealed record ExpiredResult : TokenPayloadResult;
 
     private sealed record InvalidResult : TokenPayloadResult;
+
+    private sealed record KeyRingUnavailableResult : TokenPayloadResult;
+
+    private sealed record KeyUnavailableResult : TokenPayloadResult;
 }
