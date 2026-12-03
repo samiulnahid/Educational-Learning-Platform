@@ -38,6 +38,7 @@ public sealed class NotificationInfrastructureBoundaryTests
 
         Assert.Contains(notificationTypes, type => type.Name == "DataProtectionAccountTokenPayloadProtector");
         Assert.Contains(notificationTypes, type => type.Name == "OutboxMessageRepository");
+        Assert.Contains(notificationTypes, type => type.Name == "OutboxDispatchRepository");
         Assert.Empty(offending);
     }
 
@@ -48,6 +49,33 @@ public sealed class NotificationInfrastructureBoundaryTests
 
         Assert.Contains(typeof(IAccountTokenFormat), ReferencedTypes(protector));
         Assert.Contains(typeof(IAccountTokenFormat), Assert.Single(protector.GetConstructors()).GetParameters().Select(parameter => parameter.ParameterType));
+    }
+
+    /// <summary>
+    /// G1 S2 (R-5): the email send path (<c>LearningPlatform.Infrastructure.Email</c>: the account emails, the senders, the
+    /// links) never uses the database, so a provider call the dispatcher abandoned at its timeout cannot share the
+    /// dispatcher's <c>AppDbContext</c> or start a transaction. A production provider (slice S7) must keep this true.
+    /// </summary>
+    [Fact]
+    public void TheEmailSendPath_NeverUsesTheDatabase()
+    {
+        var emailTypes = Infrastructure.GetTypes().Where(type => IsIn(type, "LearningPlatform.Infrastructure.Email")).ToList();
+        var forbidden = new[]
+        {
+            typeof(LearningPlatform.Infrastructure.Persistence.AppDbContext),
+            typeof(Microsoft.EntityFrameworkCore.DbContext),
+            typeof(LearningPlatform.Application.Common.Abstractions.ITransactionRunner),
+        };
+
+        var offending = emailTypes
+            .SelectMany(type => ReferencedTypes(type).Where(used => forbidden.Contains(used) || IsIn(used, "Npgsql")).Select(used => $"{type.FullName} -> {used.FullName}"))
+            .Distinct()
+            .ToList();
+
+        Assert.Contains(emailTypes, type => type.Name == "AccountEmails");
+        Assert.Empty(offending);
+        Assert.Contains(typeof(LearningPlatform.Infrastructure.Persistence.AppDbContext), // positive control: the scan sees a repository's context
+            ReferencedTypes(Infrastructure.GetType($"{NotificationNamespace}.OutboxDispatchRepository", throwOnError: true)!));
     }
 
     /// <summary>Positive control: the scan finds a call to Identity's internal <c>OpaqueToken</c> inside a method body.</summary>

@@ -1,41 +1,45 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using LearningPlatform.Application.Identity.Accounts;
+using LearningPlatform.Application.Identity.AccountTokens;
 using LearningPlatform.Application.Notification;
+using LearningPlatform.Domain.Identity;
 
 namespace LearningPlatform.UnitTests.Architecture;
 
 /// <summary>
-/// G1 Email Outbox, S1 (review M2), what this project can see: Notification's Application layer uses exactly one Identity
-/// type, the Application interface <see cref="IAccountRowLock"/>, and no Notification source file names Identity's tables
-/// in SQL (CLAUDE.md §4: modules talk through Application-level interfaces, as Content does through
-/// <c>IAcademicAnchors</c>). This project does not reference Infrastructure, so it cannot inspect Infrastructure types:
-/// that Notification's Infrastructure code uses no Identity Infrastructure type is proven by the integration test
-/// <c>NotificationInfrastructureBoundaryTests</c>.
+/// G1 Email Outbox, S1 (review M2) and S2, what this project can see: Notification's Application layer (its namespace and
+/// every sub-namespace, such as the S2 dispatcher's) uses exactly two Identity Application types, the interfaces
+/// <see cref="IAccountRowLock"/> (S1 enqueue) and <see cref="IAccountTokenDispatchCheck"/> (S2 dispatch; widened
+/// deliberately, owner decision 10), and exactly one Identity Domain type, <see cref="AccountTokenPurpose"/>; and no
+/// Notification source file names Identity's tables in SQL (CLAUDE.md §4: modules talk through Application-level
+/// interfaces, as Content does through <c>IAcademicAnchors</c>). This project does not reference Infrastructure, so it
+/// cannot inspect Infrastructure types: that Notification's Infrastructure code uses no Identity Infrastructure type is
+/// proven by the integration test <c>NotificationInfrastructureBoundaryTests</c>.
 /// </summary>
 public sealed class NotificationModuleBoundaryTests
 {
     private const string NotificationNamespace = "LearningPlatform.Application.Notification";
     private const string IdentityNamespace = "LearningPlatform.Application.Identity";
+    private const string IdentityDomainNamespace = "LearningPlatform.Domain.Identity";
 
     /// <summary>A SQL reference to a table, view or function of the <c>identity</c> schema (e.g. <c>identity.users</c>).</summary>
     private static readonly Regex IdentitySchemaReference = new(@"\bidentity\.[a-z_]+", RegexOptions.CultureInvariant);
 
     [Fact]
-    public void NotificationApplication_UsesOnlyTheAccountRowLockFromIdentity()
+    public void NotificationApplication_UsesOnlyTheApprovedIdentityTypes()
     {
         var notificationTypes = typeof(INotificationOutbox).Assembly.GetTypes()
-            .Where(type => type.Namespace == NotificationNamespace)
+            .Where(type => IsIn(type, NotificationNamespace))
             .ToList();
-
-        var identityTypes = notificationTypes
-            .SelectMany(ReferencedTypes)
-            .Where(type => type.Namespace?.StartsWith(IdentityNamespace, StringComparison.Ordinal) == true)
-            .Distinct()
-            .ToList();
+        var used = notificationTypes.SelectMany(ReferencedTypes).Distinct().ToList();
 
         Assert.NotEmpty(notificationTypes);
-        Assert.Equal([typeof(IAccountRowLock)], identityTypes);
+        Assert.Contains(notificationTypes, type => type.Namespace == NotificationNamespace + ".Dispatch");
+        Assert.Equal(
+            [typeof(IAccountTokenDispatchCheck).FullName, typeof(IAccountRowLock).FullName], // ordinal: "AccountTokens" < "Accounts"
+            used.Where(type => IsIn(type, IdentityNamespace)).Select(type => type.FullName).Order(StringComparer.Ordinal));
+        Assert.Equal([typeof(AccountTokenPurpose)], used.Where(type => IsIn(type, IdentityDomainNamespace)));
     }
 
     [Fact]
@@ -47,7 +51,7 @@ public sealed class NotificationModuleBoundaryTests
 
         Assert.Contains(typeof(IAccountRowLock), parameters);
         Assert.Equal(
-            [nameof(IOutboxMessageRepository.AddAsync), nameof(IOutboxMessageRepository.CancelPendingAsync)],
+            [nameof(IOutboxMessageRepository.AddAsync), nameof(IOutboxMessageRepository.CancelActiveAsync)],
             typeof(IOutboxMessageRepository).GetMethods().Select(method => method.Name).Order(StringComparer.Ordinal).ToArray());
     }
 
@@ -76,6 +80,9 @@ public sealed class NotificationModuleBoundaryTests
         Assert.Matches(IdentitySchemaReference, File.ReadAllText(
             Path.Combine(source, "LearningPlatform.Infrastructure", "Identity", "Users", "AccountRowLock.cs")));
     }
+
+    private static bool IsIn(Type type, string @namespace) =>
+        type.Namespace is { } name && (name == @namespace || name.StartsWith(@namespace + ".", StringComparison.Ordinal));
 
     private static IEnumerable<Type> ReferencedTypes(Type type)
     {

@@ -8,9 +8,10 @@ namespace LearningPlatform.IntegrationTests.Persistence;
 public sealed class NotificationSchemaApiFactory : ContainersApiFactory;
 
 /// <summary>
-/// G1 Email Outbox, S1: the database itself enforces the outbox rules (backend-architecture.md §8.1.2), whatever writes
-/// the rows. Raw SQL on a disposable database: every check constraint, the payload size limit, the recipient foreign key
-/// (RESTRICT), the one-pending-message rule and the indexes.
+/// G1 Email Outbox, S1 and S2: the database itself enforces the outbox rules (backend-architecture.md §8.1.2, §8.1.10),
+/// whatever writes the rows. Raw SQL on a disposable database: every check constraint, the payload size limit, the
+/// recipient foreign key (RESTRICT), the one-active-message rule (decision A), the claim id rule (M-3), the indexes and
+/// the S2 migration's rollback and re-apply.
 /// </summary>
 public sealed class NotificationSchemaTests(NotificationSchemaApiFactory factory) : IClassFixture<NotificationSchemaApiFactory>
 {
@@ -36,6 +37,7 @@ public sealed class NotificationSchemaTests(NotificationSchemaApiFactory factory
     [InlineData("protected_payload", "'\\x'::bytea", "ck_outbox_messages_payload_length")]
     [InlineData("protected_payload", "decode(repeat('ab', 513), 'hex')", "ck_outbox_messages_payload_length")]
     [InlineData("lease_until", "now() + interval '1 minute'", "ck_outbox_messages_lease")]
+    [InlineData("claim_id", "gen_random_uuid()", "ck_outbox_messages_lease")]
     public async Task ARowBreakingARule_IsRefusedByThatConstraint(string column, string value, string constraint)
     {
         var user = await NewUserAsync();
@@ -100,9 +102,10 @@ public sealed class NotificationSchemaTests(NotificationSchemaApiFactory factory
     public async Task PurgedStatesWithAPayload_OrAClaimWithoutOne_AreRefused(string status, string payload, string? lease)
     {
         var user = await NewUserAsync();
+        var claim = lease is null ? "NULL" : "gen_random_uuid()";
 
-        var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
-            Insert(user, ("status", $"'{status}'"), ("protected_payload", payload), ("lease_until", lease ?? "NULL"))));
+        var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(Insert(
+            user, ("status", $"'{status}'"), ("protected_payload", payload), ("lease_until", lease ?? "NULL"), ("claim_id", claim))));
 
         Assert.Equal("ck_outbox_messages_payload_by_status", error.ConstraintName);
     }
@@ -112,7 +115,7 @@ public sealed class NotificationSchemaTests(NotificationSchemaApiFactory factory
     {
         var user = await NewUserAsync();
 
-        await ExecuteAsync(Insert(user, ("status", "'Claimed'"), ("lease_until", "now() + interval '1 minute'")));
+        await ExecuteAsync(Insert(user, ("status", "'Claimed'"), ("lease_until", "now() + interval '1 minute'"), ("claim_id", "gen_random_uuid()")));
         await ExecuteAsync(Insert(user, ("status", "'Sent'"), ("protected_payload", "NULL")));
         await ExecuteAsync(Insert(user, ("status", "'Cancelled'"), ("protected_payload", "NULL")));
         await ExecuteAsync(Insert(user, ("status", "'Expired'"), ("protected_payload", "NULL")));
@@ -122,18 +125,60 @@ public sealed class NotificationSchemaTests(NotificationSchemaApiFactory factory
         Assert.Equal("6", _db.Single($"SELECT count(*) FROM notification.outbox_messages WHERE recipient_user_id = '{user}'"));
     }
 
-    [Fact]
-    public async Task AtMostOnePendingMessagePerRecipientAndKind_OtherStatesAndKindsAreUnaffected()
+    /// <summary>
+    /// G1 S2 (M-3): a claim has a lease and a claim id, both or neither, and only while Claimed. Each half alone is
+    /// refused.
+    /// </summary>
+    [Theory]
+    [InlineData("now() + interval '1 minute'", "NULL")]
+    [InlineData("NULL", "gen_random_uuid()")]
+    [InlineData("NULL", "NULL")]
+    public async Task AClaim_NeedsBothALeaseAndAClaimId(string lease, string claim)
     {
         var user = await NewUserAsync();
-        await ExecuteAsync(Insert(user));
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
+            Insert(user, ("status", "'Claimed'"), ("lease_until", lease), ("claim_id", claim))));
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal("ck_outbox_messages_lease", error.ConstraintName);
+    }
+
+    /// <summary>
+    /// Decision A: at most one active (Pending or Claimed) message per recipient and kind, whichever of the two each one
+    /// is; DeadLettered and the purged states are outside the rule, and another kind is independent.
+    /// </summary>
+    [Theory]
+    [InlineData("Pending", "Pending")]
+    [InlineData("Pending", "Claimed")]
+    [InlineData("Claimed", "Pending")]
+    [InlineData("Claimed", "Claimed")]
+    public async Task AtMostOneActiveMessagePerRecipientAndKind(string first, string second)
+    {
+        var user = await NewUserAsync();
+        await ExecuteAsync(Insert(user, Active(first)));
         await ExecuteAsync(Insert(user, ("kind", "'Invitation'")));
         await ExecuteAsync(Insert(user, ("status", "'Cancelled'"), ("protected_payload", "NULL")));
+        await ExecuteAsync(Insert(user, ("status", "'DeadLettered'")));
+        await ExecuteAsync(Insert(user, ("status", "'Sent'"), ("protected_payload", "NULL")));
 
-        var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(Insert(user)));
+        var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(Insert(user, Active(second))));
 
         Assert.Equal(PostgresErrorCodes.UniqueViolation, error.SqlState);
-        Assert.Equal("ux_outbox_messages_pending_per_recipient_kind", error.ConstraintName);
+        Assert.Equal("ux_outbox_messages_active_per_recipient_kind", error.ConstraintName);
+    }
+
+    [Fact]
+    public async Task DeadLetteredAndPurgedMessages_NeverBlockANewActiveMessage()
+    {
+        var user = await NewUserAsync();
+        await ExecuteAsync(Insert(user, ("status", "'DeadLettered'")));
+        await ExecuteAsync(Insert(user, ("status", "'DeadLettered'")));
+        await ExecuteAsync(Insert(user, ("status", "'Expired'"), ("protected_payload", "NULL")));
+
+        await ExecuteAsync(Insert(user, Active("Claimed")));
+
+        Assert.Equal("4", _db.Single($"SELECT count(*) FROM notification.outbox_messages WHERE recipient_user_id = '{user}'"));
     }
 
     [Fact]
@@ -159,22 +204,98 @@ public sealed class NotificationSchemaTests(NotificationSchemaApiFactory factory
             .ToDictionary(row => row[0], row => row[1]);
 
         Assert.Equal(
-            ["ix_outbox_messages_due", "ix_outbox_messages_recipient_user_id", "pk_outbox_messages", "ux_outbox_messages_pending_per_recipient_kind"],
+            [
+                "ix_outbox_messages_due", "ix_outbox_messages_expiry", "ix_outbox_messages_lease", "ix_outbox_messages_recipient_user_id",
+                "pk_outbox_messages", "ux_outbox_messages_active_per_recipient_kind",
+            ],
             indexes.Keys.ToArray());
         Assert.EndsWith("(next_attempt_at, id) WHERE ((status)::text = 'Pending'::text)", indexes["ix_outbox_messages_due"], StringComparison.Ordinal);
+        Assert.EndsWith(
+            "(expires_at) WHERE ((status)::text = ANY ((ARRAY['Pending'::character varying, 'Claimed'::character varying, 'DeadLettered'::character varying])::text[]))",
+            indexes["ix_outbox_messages_expiry"], StringComparison.Ordinal);
+        Assert.EndsWith("(lease_until) WHERE ((status)::text = 'Claimed'::text)", indexes["ix_outbox_messages_lease"], StringComparison.Ordinal);
         Assert.EndsWith("(recipient_user_id)", indexes["ix_outbox_messages_recipient_user_id"], StringComparison.Ordinal);
-        Assert.StartsWith("CREATE UNIQUE INDEX", indexes["ux_outbox_messages_pending_per_recipient_kind"], StringComparison.Ordinal);
-        Assert.EndsWith("(recipient_user_id, kind) WHERE ((status)::text = 'Pending'::text)", indexes["ux_outbox_messages_pending_per_recipient_kind"], StringComparison.Ordinal);
+        Assert.StartsWith("CREATE UNIQUE INDEX", indexes["ux_outbox_messages_active_per_recipient_kind"], StringComparison.Ordinal);
+        Assert.EndsWith(
+            "(recipient_user_id, kind) WHERE ((status)::text = ANY ((ARRAY['Pending'::character varying, 'Claimed'::character varying])::text[]))",
+            indexes["ux_outbox_messages_active_per_recipient_kind"], StringComparison.Ordinal);
         Assert.Equal("RESTRICT", _db.Single(
             "SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_name = 'fk_outbox_messages_users_recipient_user_id'"));
     }
 
+    /// <summary>
+    /// The S2 migration rolls back to the S1 schema without losing a row (a Claimed message is released to Pending, so
+    /// nothing is stranded), restores the Pending-only index and the S1 lease rule, and re-applies cleanly: the stricter
+    /// active index, the claim id rule and the new indexes come back. Leaves the database at the latest migration.
+    /// </summary>
+    [Fact]
+    public async Task TheS2Migration_RollsBackWithoutLosingRows_AndReapplies()
+    {
+        var user = await NewUserAsync();
+        var claimed = Guid.NewGuid();
+        await ExecuteAsync(Insert(user, [("id", $"'{claimed}'"), ("attempts", "3"), .. Active("Claimed")]));
+        await ExecuteAsync(Insert(user, ("kind", "'Invitation'")));
+        await ExecuteAsync(Insert(user, ("status", "'DeadLettered'")));
+        await ExecuteAsync(Insert(user, ("status", "'Sent'"), ("protected_payload", "NULL")));
+        var before = _db.Rows(
+            $"SELECT id::text, kind, protected_payload IS NOT NULL FROM notification.outbox_messages WHERE recipient_user_id = '{user}' ORDER BY id");
+
+        try
+        {
+            await ContainersApiFactory.MigrateAsync(factory.PostgresConnectionString, "20261201013733_Notification_Initial");
+
+            Assert.Equal(before.Select(Row), _db.Rows(
+                $"SELECT id::text, kind, protected_payload IS NOT NULL FROM notification.outbox_messages WHERE recipient_user_id = '{user}' ORDER BY id").Select(Row));
+            Assert.Equal("Pending|<null>|3", string.Join('|', Assert.Single(_db.Rows(
+                $"SELECT status, coalesce(lease_until::text, '<null>'), attempts FROM notification.outbox_messages WHERE id = '{claimed}'"))));
+            Assert.Equal("0", _db.Single(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'notification' AND table_name = 'outbox_messages' AND column_name = 'claim_id'"));
+            Assert.Equal(
+                ["ix_outbox_messages_due", "ix_outbox_messages_recipient_user_id", "pk_outbox_messages", "ux_outbox_messages_pending_per_recipient_kind"],
+                _db.Column("SELECT indexname FROM pg_indexes WHERE schemaname = 'notification' AND tablename = 'outbox_messages' ORDER BY indexname"));
+            var leaseRule = _db.Single("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_outbox_messages_lease'");
+            Assert.Contains("(lease_until IS NOT NULL)", leaseRule, StringComparison.Ordinal);
+            Assert.DoesNotContain("claim_id", leaseRule, StringComparison.Ordinal);
+
+            // The S1 rule still holds after the rollback: one Pending message per recipient and kind.
+            var duplicate = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(InsertS1(user)));
+            Assert.Equal("ux_outbox_messages_pending_per_recipient_kind", duplicate.ConstraintName);
+        }
+        finally
+        {
+            await ContainersApiFactory.MigrateAsync(factory.PostgresConnectionString);
+        }
+
+        Assert.Equal(before.Select(Row), _db.Rows(
+            $"SELECT id::text, kind, protected_payload IS NOT NULL FROM notification.outbox_messages WHERE recipient_user_id = '{user}' ORDER BY id").Select(Row));
+        Assert.Equal("0", _db.Single($"SELECT count(*) FROM notification.outbox_messages WHERE recipient_user_id = '{user}' AND claim_id IS NOT NULL"));
+        TheIndexes_MatchTheDesign();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(Insert(user, Active("Claimed"))));
+        Assert.Equal("ux_outbox_messages_active_per_recipient_kind", error.ConstraintName);
+        var noClaimId = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
+            Insert(user, ("kind", "'Invitation'"), ("status", "'DeadLettered'"), ("claim_id", "gen_random_uuid()"))));
+        Assert.Equal("ck_outbox_messages_lease", noClaimId.ConstraintName);
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private static string Row(string[] row) => string.Join('|', row);
+
+    /// <summary>The overrides that make a valid message of an active status (a claim has a lease and a claim id).</summary>
+    private static (string Column, string Value)[] Active(string status) => status == "Claimed"
+        ? [("status", "'Claimed'"), ("lease_until", "now() + interval '5 minutes'"), ("claim_id", "gen_random_uuid()")]
+        : [("status", "'Pending'")];
+
+    /// <summary>A valid Pending message in the S1 column set (no claim_id), for the rolled-back schema.</summary>
+    private static string InsertS1(Guid user) =>
+        "INSERT INTO notification.outbox_messages (id, kind, recipient_user_id, protected_payload, status, created_at, expires_at, " +
+        $"status_changed_at, next_attempt_at, attempts, lease_until) VALUES ('{Guid.NewGuid()}', 'PasswordReset', '{user}', " +
+        "decode('0102030405', 'hex'), 'Pending', now(), now() + interval '1 hour', now(), now(), 0, NULL)";
 
     private async Task<Guid> NewUserAsync() => (await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin)).UserId;
 
     /// <summary>An INSERT of a valid Pending message for <paramref name="user"/>, with <paramref name="overrides"/> applied.</summary>
-    private static string Insert(Guid user, params (string Column, string Value)[] overrides)
+    private static string Insert(Guid user, params IEnumerable<(string Column, string Value)> overrides)
     {
         var values = new Dictionary<string, string>
         {
@@ -189,6 +310,7 @@ public sealed class NotificationSchemaTests(NotificationSchemaApiFactory factory
             ["next_attempt_at"] = "now()",
             ["attempts"] = "0",
             ["lease_until"] = "NULL",
+            ["claim_id"] = "NULL",
         };
         foreach (var (column, value) in overrides)
         {

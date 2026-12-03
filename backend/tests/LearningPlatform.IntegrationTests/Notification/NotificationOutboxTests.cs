@@ -187,6 +187,49 @@ public sealed class NotificationOutboxTests(NotificationApiFactory factory, ITes
             $"WHERE recipient_user_id = '{user}' AND status = 'Pending' ORDER BY kind DESC")));
     }
 
+    /// <summary>
+    /// G1 S2, decision A: a newer enqueue also cancels a Claimed message of the same recipient and kind (a dispatcher may
+    /// be sending it), purging its payload and clearing its lease and claim id, so the dispatcher's every later fenced
+    /// statement matches nothing. A DeadLettered message keeps its payload (S1 behaviour unchanged) and another kind is
+    /// untouched.
+    /// </summary>
+    [Fact]
+    public async Task Enqueue_CancelsAClaimedMessageOfTheSameKind_ButLeavesDeadLetteredOnesAndOtherKinds()
+    {
+        var user = await NewUserAsync();
+        var claimed = InsertRaw(user, OutboxMessageKind.PasswordReset, "Claimed", attempts: 1);
+        var deadLettered = InsertRaw(user, OutboxMessageKind.PasswordReset, "DeadLettered", attempts: 2);
+        var otherKind = InsertRaw(user, OutboxMessageKind.Invitation, "Claimed", attempts: 1);
+
+        await EnqueueAsync(Email(OutboxMessageKind.PasswordReset, user));
+
+        Assert.Equal("Cancelled|true|<null>|<null>|1", RowState(claimed));
+        Assert.Equal("DeadLettered|false|<null>|<null>|2", RowState(deadLettered));
+        Assert.Equal("Claimed|false|set|set|1", RowState(otherKind));
+        Assert.Equal("1", _db.Single(
+            $"SELECT count(*) FROM notification.outbox_messages WHERE recipient_user_id = '{user}' AND kind = 'PasswordReset' AND status = 'Pending'"));
+        AssertTimestampRulesHold(user, expectedRows: 4);
+    }
+
+    /// <summary>
+    /// The previous assessment's F-0: a Pending message the dispatcher holds (a key hold, due later) or one at the attempt
+    /// limit never blocks a new token's email: the enqueue cancels and purges it (its token was just superseded).
+    /// </summary>
+    [Theory]
+    [InlineData(0, 30)]
+    [InlineData(8, 0)]
+    public async Task Enqueue_SupersedesAHeldOrExhaustedPendingMessage(int attempts, int dueInMinutes)
+    {
+        var user = await NewUserAsync();
+        var held = InsertRaw(user, OutboxMessageKind.Invitation, "Pending", attempts, nextAttemptInMinutes: dueInMinutes);
+
+        await EnqueueAsync(Email(OutboxMessageKind.Invitation, user));
+
+        Assert.Equal($"Cancelled|true|<null>|<null>|{attempts}", RowState(held));
+        Assert.Equal("1", _db.Single(
+            $"SELECT count(*) FROM notification.outbox_messages WHERE recipient_user_id = '{user}' AND status = 'Pending'"));
+    }
+
     [Fact]
     public async Task Enqueue_ConcurrentlyForTheSameRecipientAndKind_IsSerializedByTheUserLock_AndTheNewestWins()
     {
@@ -411,6 +454,27 @@ public sealed class NotificationOutboxTests(NotificationApiFactory factory, ITes
         var outbox = scope.ServiceProvider.GetRequiredService<INotificationOutbox>();
         await scope.ServiceProvider.GetRequiredService<ITransactionRunner>().ExecuteAsync(ct => outbox.EnqueueAccountTokenEmailAsync(email, ct));
     }
+
+    /// <summary>
+    /// Inserts a message directly (a valid row of <paramref name="status"/>, created a minute ago; a Claimed one gets a
+    /// lease and a claim id) and returns its id.
+    /// </summary>
+    private Guid InsertRaw(Guid user, OutboxMessageKind kind, string status, int attempts, int nextAttemptInMinutes = 0)
+    {
+        var id = Guid.NewGuid();
+        var (lease, claim) = status == "Claimed" ? ("now() + interval '5 minutes'", "gen_random_uuid()") : ("NULL", "NULL");
+        _db.Execute(
+            "INSERT INTO notification.outbox_messages (id, kind, recipient_user_id, protected_payload, status, created_at, expires_at, " +
+            "status_changed_at, next_attempt_at, attempts, lease_until, claim_id) " +
+            $"VALUES ('{id}', '{kind}', '{user}', decode('0102030405', 'hex'), '{status}', now() - interval '1 minute', now() + interval '1 hour', " +
+            $"now() - interval '1 minute', now() + interval '{nextAttemptInMinutes} minutes', {attempts}, {lease}, {claim})");
+        return id;
+    }
+
+    /// <summary>status | payload purged | lease | claim id | attempts.</summary>
+    private string RowState(Guid id) => string.Join('|', Assert.Single(_db.Rows(
+        "SELECT status, (protected_payload IS NULL)::text, CASE WHEN lease_until IS NULL THEN '<null>' ELSE 'set' END, " +
+        $"CASE WHEN claim_id IS NULL THEN '<null>' ELSE 'set' END, attempts FROM notification.outbox_messages WHERE id = '{id}'")));
 
     /// <summary>A raw connection (outside the application) that opens a transaction and holds the user's row lock.</summary>
     private async Task<UserRowLockHolder> LockUserRowAsync(Guid user)

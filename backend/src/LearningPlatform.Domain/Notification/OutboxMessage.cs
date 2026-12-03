@@ -30,6 +30,7 @@ public sealed class OutboxMessage : Entity
         NextAttemptAt = createdAt;
         Attempts = 0;
         LeaseUntil = null;
+        ClaimId = null;
     }
 
     public OutboxMessageKind Kind { get; private set; }
@@ -50,14 +51,27 @@ public sealed class OutboxMessage : Entity
     /// <summary>The time of the last status change (the creation time until the first change).</summary>
     public DateTimeOffset StatusChangedAt { get; private set; }
 
-    /// <summary>When the message is next due (the creation time initially; changed by later slices).</summary>
+    /// <summary>When the message is next due (the creation time initially; moved by the dispatcher's retry and hold).</summary>
     public DateTimeOffset NextAttemptAt { get; private set; }
 
-    /// <summary>Delivery attempts so far (0 initially; counted by later slices).</summary>
+    /// <summary>
+    /// Claims that reached, or may have reached, the provider (G1 S2, M-4): counted at each claim and given back by every
+    /// outcome decided before the provider call. 0 initially.
+    /// </summary>
     public int Attempts { get; private set; }
 
-    /// <summary>The end of the current claim's lease; set only while <see cref="OutboxMessageStatus.Claimed"/>.</summary>
+    /// <summary>
+    /// The end of the current claim's lease, set from the database clock (G1 S2, R-1); set only while
+    /// <see cref="OutboxMessageStatus.Claimed"/>.
+    /// </summary>
     public DateTimeOffset? LeaseUntil { get; private set; }
+
+    /// <summary>
+    /// The fencing id of the current claim (G1 S2, M-3): a new random id for every claim, set only while
+    /// <see cref="OutboxMessageStatus.Claimed"/>. Every change to a claimed message must match it, so a worker whose claim
+    /// was taken over, cancelled, swept or finished changes nothing.
+    /// </summary>
+    public Guid? ClaimId { get; private set; }
 
     /// <summary>Optimistic concurrency token: PostgreSQL's <c>xmin</c>.</summary>
     public uint Version { get; private set; }

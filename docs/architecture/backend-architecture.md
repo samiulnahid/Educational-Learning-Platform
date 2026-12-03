@@ -424,7 +424,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30) and slice S1 (implemented 2026-12-01, committed as `8b56c76`; later slices not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`) and slice S2 (implemented 2026-12-03, not committed; later slices not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -435,9 +435,12 @@ proxy trust, HSTS, configuration checklist). In this section, "backup/DR milesto
 its own approval. **Slice S1** (outbox persistence and payload protection) was approved and implemented on 2026-12-01,
 with the review corrections M1, M2 and Option B (§8.1.8), committed as `8b56c76` and pushed to `origin/main`. Its
 migration (`20261201013733_Notification_Initial`) has been applied only to disposable test containers, **not** to the
-local Development database or any other persistent database. Nothing beyond S1 is
-implemented: no dispatcher, Hangfire package, `hangfire` schema, configuration or contract change exists, and no email
-flow uses the outbox. Current state of the flows (verified 2026-11-30, unchanged by S1): account emails (invitation, password reset) are sent
+local Development database or any other persistent database. **Slice S2** (the dispatcher core, §8.1.10) was
+authorized and implemented on 2026-12-03; it is **not committed**, and its migration
+(`20261203104514_Notification_Dispatch`) has likewise been applied only to disposable test containers. Nothing beyond
+S2 is implemented: nothing schedules the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no
+configuration or contract changed, and no email flow uses the outbox. Current state of the flows (verified 2026-11-30,
+unchanged by S1 and S2): account emails (invitation, password reset) are sent
 synchronously after the token's transaction commits (`InvitationDelivery`, `RequestPasswordResetHandler`); only the
 Development (log-only) and Disabled senders exist (D6); the Worker is a plain host with no jobs and no health endpoint;
 Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means the email was **delivered**.
@@ -471,8 +474,10 @@ Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means 
 - **Claimed:** held by one dispatcher under a lease; when the lease expires it can be claimed again (G1-11).
 - **Sent:** the provider confirmed acceptance; the payload is purged.
 - **DeadLettered:** **automatic processing has stopped** (retries exhausted or a permanent failure). The encrypted
-  payload is **kept only while the token remains valid**, so a SuperAdmin can re-drive it (G1-5); it is purged as soon
-  as re-drive becomes impossible.
+  payload is kept for a possible re-drive (G1-5). Since slice S2 (§8.1.10) it is kept until the message's own
+  `expires_at`, when the expiry sweep moves the message to `Expired` and purges it; a later token does not purge an
+  older dead letter (the S1 enqueue leaves `DeadLettered` messages alone, owner decision 2026-12-03), and re-drive (S6)
+  will check the token's validity itself (G1-5).
 - **Cancelled:** the token was superseded, consumed or revoked, the account is no longer eligible, or the message was
   cancelled; the payload is purged.
 - **Expired:** the token or message expired; the payload is purged.
@@ -502,9 +507,11 @@ is not by itself a reason to purge; only the loss of any possible re-drive is.
 - A time-limited protector (`ITimeLimitedDataProtector`) is one way to enforce G1-9's lifetime limit.
 - An integration test runs the dispatcher under a restricted test database role, to show the access of G1-6 is enough.
 - Proposed slices, each separately approved: **S1** outbox persistence and payload protection; **S2** dispatcher core
-  (claim, lease, validity check, send, purge) with the existing senders; **S3** retry, dead-letter and metric hooks;
-  **S4** Hangfire in the Worker; **S5** moving the invitation and reset flows (needs the G1-7 approval); **S6**
-  re-drive; **S7** production items (§8.1.6).
+  (claim, lease, validity check, send, purge) with the existing senders, plus (owner decisions M-1, M-2 and B,
+  2026-12-03) the dead letter of an `Invalid` payload, the dead letter at the fixed maximum of 8 attempts, a fixed
+  retry delay and the expiry sweep (§8.1.10); **S3** exponential backoff with jitter, configurable limits and delays,
+  metric hooks and alerts; **S4** Hangfire in the Worker; **S5** moving the invitation and reset flows (needs the G1-7
+  approval); **S6** re-drive; **S7** production items (§8.1.6).
 
 #### 8.1.5 Still open (owner decisions)
 
@@ -756,7 +763,10 @@ after exactly two attempts, and an unexpected non-cryptographic exception never 
 never `Invalid`. Review correction Low-1: the encryptor returned by `IKey.CreateEncryptor()` is owned and cached by the
 key, so the protector no longer disposes it.
 
-**Future requirements (recorded only; not implemented, each needs its own approval):**
+**Future requirements (recorded only; each needs its own approval).** The S2 requirement below is implemented by slice
+S2 (§8.1.10): no attempt is consumed and no payload purged for `KeyRingUnavailable`, `KeyUnavailable` or an unknown
+outcome; `Invalid` dead-letters with the payload kept. S2 reuses nothing across messages except stopping the cycle on
+`KeyRingUnavailable` (the reuse below is permitted, not required, and was not needed at the expected volume).
 
 - **S2 (dispatcher):** `KeyRingUnavailable` and `KeyUnavailable` consume **no** delivery attempt and never purge;
   `KeyRingUnavailable` releases the message for a later cycle; `KeyUnavailable` holds that message (others keep
@@ -777,6 +787,175 @@ key, so the protector no longer disposes it.
   and on newly encountered unusable keys, without sensitive detail (if deduplication needs a key identifier, a
   non-reversible fingerprint with documented purpose and retention, never the raw key id); circuit-breaker and alert
   thresholds are set by the owner (OB-55), not invented.
+
+#### 8.1.10 Slice S2: dispatcher core (implemented 2026-12-03; not committed)
+
+**Status and scope.** Authorized by the owner on 2026-12-03 after the read-only design brief, the correctness
+assessment and the final freeze validation; implemented the same day in two passes (schema, enqueue, repositories and
+Identity check; then the dispatcher). **Not committed or pushed.** The migration `20261203104514_Notification_Dispatch`
+has been applied only to disposable Testcontainers databases, never to the local Development database. **Not in S2 and
+not authorized:** scheduling (Hangfire, a Worker job, S4), moving the invitation and reset flows (S5), re-drive (S6),
+production items (S7), backoff with jitter, configurable limits, metrics and alerts (S3), any audit event (OB-60), any
+API, contract, frontend, Worker, configuration or package change.
+
+**Owner decisions (2026-12-03).**
+
+| # | Decision |
+|---|---|
+| M-1 | S2 owns the permanent-failure transition `Invalid` → `DeadLettered`; the payload is kept until `expires_at` (D1). |
+| M-2 | S2 owns expiry: no claim past `expires_at`; an expired claim closes as `Expired`; a per-cycle sweep expires and purges `Pending`, `DeadLettered`, and `Claimed` messages whose lease has run out. A live lease is never swept. |
+| M-3 | Fencing by a new `claim_id uuid`, present exactly while `Claimed` (check constraint). Every change to a claimed message matches `status = 'Claimed' AND claim_id = @claim`; zero rows means the worker stops. |
+| M-4 | The attempt is counted at the claim and given back by every outcome decided before the provider call. |
+| A | Active-message invariant: the unique index covers `Pending` **and** `Claimed` (`ux_outbox_messages_active_per_recipient_kind`, replacing S1's Pending-only index); the enqueue cancels and purges both, clearing the lease and claim id. `DeadLettered` is outside the index and untouched by the enqueue. |
+| B | At the approved maximum of 8 attempts (G1-4), S2 dead-letters: a provider failure on the 8th attempt directly; a crash during the 8th attempt after its lease runs out; any `Pending` at 8 or more as a safety net. No ninth provider call. |
+| R-1 | Leases use the database clock only: `lease_until = clock_timestamp() + 5 min`, expiry of a lease is `lease_until < clock_timestamp()`. The time left before sending is measured on the Worker's monotonic clock (`TimeProvider.GetTimestamp`) from just before the claim statement. `expires_at`, `next_attempt_at`, `created_at` and `status_changed_at` keep the application `TimeProvider`. |
+| Timing | Lease 5 min; provider timeout 60 s; at least 2 min of lease left before calling the provider; result write 30 s on its own token (never linked to shutdown); retry delay after a provider failure 1 min; hold after `KeyUnavailable` or an unknown outcome 5 min; `KeyRingUnavailable` releases with `next_attempt_at` unchanged and ends the cycle; at most 10 messages per cycle, sequentially. |
+| Boundary | The Notification module boundary test is widened deliberately to `IAccountTokenDispatchCheck` (Application) and `AccountTokenPurpose` (Domain). |
+
+**Schema (migration `Notification_Dispatch`).** Adds `claim_id uuid NULL`; replaces `ck_outbox_messages_lease` with
+`(status = 'Claimed') = (lease_until IS NOT NULL) AND (status = 'Claimed') = (claim_id IS NOT NULL)`; creates
+`ux_outbox_messages_active_per_recipient_kind` (`WHERE status IN ('Pending', 'Claimed')`) **before** dropping the S1
+Pending-only index; adds `ix_outbox_messages_lease` (`lease_until WHERE status = 'Claimed'`) and
+`ix_outbox_messages_expiry` (`expires_at WHERE status IN ('Pending', 'Claimed', 'DeadLettered')`). S1 never claims, so
+no existing row can violate the new rules (if one did, the whole migration would roll back). **Down** first releases
+any `Claimed` message to `Pending` (payload and attempts kept; it cannot collide, because the stricter index is still
+in place), then restores the Pending-only index before dropping the new one, drops the new indexes and the column, and
+restores the S1 lease rule; no row is lost and re-applying Up always works. As for S1, a production rollback after
+slice S5 needs its own reviewed plan.
+
+**Code.**
+- Domain: `OutboxMessage.ClaimId`; lifecycle comments.
+- Application: `IOutboxMessageRepository.CancelActiveAsync` (renamed from `CancelPendingAsync`; Pending and Claimed);
+  `IOutboxDispatchRepository` (sweep, attempt limit, claim, and the fenced `MarkSent`, `Close` (Cancelled or Expired),
+  `DeadLetter`, `Release`); `OutboxClaim`, `ClaimedOutboxMessage` (redacted `ToString()`, reference equality);
+  `Identity/AccountTokens/IAccountTokenDispatchCheck`; `Notification/Dispatch/DispatchDueMessagesHandler`,
+  `OutboxDispatchSettings` (the approved values as code defaults, validated: provider timeout + result write ≤ minimum
+  before sending ≤ lease), `OutboxDispatchCycleResult` (counts only) and `OutboxDispatchStop`.
+- Infrastructure: `Notification/OutboxDispatchRepository` (explicit parameterised SQL, each method refuses to run
+  outside `ITransactionRunner`); `Identity/AccountTokens/AccountTokenDispatchCheck`; the EF configuration, migration and
+  model snapshot; DI registrations. Nothing schedules the handler: tests call it.
+
+**Identity's dispatch check** (`IAccountTokenDispatchCheck.FindRecipientAsync`): read-only, no lock, no transaction,
+nothing consumed. The token must exist with exactly this owner and purpose (SHA-256 via Identity's `OpaqueToken`),
+unconsumed (so not superseded) and unexpired (application clock); the account must not be deleted and must still pass
+`PasswordResetEligibility` (reset) or `InvitationEligibility.CheckPending` (invitation), the rules that issued the
+token. It returns the current address, name and preferred language (G1-10), or `null` with no reason. Any other
+purpose is `null`. The hash is cleared before returning.
+
+**One cycle (`DispatchDueMessagesHandler.DispatchAsync`).**
+1. `IEmailSender.CanDeliver` false: nothing happens (`DeliveryDisabled`).
+2. The expiry sweep, then the attempt-limit statement (each its own short transaction, at most 100 rows, `FOR UPDATE
+   SKIP LOCKED`, the whole condition repeated in the outer `UPDATE`).
+3. Up to 10 times: record the monotonic time; claim one message in its own transaction (first a `Claimed` message whose
+   lease ran out, keeping it `Claimed` under a new claim id; else the earliest due `Pending`; never past `expires_at`,
+   never at 8 attempts; `SKIP LOCKED`); then process it as below. No transaction is open between the claim and the
+   outcome write; nothing is cached between messages or cycles.
+
+**Decision table** (every write fenced by the claim id; "given back" means `attempts − 1`).
+
+| Event | Result | Attempt | Payload | Cycle |
+|---|---|---|---|---|
+| Payload `Expired`, or `expires_at` reached just before sending | `Expired` | given back | purged | continues |
+| Payload `Invalid` | `DeadLettered` | given back | kept until expiry | continues |
+| `KeyUnavailable` or any unknown outcome | `Pending`, due in 5 min | given back | kept | continues |
+| `KeyRingUnavailable` | `Pending`, due time unchanged | given back | kept | ends |
+| Token not current or account not eligible | `Cancelled` | given back | purged | continues |
+| Any exception before the provider call (R-2), or shutdown before it | `Pending`, due time unchanged | given back | kept | ends |
+| Less than 2 min of lease left | `Pending`, due time unchanged | given back | kept | ends |
+| Provider accepted | `Sent` | kept | purged | continues |
+| `EmailDeliveryUnavailableException` (nothing submitted, by contract) | `Pending`, due time unchanged | given back | kept | ends |
+| Provider failure or 60 s timeout, below 8 attempts | `Pending`, due in 1 min | kept | kept | continues |
+| Provider failure or timeout on the 8th attempt | `DeadLettered` | kept | kept until expiry | continues |
+| Crash after the claim (no outcome written) | still `Claimed`; after the lease, taken over (or dead-lettered at 8) | kept | kept | — |
+| Outcome write changed no row (fenced) | nothing | — | — | continues |
+| Outcome write failed (database) | nothing; the lease recovers it | kept | kept | ends |
+| Newer token's email enqueued (any time) | the older `Pending` or `Claimed` becomes `Cancelled` | unchanged | purged | — |
+| Sweep: past `expires_at`, `Pending`, `DeadLettered` or `Claimed` with an expired lease | `Expired` | unchanged | purged | — |
+
+**Provider call, timeout and cancellation.** The send runs outside any transaction with a cancellation source linked
+to the cycle's token. The dispatcher waits with `Task.WaitAsync(60 s, TimeProvider)` and does **not** stop waiting on
+shutdown, so a send the provider accepted is still recorded. On timeout it cancels the provider's token and treats the
+send as failed (the provider may have accepted). A continuation on the send task, capturing only the cancellation
+source, disposes that source on every terminal state and observes the exception without logging it; it never touches
+the database, retries or logs. Every outcome write uses its own `CancellationTokenSource(30 s, TimeProvider)`, never
+linked to the shutdown token; if it fails, lease recovery is the fallback. The email send path (`Infrastructure/Email`)
+uses no `AppDbContext`, `DbContext`, `ITransactionRunner` or Npgsql type (architecture test), so an abandoned send cannot
+share the dispatcher's context. The timing budget: 60 s provider + 30 s result write + 30 s margin = the 2-minute
+minimum, so whenever the provider is called the result is written while the lease is still valid.
+
+**Concurrency (PostgreSQL READ COMMITTED).** Lock order: the enqueue takes the user row, then outbox rows; the
+dispatcher and the sweep take outbox rows only (no cycle). No lock is held during the provider call. Sweep and claim
+select disjoint rows (`expires_at ≤ now` vs `> now`). An enqueue racing a release, a takeover or the sweep waits on the
+row lock and re-checks: the newest token's message always survives, and a stale worker's every later write changes
+nothing (`Cancelled` is final and every claim has a fresh id). There is no retrying execution strategy.
+
+**Tests.**
+- Unit `DispatchDueMessagesTests` (23): the decision table with fakes, including the per-cycle limit (sequential),
+  kind-to-purpose mapping, the abandoned send (token cancelled at the timeout, source disposed and exception observed
+  by the continuation, no later write), the result token not linked to shutdown, fenced and failed writes, the
+  settings and their validation, and the redacted claimed message.
+- Unit `NotificationModuleBoundaryTests` widened (sub-namespaces included; exactly `IAccountRowLock` and
+  `IAccountTokenDispatchCheck` from Identity's Application layer and `AccountTokenPurpose` from its Domain);
+  `NotificationOutboxTests` follow the rename.
+- Integration `OutboxDispatcherTests` (21, own container): end to end for both kinds (token never consumed); the lease
+  from the database clock with the application clock ten minutes ahead; delivery disabled; **provider accepts then the
+  worker crashes** (the `Sent` statement fails): `Claimed` with one attempt and the payload, no takeover while the lease
+  is live, then after the lease runs out (made to run out in the database) a second email and `Sent` with two
+  attempts; **a stale worker after takeover**: all five of its fenced writes change nothing; fencing with a wrong claim
+  id; eight provider failures dead-letter without a ninth send; a crash during the 8th attempt is dead-lettered after
+  the lease without another send; the attempt-limit statement never touches a live lease; the sweep (Pending,
+  DeadLettered, expired lease; never a live lease); never claimed past expiry; a superseded token and an ineligible
+  account are cancelled; an unidentifiable key holds for exactly 5 minutes, keeps the payload byte for byte, and is
+  still superseded by a newer enqueue; a tampered payload is dead-lettered and later swept; a provider that never
+  answers (abandoned at the timeout, its late failure changes nothing); shutdown right after acceptance still records
+  `Sent`; too little lease left; a database failure in Identity's check; no token, address or payload in any log.
+- Integration `OutboxDispatcherConcurrencyTests` (8, own container; real parallel connections, barriers held with
+  `TaskCompletionSource`, lock waits observed in `pg_stat_activity`, no sleeps): enqueue against release in both orders;
+  the F-1 regression (both claims fail, the newest message is kept); takeover against enqueue; sweep against enqueue;
+  sweep against a live completion (skipped without waiting); a locked row is skipped by the claim; two parallel
+  claimers never claim the same message.
+- Integration `AccountTokenDispatchCheckTests` (15 cases: 7 facts and two theories with 5 and 3 cases): current tokens of both kinds, read-only (the token stays usable),
+  superseded, consumed, expired, another purpose or user, malformed, unsupported purpose, and every ineligible account
+  state.
+- Integration `NotificationSchemaTests` (extended): the claim id rule, the active index for every Pending/Claimed
+  combination, dead letters never blocking, the index definitions, and the migration's rollback (rows kept, a `Claimed`
+  row released) and re-apply. `NotificationOutboxTests`: the enqueue cancels a `Claimed` message (lease and claim id
+  cleared) but not a `DeadLettered` one or another kind, and supersedes a held or exhausted `Pending` message.
+  `NotificationInfrastructureBoundaryTests`: the new repository uses no Identity Infrastructure type; the email send
+  path never uses the database.
+- Not testable directly: an unknown `TokenPayloadResult` (its constructor is private, so no other outcome can exist
+  today); the code handles it in the same branch as `KeyUnavailable`. The `KeyRingUnavailable` branch is covered by unit
+  tests; the protector's own key-ring tests are in §8.1.9.
+
+**Verification (2026-12-03):** separate runs, never added together: `dotnet build -warnaserror` (whole solution) 0 warnings, 0 errors; unit 903/903; full integration suite, final run after the migration-inventory tests in `MigrationSafetyTests` were updated for the S2 migration (with new checks for `claim_id` and the active index): **1275 passed, 0 failed, 0 skipped** (duration 6 m 47 s), from `backend/` with `TESTCONTAINERS_RYUK_DISABLED=true dotnet test tests/LearningPlatform.IntegrationTests --no-build -nologo`; the result is taken from the test run's summary line (the process exit code of `dotnet test` was not captured separately). Integration tests ran only on disposable Testcontainers (`TESTCONTAINERS_RYUK_DISABLED=true` for the test process only); the Development database, the project's Docker containers and volumes, secrets and `.next` were not touched.
+
+**Implementation notes.** The sweep and attempt-limit batch size (100 rows per cycle) is an implementation constant,
+not a business value. A cycle also ends after "too little lease left" and after a failed outcome write (both point to
+a slow or failing environment). The S2 migration's `Down` releases `Claimed` messages so that nothing is stranded (an
+improvement over the assessment's R-9 note, inside the approved scope). The design-time migration was generated
+through a throwaway host outside the repository (same Npgsql and naming options, an unreachable connection string), so
+no secret, certificate or database was used.
+
+**Known limitations and residual risks.** Delivery stays at least once: a crash after the provider accepted, or a send
+abandoned at the timeout that still reaches the provider, can deliver twice, up to the attempt limit (G1-11). A
+failed give-back on the 8th attempt dead-letters a message after only 7 provider calls (conservative). A defect inside
+`IAccountEmails` (for example a missing template) looks like a provider failure and dead-letters after 8 attempts. A
+token consumed between Identity's check and the send produces an email with a dead link (safe). The raw token string
+cannot be cleared from memory. Expiry and retry timing use the application clock, so host clock skew shifts them by
+the skew (never lease safety).
+
+**Requirements for later slices (recorded; each needs its own approval).**
+- **S3:** exponential backoff with full jitter and the cap (G1-4), configurable limits and delays, metric hooks and
+  alerts (OB-55), throttling (G1-15, OB-58), priority if assigned (G1-17).
+- **S4:** the recurring job; the host's shutdown timeout must be at least 2 minutes (the 60 s provider wait plus the
+  30 s result write), otherwise a shutdown during a send is the crash case; a Worker readiness check that compares the
+  application clock with PostgreSQL's and reports (without blocking) a skew above a bound the owner sets;
+  `DisableAutomaticKeyGeneration` and the key-ring readiness probe (§8.1.9).
+- **S5:** the enqueue must run in the same transaction as `IAccountTokenStore.IssueAsync`, so cancelling the older
+  message coincides with the older token being superseded; `EmailSent` semantics (G1-7).
+- **S7:** the provider supports an idempotency key and the dispatcher passes the outbox message id; the production
+  sender never uses `AppDbContext` or `ITransactionRunner` (the architecture test enforces it); it throws
+  `EmailDeliveryUnavailableException` only when nothing was submitted.
 
 ## 9. C# Coding Conventions
 

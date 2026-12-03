@@ -7,9 +7,9 @@ namespace LearningPlatform.Application.Notification;
 /// <see cref="INotificationOutbox"/> (G1 Email Outbox, S1). In the caller's transaction: lock the recipient's account row
 /// through Identity's <see cref="IAccountRowLock"/> (so two concurrent requests for the same recipient run one after the
 /// other), then read the time (after the wait, so it is never earlier than a message committed while this request
-/// waited), cancel and purge their earlier pending
-/// email of the same kind, and store the new one with only the protected token. If the transaction rolls back, all of
-/// it does: an earlier valid email is never lost without its replacement.
+/// waited), cancel and purge their earlier active
+/// (Pending or Claimed, G1 S2 decision A) email of the same kind, and store the new one with only the protected token.
+/// If the transaction rolls back, all of it does: an earlier valid email is never lost without its replacement.
 /// </summary>
 internal sealed class NotificationOutbox(
     IAccountRowLock accounts,
@@ -34,7 +34,7 @@ internal sealed class NotificationOutbox(
         var payload = protector.Protect(email.Kind, email.RecipientUserId, email.Token, email.TokenExpiresAt);
         var message = OutboxMessage.ForAccountToken(email.Kind, email.RecipientUserId, payload, now, email.TokenExpiresAt);
 
-        await messages.CancelPendingAsync(email.RecipientUserId, email.Kind, now, cancellationToken);
+        await messages.CancelActiveAsync(email.RecipientUserId, email.Kind, now, cancellationToken);
         await messages.AddAsync(message, cancellationToken);
     }
 }

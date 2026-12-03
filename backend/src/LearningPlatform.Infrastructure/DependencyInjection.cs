@@ -100,6 +100,10 @@ public static class DependencyInjection
         services.AddSingleton<Application.Identity.AccountTokens.IAccountTokenFormat, Identity.AccountTokens.AccountTokenFormat>();
         services.AddScoped<Application.Notification.IOutboxMessageRepository, Notification.OutboxMessageRepository>();
         services.AddScoped<Application.Notification.IAccountTokenPayloadProtector, Notification.DataProtectionAccountTokenPayloadProtector>();
+        // G1 S2: the dispatcher's fenced outbox statements, and Identity's read-only "is this token email still
+        // deliverable, and to whom" check (Notification never reads identity tables itself).
+        services.AddScoped<Application.Notification.IOutboxDispatchRepository, Notification.OutboxDispatchRepository>();
+        services.AddScoped<Application.Identity.AccountTokens.IAccountTokenDispatchCheck, Identity.AccountTokens.AccountTokenDispatchCheck>();
 
         // C.1a: the visible academic tree (Student browsing, level by level, scope in SQL).
         // C.1b: its Redis cache, only when StudentAcademicCache:Enabled is true (off by default). The generation token in

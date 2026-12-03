@@ -2022,6 +2022,10 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("attempts");
 
+                    b.Property<Guid?>("ClaimId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("claim_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -2071,6 +2075,14 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_outbox_messages");
 
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_outbox_messages_expiry")
+                        .HasFilter("status IN ('Pending', 'Claimed', 'DeadLettered')");
+
+                    b.HasIndex("LeaseUntil")
+                        .HasDatabaseName("ix_outbox_messages_lease")
+                        .HasFilter("status = 'Claimed'");
+
                     b.HasIndex("RecipientUserId")
                         .HasDatabaseName("ix_outbox_messages_recipient_user_id");
 
@@ -2080,8 +2092,8 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RecipientUserId", "Kind")
                         .IsUnique()
-                        .HasDatabaseName("ux_outbox_messages_pending_per_recipient_kind")
-                        .HasFilter("status = 'Pending'");
+                        .HasDatabaseName("ux_outbox_messages_active_per_recipient_kind")
+                        .HasFilter("status IN ('Pending', 'Claimed')");
 
                     b.ToTable("outbox_messages", "notification", t =>
                         {
@@ -2091,7 +2103,7 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_outbox_messages_kind", "kind IN ('PasswordReset', 'Invitation')");
 
-                            t.HasCheckConstraint("ck_outbox_messages_lease", "(status = 'Claimed') = (lease_until IS NOT NULL)");
+                            t.HasCheckConstraint("ck_outbox_messages_lease", "(status = 'Claimed') = (lease_until IS NOT NULL) AND (status = 'Claimed') = (claim_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_outbox_messages_next_attempt_at", "next_attempt_at >= created_at");
 

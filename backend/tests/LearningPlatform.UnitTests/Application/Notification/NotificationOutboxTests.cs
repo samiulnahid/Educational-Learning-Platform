@@ -6,7 +6,7 @@ namespace LearningPlatform.UnitTests.Application.Notification;
 
 /// <summary>
 /// G1 Email Outbox, S1: the enqueue order (lock the recipient through Identity's <see cref="IAccountRowLock"/>, read the
-/// time, protect, cancel the earlier pending email, insert) and the redaction of the token in every record that carries it. Fakes only; the database behaviour is covered by the
+/// time, protect, cancel the earlier active email, insert) and the redaction of the token in every record that carries it. Fakes only; the database behaviour is covered by the
 /// integration tests.
 /// </summary>
 public sealed class NotificationOutboxTests
@@ -15,7 +15,7 @@ public sealed class NotificationOutboxTests
     private static readonly DateTimeOffset Now = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Enqueue_LocksTheRecipient_ProtectsTheToken_CancelsTheEarlierPending_ThenInserts()
+    public async Task Enqueue_LocksTheRecipient_ProtectsTheToken_CancelsTheEarlierActive_ThenInserts()
     {
         var calls = new List<string>();
         var repository = new FakeRepository(calls);
@@ -119,7 +119,7 @@ public sealed class NotificationOutboxTests
 
         public (Guid, OutboxMessageKind, DateTimeOffset)? Cancelled { get; private set; }
 
-        public Task<int> CancelPendingAsync(Guid recipientUserId, OutboxMessageKind kind, DateTimeOffset at, CancellationToken cancellationToken = default)
+        public Task<int> CancelActiveAsync(Guid recipientUserId, OutboxMessageKind kind, DateTimeOffset at, CancellationToken cancellationToken = default)
         {
             calls.Add("cancel");
             Cancelled = (recipientUserId, kind, at);

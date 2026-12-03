@@ -123,6 +123,10 @@ public static class DependencyInjection
         // G1 Email Outbox, S1: the transactional outbox (no email flow uses it yet; moving the flows is slice S5).
         services.AddScoped<Notification.INotificationOutbox, Notification.NotificationOutbox>();
 
+        // G1 Email Outbox, S2: one dispatch cycle (nothing schedules it yet: Hangfire is S4), with the approved fixed values.
+        services.AddSingleton(Notification.Dispatch.OutboxDispatchSettings.Default);
+        services.AddScoped<Notification.Dispatch.DispatchDueMessagesHandler>();
+
         return services;
     }
 }
