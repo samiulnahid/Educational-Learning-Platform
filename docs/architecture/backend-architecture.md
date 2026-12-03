@@ -424,7 +424,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed; later slices not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03 on `feature/g1-s4-worker-host`, not committed; S4b and later slices not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -441,7 +441,9 @@ pushed to `origin/main` (local `main` and `origin/main` synchronized), and its m
 (`20261203104514_Notification_Dispatch`) has likewise been applied only to disposable test containers, **not** to the
 local Development database. **Slice S3** (backoff, configuration and metrics, §8.1.11) was authorized and
 implemented on 2026-12-03 and verified; it is committed as `0f8eba4b4b2026f2669591fdbfd18f3a176a03bc` and pushed to
-`origin/main` (local `main` and `origin/main` synchronized); it has no migration. Nothing beyond S3 is
+`origin/main` (local `main` and `origin/main` synchronized); it has no migration. **Slice S4a** (Worker host
+hardening, §8.1.12) was authorized and implemented on 2026-12-03 on `feature/g1-s4-worker-host` and is verified but
+**not committed**. Nothing beyond S4a is
 implemented: nothing schedules the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no contract
 changed, the only new configuration is the optional `Notification:Dispatch` section (§8.1.11), and no email flow uses
 the outbox. Current state of the flows (verified 2026-11-30,
@@ -516,7 +518,7 @@ is not by itself a reason to purge; only the loss of any possible re-drive is.
   2026-12-03) the dead letter of an `Invalid` payload, the dead letter at the fixed maximum of 8 attempts, a fixed
   retry delay and the expiry sweep (§8.1.10); **S3** exponential backoff with full jitter, the two configurable
   retry delays within G1-4 and in-process metrics (implemented 2026-12-03, §8.1.11; alerts and monitoring stay with
-  OB-55); **S4** Hangfire in the Worker; **S5** moving the invitation and reset flows (needs the G1-7
+  OB-55); **S4** Hangfire in the Worker (split on 2026-12-03: **S4a** Worker host hardening, owner-authorized and implemented, §8.1.12; **S4b** scheduling, blocked on G1-18 and G1-14); **S5** moving the invitation and reset flows (needs the G1-7
   approval); **S6** re-drive; **S7** production items (§8.1.6).
 
 #### 8.1.5 Still open (owner decisions)
@@ -961,7 +963,9 @@ the skew (never lease safety).
   30 s result write), otherwise a shutdown during a send is the crash case; a Worker readiness check that compares the
   application clock with PostgreSQL's and reports (without blocking) a skew above a bound the owner sets;
   `DisableAutomaticKeyGeneration` and the key-ring readiness probe (§8.1.9); database-backed gauges such as the
-  backlog and the oldest due message (D-S3-4, §8.1.11).
+  backlog and the oldest due message (D-S3-4, §8.1.11). *S4a (§8.1.12) implemented the shutdown timeout (150 s),
+  `DisableAutomaticKeyGeneration`, the key-ring readiness check, the clock-skew measurement (no threshold: still an
+  owner decision) and the backlog gauges; the recurring job (S4b) and a transport for the readiness signals remain.*
 - **S5:** the enqueue must run in the same transaction as `IAccountTokenStore.IssueAsync`, so cancelling the older
   message coincides with the older token being superseded; `EmailSent` semantics (G1-7).
 - **S7:** the provider supports an idempotency key and the dispatcher passes the outbox message id; the production
@@ -1046,6 +1050,125 @@ messages until S7 (D-S3-5, mandatory before production). Retry timing uses the a
 S4 nothing runs the dispatcher, and without OB-55 nothing exports or alerts on the metrics. Metric calls are not
 latency-isolated: a blocking listener (none is registered today; listeners and exporters arrive with OB-55) delays the
 cycle and its shutdown handling, and a delay that outlasts a lease ends in fencing and lease recovery as above.
+
+#### 8.1.12 Slice S4a: Worker host hardening (implemented and verified 2026-12-03; not committed; S4 not complete)
+
+**Status and scope.** Authorized by the owner on 2026-12-03 ("G1 S4a — Worker Host Hardening Implementation
+Authorization") on branch `feature/g1-s4-worker-host` (from `f28d488`); implemented and verified the same day; **not
+committed**. During implementation the owner approved one addition: a `Microsoft.Extensions.Hosting` package reference
+in Infrastructure (already pinned centrally at 10.0.14 for the Worker; `Directory.Packages.props` unchanged), so the
+whole Worker composition, including `HostOptions`, can live in one Infrastructure extension that tests build for real.
+No migration, schema change, new package version, API change, frontend change or configuration key. **S4 is not
+complete:** scheduling (S4b) and an external health-reporting transport are still open (below).
+
+**Implemented and tested.**
+- **One Worker composition** (`Infrastructure/Hosting/WorkerHost.AddLearningPlatformWorker(IHostApplicationBuilder)`):
+  `Program.cs` calls it and adds only Serilog and the three system-actor registrations. The integration tests build
+  the real host with it (`Host.CreateApplicationBuilder` with the Worker project's own `appsettings*.json` as content
+  root), substituting equivalent system actors and their own logging; IntegrationTests still reference only API,
+  Infrastructure and Contracts.
+- **Provider validation in every environment:** `ValidateOnBuild` and `ValidateScopes` (the default builder validates
+  only in Development). A singleton capturing a scoped service stops the build in Development and Production.
+- **Shutdown timeout exactly 150 s** (`WorkerHost.ShutdownTimeout`), registered after the host defaults, so a
+  configured `shutdownTimeoutSeconds` cannot shorten it. It exceeds the dispatcher's 60 s provider wait plus 30 s result
+  write (§8.1.10).
+- **Data Protection without key generation in the Worker (G1-9):** `DisableAutomaticKeyGeneration()` on top of the
+  shared registration (same application name `LearningPlatform`, certificates, key store and purposes). The API's
+  registration is unchanged and still generates keys (tested on the real API host). With an empty key ring the Worker
+  creates no key: `Protect` fails and the key-ring readiness check is Unhealthy; once an API-like host (the API's own
+  Data Protection registration) has created a key, the **same** Worker host passes without a restart (no failure is
+  cached), and the Worker still adds no key. **An expired-only key ring also fails closed** (tested 2026-12-03 with one
+  key whose activation and expiry are both in the past): on .NET 10, with automatic generation disabled, Data Protection
+  has no valid default key and uses no expired key as a fallback for protecting, so `Protect` fails, the key-ring check
+  is Unhealthy with its fixed description, and the Worker creates no replacement key. Only revoked keys, or keys whose
+  certificate is not configured, fail by the same rule (no valid default key) but are not separately tested in S4a.
+- **Readiness checks** (tag `ready`; `WorkerReadinessChecks`): `postgres` (`SELECT clock_timestamp()` on the raw
+  connection), `redis` (the existing `RedisHealthCheck`, unchanged for the API, wrapped so its exception is dropped) and
+  `data_protection_key_ring` (protect and unprotect a fixed non-secret value under the approved probe purpose
+  `LearningPlatform.Notification.AccountTokenPayload.KeyRingProbe.v1`, §8.1.9). Every result has a fixed description
+  and **no exception**, so neither a report nor the health-check log carries a connection string, server message or
+  other exception detail. They fail closed. Nothing runs them yet: no transport exposes them (owner decision).
+- **Clock skew (measurement only):** two measurements of the same quantity (application clock minus PostgreSQL's
+  `clock_timestamp()`), with different precision. No threshold, no readiness effect, no configuration key; with the
+  application clock one hour ahead, readiness stays Healthy and reports about 3600 s.
+  - The PostgreSQL readiness check reports `clock_skew_seconds` as data. Its application timestamps are taken around
+    the one query (after the connection is open), so its uncertainty is about half of that query's round trip.
+  - The gauge `learning_platform.outbox.database_clock_skew` takes its first application timestamp before the backlog
+    transaction begins and its second after it commits, so its uncertainty is about half of the begin, query and commit
+    round trips together (plus any execution-strategy retry): coarser than the readiness check's.
+  - `learning_platform.outbox.oldest_due.age` is the application clock (before the read) minus the stored
+    `next_attempt_at`, so it inherits the clock-skew error between the application and the clock that set that time.
+- **Database-backed gauges (D-S3-4):** once per cycle, after the sweep and the attempt limit and before any claim, one
+  read-only aggregate statement (`IOutboxDispatchRepository.ReadBacklogAsync`, in its own transaction) returns the
+  unexpired Pending counts (due / scheduled, parked retries included), the oldest due time and `clock_timestamp()`. The
+  dispatcher publishes them through `IOutboxDispatchMetrics.BacklogObserved`; the meter keeps one immutable snapshot and
+  its observable gauges `learning_platform.outbox.backlog` (tag `state` = `due` | `scheduled`),
+  `learning_platform.outbox.oldest_due.age` (s, never negative) and `learning_platform.outbox.database_clock_skew` (s)
+  read only that snapshot: reading a gauge never queries the database (five reads, zero commands). Before the first read
+  and after a failed read they report nothing; a failed read is counted (`learning_platform.outbox.backlog.read_failures`)
+  and never changes the cycle (exception isolation as in §8.1.11; not latency isolation). A cancellation during the
+  read (shutdown) is not a failure: it is not counted, the last snapshot is kept, and the cycle stops as `Cancelled`
+  before any claim, as before. Not read when delivery is disabled.
+- **The snapshot can be stale (observability only).** It is replaced only by a successful backlog read and cleared only
+  by a failed one. If a cycle fails before the read (for example in the expiry sweep or the attempt limit), returns
+  early, or cycles stop running altogether (no scheduler yet, a stalled or stopped Worker), the gauges keep reporting the
+  last snapshot, which can make a stalled backlog look current. The snapshot is never read by the dispatcher and never
+  controls claims, leases, fencing, retries, the expiry sweep or the payload purge. A snapshot-age signal is not added
+  in S4a; it may be considered with S4b or OB-55.
+- **One DI scope per cycle:** `OutboxDispatchCycleRunner.RunOnceAsync` (Worker only) creates and disposes a scope per
+  cycle; two cycles use two `AppDbContext` instances and the first is disposed. Nothing schedules it yet.
+- **Startup validation of the S3 settings** in the real Worker host: an invalid `Notification:Dispatch` value or an
+  unknown key stops `StartAsync` in Development and Production.
+- The stale "jobs from step F3" comment in `Program.cs` is removed.
+
+**Availability dependency (documented, accepted by design).** Only the API creates keys. Until the API has created a
+usable current key (a fresh deployment, or the API down past the default key's expiry), the Worker cannot protect the
+key-ring probe and its readiness is Unhealthy (both cases tested). With an empty ring, dispatch stops at the first
+claimed message as `KeyRingUnavailable` (released unchanged, attempt given back, payload kept, §8.1.10). With only
+expired keys, payloads protected under them are expected to still open (Data Protection decrypts with expired keys),
+so dispatch may continue while readiness reports Unhealthy; that dispatch path is not tested in S4a. No key, payload or attempt is lost; the expiry sweep
+keeps running (it needs no key). The dispatcher is not additionally gated on the readiness probe: gating would also
+stop the expiry sweep and its payload purge, while the per-message handling already stops dispatch safely.
+
+**Tests.**
+- Unit `DispatchDueMessagesTests` (+7): the backlog is read once per cycle after the batches and before any claim,
+  inside a transaction; the published values (counts, oldest-due age, skew); the age is never negative; a failed read is
+  counted and changes nothing else; no read when delivery is disabled. The existing isolation theory now also covers a
+  throwing `BacklogObserved`. Review correction L2 (+1): a cancellation during the backlog read is not counted, records
+  no backlog metric, and stops the cycle as `Cancelled` before any claim or send.
+- Integration `WorkerHostCompositionTests` (no database): fixed settings in Development and Production (150 s, key
+  generation off, the S3 defaults, the runner, exactly the three `ready` checks); a configured shutdown timeout cannot
+  shorten it; provider validation in both environments; invalid S3 settings stop startup in both environments;
+  unreachable dependencies give Unhealthy with fixed descriptions, no exception, no data, and no exception or connection
+  detail in the health-check log.
+- Integration `WorkerHostContainerTests` (own PostgreSQL and Redis containers): the API host still generates keys;
+  the empty key ring scenario above; review correction L1 (+1): an expired-only key ring fails readiness and the
+  Worker creates no replacement key; readiness Healthy with the skew reported and no threshold; a cycle through the
+  runner publishes `due = 2`, `scheduled = 1` (an expired Pending message swept, a Sent one ignored), the oldest-due age
+  and the skew, gauge reads issue no command, each cycle has its own scope; no address, id, connection string or
+  certificate password in any log of the host.
+
+**Verification (2026-12-03; separate runs, never added together).** `dotnet build -warnaserror` 0 warnings, 0 errors;
+unit 977/977; the 17 Worker host integration tests 17/17; full integration suite **1315 passed, 0 failed, 0 skipped**
+(8 m 1 s, `dotnet test` exit code 0), on disposable Testcontainers only. **After the review corrections L1–L4 (2026-12-03):** `dotnet build -warnaserror` 0 warnings, 0 errors, exit 0; unit suite **978 passed, 0 failed, 0 skipped**, exit 0 (Notification unit tests 118/118); the Worker host integration tests **18 passed, 0 failed** (the 17 earlier plus the expired-only key-ring test), exit 0; focused integration tests (`--filter` Notification, WorkerComposition, DataProtection) **159 passed, 0 failed**, exit 0. The full integration suite was **not** rerun after the corrections; its 1315/1315 result predates them.
+
+**Still open (owner decisions).** The clock-skew threshold (and whether it should ever affect readiness); the external
+health-reporting transport (no HTTP listener or heartbeat file was added, so **G1-16's liveness and readiness signals
+are not yet exposed**).
+
+**Still blocked.** S4b scheduling: Hangfire packages (G1-18: versions, licence, Npgsql compatibility, .NET 10
+validation, maintenance and security review) and the Hangfire schema install (G1-14), or an owner-approved alternative
+to G1-3 and CLAUDE.md §3. Overlap prevention between cycles belongs with the scheduler.
+
+**Deployment Readiness requirements.** The Worker database identity and grants (G1-6), including read-only access to
+`platform.data_protection_keys`; a container stop grace period of at least 150 s matching `ShutdownTimeout`; the
+transport for the readiness signals.
+
+**Residual risks.** Framework logs outside the readiness checks (Data Protection's key-ring loading, EF Core inside
+Data Protection's key store) may still log exceptions, for example a server address or database name when PostgreSQL
+is unreachable; the tests show no connection string, password, address, id or token in any captured log. The skew
+measurements are approximate (readiness: about half one query's round trip; gauge: about half the begin, query and
+commit round trips together). The gauge snapshot can be stale (above). Metric calls remain synchronous (§8.1.11).
 
 ## 9. C# Coding Conventions
 

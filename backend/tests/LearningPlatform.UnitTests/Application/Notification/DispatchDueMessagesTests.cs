@@ -55,7 +55,7 @@ public sealed class DispatchDueMessagesTests
 
         var result = await Handler().DispatchAsync();
 
-        Assert.Equal(["sweep:100", "exhaust:8", "claim:00:05:00", "sent", "claim:00:05:00"], _repository.Calls);
+        Assert.Equal(["sweep:100", "exhaust:8", "backlog", "claim:00:05:00", "sent", "claim:00:05:00"], _repository.Calls);
         Assert.True(_transactions.AllInside);
         Assert.Equal(new OutboxDispatchCycleResult(0, 0, 1, 1, 0, 0, 0, 0, 0, OutboxDispatchStop.None), result);
         var sent = Assert.Single(_emails.Sent);
@@ -451,7 +451,7 @@ public sealed class DispatchDueMessagesTests
         await Handler().DispatchAsync();
 
         Assert.Equal(
-            ["batches:0:0", "claimed:PasswordReset:due", "outcome:PasswordReset:Sent", "provider:PasswordReset:Accepted", "cycle:None"],
+            ["batches:0:0", "backlog:0:0:00:00:00:00:00:00", "claimed:PasswordReset:due", "outcome:PasswordReset:Sent", "provider:PasswordReset:Accepted", "cycle:None"],
             ((RecordingMetrics)_metrics).Calls);
     }
 
@@ -509,6 +509,92 @@ public sealed class DispatchDueMessagesTests
         Assert.Contains("provider:PasswordReset:Failed", calls);
         Assert.Contains("retry:PasswordReset:00:01:00", calls);
         Assert.Contains("outcome:PasswordReset:RetryScheduled", calls);
+    }
+
+    // ------------------------------------------------------------ backlog gauges (G1 S4a)
+
+    [Fact]
+    public async Task TheBacklog_IsReadOncePerCycle_AfterTheBatches_BeforeAnyClaim_InsideATransaction()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            _repository.Enqueue(Message());
+        }
+
+        await Handler().DispatchAsync();
+
+        Assert.Equal(["sweep:100", "exhaust:8", "backlog", "claim:00:05:00"], _repository.Calls.Take(4));
+        Assert.Single(_repository.Calls, call => call == "backlog");
+        Assert.Equal(Now, _repository.BacklogReadAt);
+        Assert.True(_transactions.AllInside);
+    }
+
+    [Fact]
+    public async Task TheBacklog_IsPublished_WithTheOldestDueAge_AndTheClockSkew()
+    {
+        // Application clock 09:00:00; PostgreSQL 2 s behind; the oldest due message due 90 s ago.
+        _repository.Backlog = new OutboxBacklog(3, 2, Now.AddSeconds(-90), Now.AddSeconds(-2));
+
+        await Handler().DispatchAsync();
+
+        Assert.Contains("backlog:3:2:00:01:30:00:00:02", ((RecordingMetrics)_metrics).Calls);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(null)]
+    public async Task TheOldestDueAge_IsNeverNegative(int? dueOffsetSeconds)
+    {
+        _repository.Backlog = new OutboxBacklog(0, 1, dueOffsetSeconds is { } offset ? Now.AddSeconds(-offset) : null, Now.AddSeconds(5));
+
+        await Handler().DispatchAsync();
+
+        Assert.Contains("backlog:0:1:00:00:00:-00:00:05", ((RecordingMetrics)_metrics).Calls);
+    }
+
+    [Fact]
+    public async Task AFailedBacklogRead_IsCounted_AndNeverChangesTheCycle()
+    {
+        _repository.BacklogFailure = new InvalidOperationException("database down");
+        _repository.Enqueue(Message());
+
+        var result = await Handler().DispatchAsync();
+
+        Assert.Equal(new OutboxDispatchCycleResult(0, 0, 1, 1, 0, 0, 0, 0, 0, OutboxDispatchStop.None), result);
+        Assert.Equal(["sweep:100", "exhaust:8", "claim:00:05:00", "sent", "claim:00:05:00"], _repository.Calls);
+        var calls = ((RecordingMetrics)_metrics).Calls;
+        Assert.Contains("backlog:unavailable", calls);
+        Assert.DoesNotContain(calls, call => call.StartsWith("backlog:", StringComparison.Ordinal) && call != "backlog:unavailable");
+    }
+
+    [Fact]
+    public async Task ACancellationDuringTheBacklogRead_IsNotCountedAsAFailure_AndStopsTheCycleBeforeAnyClaim()
+    {
+        using var shutdown = new CancellationTokenSource();
+        _repository.OnBacklogRead = shutdown.Cancel;
+        _repository.BacklogFailure = new OperationCanceledException(shutdown.Token);
+        _repository.Enqueue(Message());
+
+        var result = await Handler().DispatchAsync(shutdown.Token);
+
+        Assert.Equal(new OutboxDispatchCycleResult(0, 0, 0, 0, 0, 0, 0, 0, 0, OutboxDispatchStop.Cancelled), result);
+        Assert.Equal(["sweep:100", "exhaust:8"], _repository.Calls);
+        Assert.Empty(_emails.Sent);
+        var calls = ((RecordingMetrics)_metrics).Calls;
+        Assert.DoesNotContain(calls, call => call.StartsWith("backlog", StringComparison.Ordinal));
+        Assert.Equal("cycle:Cancelled", calls[^1]);
+    }
+
+    [Fact]
+    public async Task DeliveryDisabled_ReadsNoBacklog()
+    {
+        _sender.CanDeliver = false;
+
+        await Handler().DispatchAsync();
+
+        Assert.Null(_repository.BacklogReadAt);
+        Assert.DoesNotContain(((RecordingMetrics)_metrics).Calls, call => call.StartsWith("backlog", StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -672,6 +758,16 @@ public sealed class DispatchDueMessagesTests
 
         public bool WritesApply { get; set; } = true;
 
+        /// <summary>What the backlog read returns (G1 S4a); <see cref="BacklogFailure"/> makes it fail instead.</summary>
+        public OutboxBacklog Backlog { get; set; } = new(0, 0, null, Now);
+
+        public Exception? BacklogFailure { get; set; }
+
+        /// <summary>Runs inside the backlog read, before it returns or fails (for example, a shutdown).</summary>
+        public Action? OnBacklogRead { get; set; }
+
+        public DateTimeOffset? BacklogReadAt { get; private set; }
+
         public Exception? WriteFailure { get; set; }
 
         public CancellationToken LastWriteToken { get; private set; }
@@ -685,6 +781,13 @@ public sealed class DispatchDueMessagesTests
 
         public Task<int> DeadLetterExhaustedAsync(int maxAttempts, DateTimeOffset now, int limit, CancellationToken cancellationToken = default) =>
             Record($"exhaust:{maxAttempts}", 0);
+
+        public Task<OutboxBacklog> ReadBacklogAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+        {
+            BacklogReadAt = now;
+            OnBacklogRead?.Invoke();
+            return BacklogFailure is not null ? Task.FromException<OutboxBacklog>(BacklogFailure) : Record("backlog", Backlog);
+        }
 
         public Task<ClaimedOutboxMessage?> ClaimNextAsync(
             DateTimeOffset now, TimeSpan lease, int maxAttempts, IReadOnlyCollection<Guid> excludedMessageIds, CancellationToken cancellationToken = default)
@@ -811,6 +914,11 @@ public sealed class DispatchDueMessagesTests
         public void RetryScheduled(OutboxMessageKind kind, TimeSpan delay) => Calls.Add($"retry:{kind}:{delay:c}");
 
         public void OutcomeRecorded(OutboxMessageKind kind, OutboxDispatchOutcome outcome) => Calls.Add($"outcome:{kind}:{outcome}");
+
+        public void BacklogObserved(long due, long scheduled, TimeSpan oldestDueAge, TimeSpan databaseClockSkew) =>
+            Calls.Add($"backlog:{due}:{scheduled}:{oldestDueAge:c}:{databaseClockSkew:c}");
+
+        public void BacklogUnavailable() => Calls.Add("backlog:unavailable");
     }
 
     private sealed class BlockingProviderMetrics(Action onProviderCalled) : IOutboxDispatchMetrics
@@ -840,6 +948,14 @@ public sealed class DispatchDueMessagesTests
         public void OutcomeRecorded(OutboxMessageKind kind, OutboxDispatchOutcome outcome)
         {
         }
+
+        public void BacklogObserved(long due, long scheduled, TimeSpan oldestDueAge, TimeSpan databaseClockSkew)
+        {
+        }
+
+        public void BacklogUnavailable()
+        {
+        }
     }
 
     private sealed class ThrowingMetrics : IOutboxDispatchMetrics
@@ -858,6 +974,11 @@ public sealed class DispatchDueMessagesTests
         public void RetryScheduled(OutboxMessageKind kind, TimeSpan delay) => throw new InvalidOperationException("metrics down");
 
         public void OutcomeRecorded(OutboxMessageKind kind, OutboxDispatchOutcome outcome) => throw new InvalidOperationException("metrics down");
+
+        public void BacklogObserved(long due, long scheduled, TimeSpan oldestDueAge, TimeSpan databaseClockSkew) =>
+            throw new InvalidOperationException("metrics down");
+
+        public void BacklogUnavailable() => throw new InvalidOperationException("metrics down");
     }
 
     private sealed class FakeSender : IEmailSender

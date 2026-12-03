@@ -46,6 +46,13 @@ public interface IOutboxDispatchRepository
     Task<int> DeadLetterExhaustedAsync(int maxAttempts, DateTimeOffset now, int limit, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The backlog gauges' source (G1 S4a, D-S3-4): read-only, one statement, counts only. Unexpired Pending messages
+    /// that are due at <paramref name="now"/> and those scheduled later (parked retries included), the earliest due time,
+    /// and PostgreSQL's <c>clock_timestamp()</c> for the clock-skew measurement. No id, recipient or payload is read.
+    /// </summary>
+    Task<OutboxBacklog> ReadBacklogAsync(DateTimeOffset now, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Claims one message, or returns <c>null</c>: first a Claimed message whose lease has run out (takeover), else the
     /// earliest due Pending message; never one past <c>expires_at</c> or at <paramref name="maxAttempts"/>. The claim gets
     /// a new claim id, <c>lease_until = clock_timestamp() + lease</c> and one more attempt (M-4). Locked rows are skipped,
@@ -77,6 +84,13 @@ public interface IOutboxDispatchRepository
     /// </summary>
     Task<bool> ReleaseAsync(OutboxClaim claim, bool giveBackAttempt, DateTimeOffset? nextAttemptAt, DateTimeOffset now, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Counts for the backlog gauges (G1 S4a): unexpired Pending messages due now (<paramref name="Due"/>) and scheduled
+/// later (<paramref name="Scheduled"/>), the earliest due time among the due ones (<c>null</c> when none) and
+/// PostgreSQL's clock at the read. Holds no id, recipient or payload.
+/// </summary>
+public sealed record OutboxBacklog(long Due, long Scheduled, DateTimeOffset? OldestDueAt, DateTimeOffset DatabaseNow);
 
 /// <summary>The fencing identity of one claim: the message and the claim id it was claimed with.</summary>
 public readonly record struct OutboxClaim(Guid MessageId, Guid ClaimId);

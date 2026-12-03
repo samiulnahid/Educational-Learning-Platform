@@ -12,7 +12,8 @@ namespace LearningPlatform.Application.Notification.Dispatch;
 /// (slice S5). In order:
 /// <list type="number">
 /// <item>Delivery disabled: nothing happens.</item>
-/// <item>The expiry sweep, then the attempt limit, each in its own short transaction.</item>
+/// <item>The expiry sweep, then the attempt limit, each in its own short transaction; then one read-only backlog read
+/// for the gauges (G1 S4a), whose failure never changes the cycle.</item>
 /// <item>Up to <see cref="OutboxDispatchSettings.MaxMessagesPerCycle"/> messages, one after another: claim (one
 /// transaction), open the payload, Identity's read-only check, the checks before sending, the provider call (outside any
 /// transaction, bounded by <see cref="OutboxDispatchSettings.ProviderTimeout"/>), and one fenced outcome write. A message
@@ -94,6 +95,7 @@ public sealed class DispatchDueMessagesHandler
         tally.Exhausted = await _transactions.ExecuteAsync(
             ct => _messages.DeadLetterExhaustedAsync(OutboxDispatchSettings.MaxAttempts, now, _settings.BatchSize, ct), cancellationToken);
         Record(metrics => metrics.BatchesCompleted(tally.Swept, tally.Exhausted));
+        await ObserveBacklogAsync(cancellationToken);
 
         // D-S3-1: the messages this cycle claimed; none is claimed twice in one cycle.
         var claimedIds = new List<Guid>(_settings.MaxMessagesPerCycle);
@@ -384,6 +386,41 @@ public sealed class DispatchDueMessagesHandler
                 Record(metrics => metrics.OutcomeRecorded(kind, OutboxDispatchOutcome.WriteFailed));
                 return OutboxDispatchStop.Failure;
         }
+    }
+
+    /// <summary>
+    /// G1 S4a: the backlog gauges' one read per cycle, in its own short read-only transaction, before any claim. It
+    /// never changes the cycle: a failed read only makes the gauges stop reporting until the next successful read, and is
+    /// itself counted; a cancellation during the read (shutdown) is not a failure, is not counted and keeps the last
+    /// snapshot, and the cycle then stops as Cancelled as before. The clock skew is the application clock (the midpoint
+    /// between a timestamp before the transaction begins and one after it commits) minus PostgreSQL's
+    /// <c>clock_timestamp()</c>: a measurement, never a threshold, uncertain by up to about half of the begin, query and
+    /// commit round trips together.
+    /// </summary>
+    private async Task ObserveBacklogAsync(CancellationToken cancellationToken)
+    {
+        OutboxBacklog backlog;
+        var before = Now();
+        try
+        {
+            backlog = await _transactions.ExecuteAsync(ct => _messages.ReadBacklogAsync(before, ct), cancellationToken);
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            // Shutdown, not a failed read: nothing is counted and the last snapshot is kept; the loop below then stops the
+            // cycle as Cancelled before any claim.
+            return;
+        }
+        catch (Exception)
+        {
+            Record(metrics => metrics.BacklogUnavailable());
+            return;
+        }
+
+        var after = Now();
+        var midpoint = before + ((after - before) / 2);
+        var oldestDueAge = backlog.OldestDueAt is { } oldest && oldest < before ? before - oldest : TimeSpan.Zero;
+        Record(metrics => metrics.BacklogObserved(backlog.Due, backlog.Scheduled, oldestDueAge, midpoint - backlog.DatabaseNow));
     }
 
     private OutboxDispatchCycleResult End(Tally tally, OutboxDispatchStop stop)

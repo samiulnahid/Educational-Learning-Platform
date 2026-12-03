@@ -6,8 +6,9 @@ namespace LearningPlatform.Application.Notification.Dispatch;
 /// In-process metric hooks of the dispatcher (G1 S3, D-S3-4; G1-16). Every dimension is a fixed, low-cardinality value
 /// (a kind, an outcome, a result, a classification or a stop reason): never an id, an address, a token, a payload or
 /// exception text. The dispatcher calls these only after a decision or a completed write, outside every transaction,
-/// and isolates every call, so a failing implementation or listener never changes what the dispatcher does. Gauges that
-/// need the database are slice S4; alerts and monitoring integration are OB-55.
+/// and isolates every call against exceptions (not latency), so a failing implementation or listener never changes what
+/// the dispatcher does. The database-backed gauges (G1 S4a) are fed once per cycle through <see cref="BacklogObserved"/>;
+/// alerts and monitoring integration are OB-55.
 /// </summary>
 public interface IOutboxDispatchMetrics
 {
@@ -31,6 +32,16 @@ public interface IOutboxDispatchMetrics
 
     /// <summary>The outcome of a claimed message, after its write.</summary>
     void OutcomeRecorded(OutboxMessageKind kind, OutboxDispatchOutcome outcome);
+
+    /// <summary>
+    /// The backlog read once per cycle (G1 S4a): due and scheduled Pending counts, the age of the oldest due message
+    /// (zero when none is due) and the measured clock skew (the application clock minus PostgreSQL's; a measurement only,
+    /// never a threshold). The implementation keeps these in memory for its gauges.
+    /// </summary>
+    void BacklogObserved(long due, long scheduled, TimeSpan oldestDueAge, TimeSpan databaseClockSkew);
+
+    /// <summary>The backlog could not be read in this cycle; the gauges stop reporting until the next successful read.</summary>
+    void BacklogUnavailable();
 }
 
 /// <summary>How a claimed message ended in this cycle (a metric dimension).</summary>

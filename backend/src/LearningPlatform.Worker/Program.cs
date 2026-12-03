@@ -1,7 +1,6 @@
-using LearningPlatform.Application;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Identity.Authentication;
-using LearningPlatform.Infrastructure;
+using LearningPlatform.Infrastructure.Hosting;
 using LearningPlatform.Worker.Common;
 using Serilog;
 
@@ -19,15 +18,14 @@ try
         .ReadFrom.Services(services)
         .Enrich.FromLogContext());
 
-    builder.Services
-        .AddApplication()
-        .AddInfrastructure(builder.Configuration);
+    // The Worker's whole composition (G1 S4a): Application and Infrastructure, provider validation in every environment,
+    // the 150-second shutdown timeout, Data Protection without key generation, the readiness checks and the per-cycle
+    // runner. Shared with the integration tests, so they build exactly this host.
+    builder.AddLearningPlatformWorker();
 
     builder.Services.AddScoped<ICurrentUser, SystemCurrentUser>();
     builder.Services.AddSingleton<IRequestContext, SystemRequestContext>();
     builder.Services.AddSingleton<ICurrentUserProfile, SystemCurrentUserProfile>();
-
-    // Background jobs (Hangfire server and recurring jobs) are registered here from step F3 onward.
 
     var host = builder.Build();
     host.Run();

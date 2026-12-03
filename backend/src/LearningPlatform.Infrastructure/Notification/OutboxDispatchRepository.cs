@@ -222,6 +222,23 @@ internal sealed class OutboxDispatchRepository(AppDbContext db) : IOutboxDispatc
         };
     }
 
+    public async Task<OutboxBacklog> ReadBacklogAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        RequireTransaction();
+
+        // One aggregate row even when the table is empty; counts and one timestamp only.
+        var row = await db.Database.SqlQuery<BacklogRow>(
+            $"""
+            SELECT clock_timestamp() AS database_now,
+                   count(*) FILTER (WHERE next_attempt_at <= {now}) AS due,
+                   count(*) FILTER (WHERE next_attempt_at > {now}) AS scheduled,
+                   min(next_attempt_at) FILTER (WHERE next_attempt_at <= {now}) AS oldest_due_at
+            FROM notification.outbox_messages
+            WHERE status = 'Pending' AND expires_at > {now}
+            """).SingleAsync(cancellationToken);
+        return new OutboxBacklog(row.Due, row.Scheduled, row.OldestDueAt, row.DatabaseNow);
+    }
+
     private void RequireTransaction()
     {
         if (db.Database.CurrentTransaction is null)
@@ -246,5 +263,17 @@ internal sealed class OutboxDispatchRepository(AppDbContext db) : IOutboxDispatc
         public DateTimeOffset ExpiresAt { get; init; }
 
         public int Attempts { get; init; }
+    }
+
+    /// <summary>The backlog read's single row (snake_case columns, as above).</summary>
+    private sealed class BacklogRow
+    {
+        public DateTimeOffset DatabaseNow { get; init; }
+
+        public long Due { get; init; }
+
+        public long Scheduled { get; init; }
+
+        public DateTimeOffset? OldestDueAt { get; init; }
     }
 }

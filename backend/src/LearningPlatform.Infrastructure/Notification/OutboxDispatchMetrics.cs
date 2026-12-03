@@ -6,8 +6,13 @@ namespace LearningPlatform.Infrastructure.Notification;
 
 /// <summary>
 /// <see cref="IOutboxDispatchMetrics"/> on the meter <c>LearningPlatform.Notification.Outbox</c> (G1 S3, D-S3-4): counters
-/// and histograms only, in process, with no exporter (monitoring integration and alerts are OB-55). Every tag value comes
+/// and histograms, in process, with no exporter (monitoring integration and alerts are OB-55). Every tag value comes
 /// from a fixed mapping of an enum, so no id, address, token, payload or exception text can become a tag.
+/// <para>
+/// G1 S4a adds observable gauges for the backlog, the oldest due message's age and the database clock skew. They read
+/// only the last snapshot the dispatcher published once per cycle (<see cref="BacklogObserved"/>): reading a gauge never
+/// queries the database. Before the first read, and after a failed read, the gauges report nothing.
+/// </para>
 /// </summary>
 internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
 {
@@ -22,6 +27,8 @@ internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
     private readonly Histogram<double> _providerDuration;
     private readonly Histogram<double> _retryDelay;
     private readonly Counter<long> _outcomes;
+    private readonly Counter<long> _backlogReadFailures;
+    private BacklogSnapshot? _backlog;
 
     public OutboxDispatchMetrics(IMeterFactory meterFactory)
     {
@@ -37,6 +44,15 @@ internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
         _providerDuration = meter.CreateHistogram<double>("learning_platform.outbox.provider.duration", "s", "Provider call duration.");
         _retryDelay = meter.CreateHistogram<double>("learning_platform.outbox.retry.delay", "s", "Full-jitter retry delays scheduled.");
         _outcomes = meter.CreateCounter<long>("learning_platform.outbox.messages.outcomes", "{message}", "Claimed-message outcomes.");
+        _backlogReadFailures = meter.CreateCounter<long>(
+            "learning_platform.outbox.backlog.read_failures", "{cycle}", "Cycles whose backlog read failed.");
+        meter.CreateObservableGauge(
+            "learning_platform.outbox.backlog", ObserveBacklog, "{message}", "Unexpired Pending messages, due or scheduled later.");
+        meter.CreateObservableGauge(
+            "learning_platform.outbox.oldest_due.age", ObserveOldestDueAge, "s", "Age of the oldest due Pending message (0 when none).");
+        meter.CreateObservableGauge(
+            "learning_platform.outbox.database_clock_skew", ObserveClockSkew, "s",
+            "Application clock minus PostgreSQL clock_timestamp(), measured once per cycle (no threshold).");
     }
 
     public void CycleCompleted(OutboxDispatchStop stop) => _cycles.Add(1, new KeyValuePair<string, object?>("stop", Tag(stop)));
@@ -64,6 +80,36 @@ internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
 
     public void OutcomeRecorded(OutboxMessageKind kind, OutboxDispatchOutcome outcome) =>
         _outcomes.Add(1, Kind(kind), new KeyValuePair<string, object?>("outcome", Tag(outcome)));
+
+    public void BacklogObserved(long due, long scheduled, TimeSpan oldestDueAge, TimeSpan databaseClockSkew) =>
+        Volatile.Write(ref _backlog, new BacklogSnapshot(due, scheduled, oldestDueAge.TotalSeconds, databaseClockSkew.TotalSeconds));
+
+    public void BacklogUnavailable()
+    {
+        Volatile.Write(ref _backlog, null);
+        _backlogReadFailures.Add(1);
+    }
+
+    private IEnumerable<Measurement<long>> ObserveBacklog()
+    {
+        var snapshot = Volatile.Read(ref _backlog);
+        return snapshot is null
+            ? []
+            : [new(snapshot.Due, new KeyValuePair<string, object?>("state", "due")),
+               new(snapshot.Scheduled, new KeyValuePair<string, object?>("state", "scheduled"))];
+    }
+
+    private IEnumerable<Measurement<double>> ObserveOldestDueAge()
+    {
+        var snapshot = Volatile.Read(ref _backlog);
+        return snapshot is null ? [] : [new(snapshot.OldestDueAgeSeconds)];
+    }
+
+    private IEnumerable<Measurement<double>> ObserveClockSkew()
+    {
+        var snapshot = Volatile.Read(ref _backlog);
+        return snapshot is null ? [] : [new(snapshot.ClockSkewSeconds)];
+    }
 
     private static KeyValuePair<string, object?> Kind(OutboxMessageKind kind) =>
         new("kind", kind switch
@@ -116,4 +162,7 @@ internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
         OutboxDispatchOutcome.WriteFailed => "write_failed",
         _ => "other",
     };
+
+    /// <summary>One cycle's backlog read, published whole so a gauge never mixes two cycles.</summary>
+    private sealed record BacklogSnapshot(long Due, long Scheduled, double OldestDueAgeSeconds, double ClockSkewSeconds);
 }
