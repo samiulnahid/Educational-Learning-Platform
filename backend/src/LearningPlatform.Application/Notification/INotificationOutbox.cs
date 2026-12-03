@@ -21,15 +21,24 @@ public interface INotificationOutbox
 
 /// <summary>
 /// An account-token email to enqueue. <see cref="Token"/> is the raw one-time token; <see cref="ToString"/> never
-/// shows it.
+/// shows it. A class, not a record (G1 finding L2): equality is by reference and the hash code is identity-based, so
+/// the secret token never takes part in equality or hashing, and two emails are never interchangeable by value.
 /// </summary>
-public sealed record AccountTokenEmail(OutboxMessageKind Kind, Guid RecipientUserId, string Token, DateTimeOffset TokenExpiresAt)
+public sealed class AccountTokenEmail(OutboxMessageKind kind, Guid recipientUserId, string token, DateTimeOffset tokenExpiresAt)
 {
-    private bool PrintMembers(StringBuilder builder)
-    {
-        builder.Append("Kind = ").Append(Kind)
+    public OutboxMessageKind Kind { get; } = kind;
+
+    public Guid RecipientUserId { get; } = recipientUserId;
+
+    public string Token { get; } = token;
+
+    public DateTimeOffset TokenExpiresAt { get; } = tokenExpiresAt;
+
+    public override string ToString() =>
+        new StringBuilder("AccountTokenEmail { ")
+            .Append("Kind = ").Append(Kind)
             .Append(", RecipientUserId = ").Append(RecipientUserId)
-            .Append(", Token = [redacted], TokenExpiresAt = ").Append(TokenExpiresAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-        return true;
-    }
+            .Append(", Token = [redacted], TokenExpiresAt = ").Append(TokenExpiresAt.ToString("O", System.Globalization.CultureInfo.InvariantCulture))
+            .Append(" }")
+            .ToString();
 }

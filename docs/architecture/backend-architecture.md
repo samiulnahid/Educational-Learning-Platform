@@ -661,9 +661,21 @@ separate runs): build 0 warnings, 0 errors; unit 870/870; focused integration in
   finding: `Unprotect` turned only `CryptographicException` into `Invalid` and let other exceptions propagate. The
   review found the larger risk to be the opposite one: a key-ring or certificate fault was reported as `Invalid`, which
   the old G1-9 wording would have purged.
-- **L2 (S2 prerequisite):** `AccountTokenEmail` and `TokenPayloadResult.Valid` redact the token from `ToString()`,
-  but their compiler-generated equality and hash codes include it; this must be addressed before S2 logs, compares or
-  keys on these records.
+- **L2 (S2 prerequisite): resolved 2026-12-03 (G1 finding L2).** The original finding: `AccountTokenEmail` and
+  `TokenPayloadResult.Valid` redacted the token from `ToString()`, but their compiler-generated equality and hash
+  codes included it. Now `AccountTokenEmail` is a `sealed class` (same four read-only properties, names, types and
+  constructor order; the same redacted `ToString()` text) with default reference equality and identity hashing; no
+  record members (`with`, deconstruction, value equality) remain. `TokenPayloadResult.Valid` stays a sealed record
+  (its hierarchy requires it) with an explicit `Equals(Valid?)` by reference and `GetHashCode()` from
+  `RuntimeHelpers.GetHashCode`; the compiler-generated `Equals(object)`, `Equals(TokenPayloadResult?)`, `==` and `!=`
+  route to it, so every path agrees, and the token is never read, compared or hashed by equality. The failure
+  singletons are unchanged. Tests: `TokenBearingTypeTests` (9 unit tests: redacted `ToString()`, reference equality on
+  every path, identity hash codes, no value-based deduplication, the type shape, property and pattern access).
+  Verification: build 0 warnings, 0 errors; unit 880/880; Notification and log-exposure integration 33/33.
+- **Low follow-up observation (recorded 2026-12-03, not part of finding L2, not authorized):** `IssuedAccountToken`
+  (Identity, the raw token value) and `EmailMessage` (Common, bodies that contain the token link) are records whose
+  compiler-generated equality and hash codes include secret material; both already redact it in `ToString()`. Same class
+  of issue as L2, pre-dating G1; it needs its own decision.
 - **Low, boundary-scan coverage:** the scan does not inspect custom attributes, local variable types, generic
   constraints, events, generic method type arguments that appear in neither the parameters nor the return type, or
   `calli` signatures. It covers the realistic forms, including the original breach, but it does not prove the absence

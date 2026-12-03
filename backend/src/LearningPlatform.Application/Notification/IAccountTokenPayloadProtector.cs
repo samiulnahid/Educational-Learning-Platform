@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using LearningPlatform.Domain.Notification;
 
@@ -54,9 +55,19 @@ public abstract record TokenPayloadResult
     /// <summary>The payload's key is absent, revoked, unusable or unidentifiable here. Carries no key id or other detail.</summary>
     public static TokenPayloadResult KeyUnavailable { get; } = new KeyUnavailableResult();
 
-    /// <summary>The payload opened: <see cref="Token"/> is the raw token, which <see cref="ToString"/> never shows.</summary>
+    /// <summary>
+    /// The payload opened: <see cref="Token"/> is the raw token, which <see cref="ToString"/> never shows. Equality is
+    /// intentionally by reference and the hash code is identity-based (G1 finding L2): the secret token is never read,
+    /// compared or hashed by equality, so two results are never interchangeable by value. Compare <see cref="Token"/>
+    /// explicitly where a test needs to.
+    /// </summary>
     public sealed record Valid(string Token) : TokenPayloadResult
     {
+        // The compiler-generated Equals(object), Equals(TokenPayloadResult?), == and != all route to this method.
+        public bool Equals(Valid? other) => ReferenceEquals(this, other);
+
+        public override int GetHashCode() => RuntimeHelpers.GetHashCode(this);
+
         protected override bool PrintMembers(StringBuilder builder)
         {
             builder.Append("Token = [redacted]");

@@ -23,12 +23,13 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
 - **Open findings, S2 prerequisites:** **L1:** resolved 2026-12-03; implementation and independent security review
   complete, no L1 work remains open (decryption failures classified as `KeyRingUnavailable`, `KeyUnavailable` or
   `Invalid`, never purged; backend-architecture.md §8.1.9). Commit and push status: see the Git history and the owner's
-  authorization. **L2:** remove the token from the record equality and hash codes of
-  `AccountTokenEmail` and `TokenPayloadResult.Valid`. Also Low: the Notification boundary scan does not cover every
+  authorization. **L2:** resolved 2026-12-03 (the token no longer takes part in the equality or hash codes of
+  `AccountTokenEmail` and `TokenPayloadResult.Valid`; backend-architecture.md §8.1.8, which also records a separate Low
+  follow-up for `IssuedAccountToken` and `EmailMessage`). Also Low: the Notification boundary scan does not cover every
   dependency form (attributes, local variable types, generic constraints, events, some generic method arguments,
   `calli`).
-- **First recommended task:** resolve L2 (its own approval), then prepare a **read-only** S2 readiness assessment for
-  separate approval. (L1 is complete: implementation and independent security review, 2026-12-03.)
+- **First recommended task:** prepare a **read-only** G1 S2 (dispatcher core) design brief for separate approval.
+  (L1 and G1 finding L2 are complete, 2026-12-03.)
 - **Not authorized (each needs its own approval):** applying the S1 migration to the local Development database; S2
   implementation; any later slice (S3–S7), including moving the invitation and reset flows (S5, also needs the G1-7
   approval).
