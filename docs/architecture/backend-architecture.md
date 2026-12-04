@@ -415,7 +415,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 
 ## 8. Background Jobs
 
-> **Status (2026-12-04):** Hangfire was kept out of F3. G1 S4b-1 (§8.1.13) adds it for the first background-job requirement, the outbox dispatch. That slice is implemented and verified in the worktree on `feature/g1-s4b-hangfire-integration`, **uncommitted**. The `hangfire` schema is installed by a reviewed script (`database/scripts/hangfire/`), run only in disposable test databases so far.
+> **Status (2026-12-04):** Hangfire was kept out of F3. G1 S4b-1 (§8.1.13) adds it for the first background-job requirement, the outbox dispatch. That slice is implemented and verified; it is committed as `1d5c341` on `feature/g1-s4b-hangfire-integration` (pushed and retained) and fast-forward merged into local `main` (at `1d5c341`); `origin/main` is still at `b248987`, and pushing local `main` remains pending separate approval. The `hangfire` schema is installed by a reviewed script (`database/scripts/hangfire/`), run only in disposable test databases so far.
 
 - **The API** is **not** a Hangfire client (G1-12, superseded the earlier "enqueues jobs only"): it registers no Hangfire service (code and DI isolation, tested). **Database isolation is not yet established:** it requires the deployed API to connect as `lp_api` (no `USAGE` on `hangfire`) or a similar identity; today it connects as `lp_app`, a superuser in the Compose database (Deployment Readiness / G1-6 prerequisite; §8.1.13).
 - **The Worker** hosts the Hangfire server and the recurring jobs (currently one: the outbox dispatch, every minute).
@@ -424,7 +424,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - **No Hangfire dashboard** (G1-13 and G1 S4b-1: no `Hangfire.AspNetCore`, no dashboard in any environment for now). The earlier plan (SuperAdmin only, behind `Hangfire__DashboardEnabled`) is superseded; a Development-only dashboard would need its own approval.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03, committed as `abc4c97`, fast-forward merged into `main` at `ddaabe3` (feature branch pushed and kept), `main` pushed to `origin/main` on 2026-12-04 (GitHub `main` verified at `364c744` after the push); slice S4b-1 (Hangfire scheduling, implemented and verified 2026-12-04 on `feature/g1-s4b-hangfire-integration`, **uncommitted**, §8.1.13); S4b-2 and S5–S7 not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03, committed as `abc4c97`, fast-forward merged into `main` at `ddaabe3` (feature branch pushed and kept), `main` pushed to `origin/main` on 2026-12-04 (GitHub `main` verified at `364c744` after the push); slice S4b-1 (Hangfire scheduling, implemented and verified 2026-12-04 on `feature/g1-s4b-hangfire-integration`, committed as `1d5c341` (feature branch pushed and kept), fast-forward merged into local `main` at `1d5c341`; `origin/main` still at `b248987`, the `main` push pending separate approval; §8.1.13); S4b-2 and S5–S7 not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -448,9 +448,12 @@ and fast-forward merged into local `main` at `ddaabe3`; on 2026-12-04 `main` was
 fast-forward push (`f28d488..364c744`, the four approved commits: `abc4c97`, `ddaabe3`, `f0947cf`, `364c744`), and GitHub
 `main` was verified at `364c74439505ce05979dc9e864dfc3a392e01edb`. The feature branch stays at `ddaabe3` locally and remotely. **Slice S4b-1** (Hangfire scheduling, §8.1.13) was
 authorized and implemented on 2026-12-04 in a separate worktree on `feature/g1-s4b-hangfire-integration` (from `main`
-at `b248987`); it is verified and **not committed**. Everything else in this paragraph describes `main` (S4a): nothing
-schedules the dispatcher there (no Hangfire package, `hangfire` schema or Worker job), no contract
-changed, the only new configuration is the optional `Notification:Dispatch` section (§8.1.11), and no email flow uses
+at `b248987`); it is verified, committed as `1d5c341f4d31f826e772ecba44cae78c089d18d1` (feature branch pushed and
+retained) and fast-forward merged into local `main`, which is now at `1d5c341`. `origin/main` is still at `b248987`;
+pushing local `main` remains pending separate approval. Local `main` therefore includes the Hangfire scheduling of the
+dispatcher (§8.1.13). **Historical, the S4a-only state before S4b-1** (`main` up to `b248987`, which is still
+`origin/main`): nothing scheduled the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no contract
+changed, the only new configuration was the optional `Notification:Dispatch` section (§8.1.11), and no email flow used
 the outbox. Current state of the flows (verified 2026-11-30,
 unchanged by S1 and S2): account emails (invitation, password reset) are sent
 synchronously after the token's transaction commits (`InvitationDelivery`, `RequestPasswordResetHandler`); only the
@@ -1175,7 +1178,7 @@ is unreachable; the tests show no connection string, password, address, id or to
 measurements are approximate (readiness: about half one query's round trip; gauge: about half the begin, query and
 commit round trips together). The gauge snapshot can be stale (above). Metric calls remain synchronous (§8.1.11).
 
-#### 8.1.13 Slice S4b-1: Hangfire scheduling (implemented and verified 2026-12-04 in the worktree on `feature/g1-s4b-hangfire-integration`; **not committed**)
+#### 8.1.13 Slice S4b-1: Hangfire scheduling (implemented and verified 2026-12-04 in the worktree on `feature/g1-s4b-hangfire-integration`; committed as `1d5c341`, feature branch pushed, fast-forward merged into local `main`; `main` not yet pushed)
 
 **Authorization.** "Explicit Owner Authorization — G1 S4b-1 Implementation" (2026-12-04), with owner decisions
 D-1 … D-12. The work is in a separate worktree created from `main` at `b248987`. Commit, push and merge each need
@@ -1246,7 +1249,7 @@ The verification after the review remediation is below.
 - NuGet audit warnings NU1901–NU1904 are non-fatal by the existing build configuration.
 
 **Pre-commit review remediation (2026-12-04).** An independent read-only review returned PASS WITH FINDINGS (no
-Critical or High). The owner authorized a remediation pass on the same branch, still uncommitted.
+Critical or High). The owner authorized a remediation pass on the same branch, before the commit; it is included in commit `1d5c341`.
 
 | Finding | Status | What changed |
 |---|---|---|
@@ -1318,7 +1321,9 @@ real environment. Deploying the API and the Worker under the role model is **blo
 API's database identity (M1) and the ownership and migration responsibilities (M2). Also open: the full dependency
 licence inventory (open G1-18 condition, production gate, M3); the Worker's localization seed (N1); the Worker-wide
 logging boundary outside Hangfire (N2); alerting on Failed jobs and on the last-success age (OB-55); the readiness
-transport (§8.1.12); S5–S7; commit, push and merge.
+transport (§8.1.12); S5–S7. **Git state:** S4b-1 is committed as `1d5c341`; its feature branch
+`feature/g1-s4b-hangfire-integration` is pushed and retained; it is fast-forward merged into local `main`. Pushing local
+`main` to `origin/main` remains pending separate approval.
 
 ## 9. C# Coding Conventions
 
