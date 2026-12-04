@@ -424,7 +424,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03 on `feature/g1-s4-worker-host`, not committed; S4b and later slices not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03, committed locally on `feature/g1-s4-worker-host` as `abc4c97`, not pushed; S4b and later slices not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -442,8 +442,8 @@ pushed to `origin/main` (local `main` and `origin/main` synchronized), and its m
 local Development database. **Slice S3** (backoff, configuration and metrics, §8.1.11) was authorized and
 implemented on 2026-12-03 and verified; it is committed as `0f8eba4b4b2026f2669591fdbfd18f3a176a03bc` and pushed to
 `origin/main` (local `main` and `origin/main` synchronized); it has no migration. **Slice S4a** (Worker host
-hardening, §8.1.12) was authorized and implemented on 2026-12-03 on `feature/g1-s4-worker-host` and is verified but
-**not committed**. Nothing beyond S4a is
+hardening, §8.1.12) was authorized and implemented on 2026-12-03 on `feature/g1-s4-worker-host`, is verified, and is
+committed locally on that branch as `abc4c97220513da9a4120d5fa9fff8addd1e4d13` (**not pushed**, not merged into `main`). Nothing beyond S4a is
 implemented: nothing schedules the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no contract
 changed, the only new configuration is the optional `Notification:Dispatch` section (§8.1.11), and no email flow uses
 the outbox. Current state of the flows (verified 2026-11-30,
@@ -1051,7 +1051,7 @@ S4 nothing runs the dispatcher, and without OB-55 nothing exports or alerts on t
 latency-isolated: a blocking listener (none is registered today; listeners and exporters arrive with OB-55) delays the
 cycle and its shutdown handling, and a delay that outlasts a lease ends in fencing and lease recovery as above.
 
-#### 8.1.12 Slice S4a: Worker host hardening (implemented and verified 2026-12-03; not committed; S4 not complete)
+#### 8.1.12 Slice S4a: Worker host hardening (implemented and verified 2026-12-03; committed locally as `abc4c97`, not pushed; S4 not complete)
 
 **Status and scope.** Authorized by the owner on 2026-12-03 ("G1 S4a — Worker Host Hardening Implementation
 Authorization") on branch `feature/g1-s4-worker-host` (from `f28d488`); implemented and verified the same day; **not
