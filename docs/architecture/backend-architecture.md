@@ -1272,12 +1272,12 @@ Critical or High). The owner authorized a remediation pass on the same branch, b
   the default-language setting, an INSERT. Under `lp_worker` with the NON-FINAL test grants (`SELECT` only), it fails
   with 42501 and the Worker keeps its configured default language. The final G1-6 grants must decide: either the Worker
   does not seed (a code change) or it gets that INSERT. Not changed here: no grant was invented. **Fixed later by a code
-  change on `feature/g1-n1-worker-localization-readonly` (2026-12-04; committed locally as `1126686`; not pushed or merged): see "N1 fix"
+  change on `feature/g1-n1-worker-localization-readonly` (2026-12-04; committed as `1126686` and pushed to its feature branch on `origin`; not merged into `main`): see "N1 fix"
   below.**
 - **N2. Residual raw-exception logging outside Hangfire, pre-existing.**
   - `LocalizationSettingsStore` logs its exception at Warning with the full exception. During an outage that includes
     the Npgsql message, which names the server address and port. *(Sanitized for the Worker by the N1 fix, on its
-    feature branch, committed locally, not pushed or merged.)*
+    feature branch, committed and pushed, not merged into `main`.)*
   - Data Protection's key-ring loading logs its own exceptions (§8.1.12).
   - `Program.cs` logs an unexpected startup exception in full (below).
 
@@ -1320,7 +1320,7 @@ Critical or High). The owner authorized a remediation pass on the same branch, b
   constant and the README; the provenance test passed in both runs above. `git diff --check`: clean.
 
 **N1 fix (2026-12-04; implemented and verified on `feature/g1-n1-worker-localization-readonly`, created from `main` at
-`b89cb65`; committed locally as `1126686`; not pushed or merged; not deployed).**
+`b89cb65`; committed as `1126686` and pushed to `origin/feature/g1-n1-worker-localization-readonly`; not merged into `main`; not deployed).**
 
 - **Change.** `LocalizationConfiguration` has two options, both `true` by default: `SeedsDefaultLanguage` and
   `LogsExceptionDetails`. The Worker's own composition (`AddLearningPlatformWorker`, through
@@ -1354,7 +1354,7 @@ Critical or High). The owner authorized a remediation pass on the same branch, b
 **Remaining (not authorized here).** Running the role script and installer on the Development database (D-11) or any
 real environment. Deploying the API and the Worker under the role model is **blocked** on the final G1-6 grants, the
 API's database identity (M1) and the ownership and migration responsibilities (M2). Also open: the full dependency
-licence inventory (open G1-18 condition, production gate, M3); pushing and merging the N1 fix (committed locally as `1126686` on its
+licence inventory (open G1-18 condition, production gate, M3); merging the N1 fix into `main` (committed as `1126686` and pushed on its
 feature branch); the Worker-wide logging boundary outside Hangfire (N2: Data Protection's framework logs and
 `Program.cs:47`; the localization path is covered by the N1 fix); alerting on Failed jobs and on the last-success age (OB-55); the readiness
 transport (§8.1.12); S5–S7. **Git state:** S4b-1 is committed as `1d5c341`; its feature branch
