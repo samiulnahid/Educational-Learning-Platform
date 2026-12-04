@@ -9,7 +9,8 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   `abc4c97220513da9a4120d5fa9fff8addd1e4d13` (`feat(notification): harden worker host for G1 S4a`, parent `f28d488`, 16 files), followed by
   the status-documentation commit `ddaabe30113aec57187e03aae41d2d47e3d08dfc`. The feature branch is pushed to `origin` and kept;
   it was **fast-forward merged into local `main`** at `ddaabe3` (no merge commit). **Local `main` is not yet pushed:**
-  `origin/main` remains at `f28d488`, two commits behind.
+  at the last pre-push verification `origin/main` was still at `f28d488`. The local merge-status documentation commit
+  `f0947cf383c3cc52b32f7b342b736953995b6216` followed the merge point `ddaabe3` on local `main`.
   One owner-approved addition: a `Microsoft.Extensions.Hosting` package reference in Infrastructure (central version
   unchanged). No migration, schema, API, frontend or configuration-key change. Full record:
   `docs/architecture/backend-architecture.md` §8.1.12 and PROJECT_STATUS "G1 Email Outbox milestone, slice S4a".
