@@ -49,6 +49,26 @@ public sealed class LocalizationWithDatabaseTests(ContainersApiFactory factory) 
     }
 
     [Fact]
+    public async Task TheApi_StillSeedsAMissingDefaultLanguage_FromItsConfiguration()
+    {
+        // G1 finding N1: only the Worker's refresh became read-only; the API seeds and logs as before.
+        var configuration = factory.Services.GetRequiredService<LocalizationConfiguration>();
+        Assert.True(configuration.SeedsDefaultLanguage);
+        Assert.True(configuration.LogsExceptionDetails);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlAsync(
+                $"DELETE FROM platform.settings WHERE key = {PlatformSettingKeys.DefaultLanguage}");
+        }
+
+        Assert.True(await factory.Services.GetRequiredService<LocalizationSettingsStore>().RefreshAsync());
+
+        await using var check = factory.Services.CreateAsyncScope();
+        Assert.Equal("\"bn\"", await StoredDefaultAsync(check.ServiceProvider.GetRequiredService<AppDbContext>()));
+    }
+
+    [Fact]
     public async Task DatabaseSetting_OverridesConfiguration_ForEndpointAndErrorLanguage()
     {
         await SetStoredDefaultAsync("\"en\"");

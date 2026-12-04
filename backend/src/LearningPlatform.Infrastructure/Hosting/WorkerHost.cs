@@ -57,6 +57,10 @@ public static class WorkerHost
             .AddApplication()
             .AddInfrastructure(builder.Configuration);
 
+        // G1 finding N1: the Worker only reads the localization settings (the API seeds the default language), so its
+        // refresh works with SELECT-only grants, and a failed refresh logs the exception types only.
+        builder.Services.UseReadOnlyLocalizationRefresh();
+
         // G1 S4b-1, review finding L5: EF Core's own error events log the raw provider exception and name the database
         // and server ("An error occurred using the connection to database '...' on server '...'"). The Worker does not
         // emit them; the failing operation's caller logs the sanitized summary instead (the dispatch job, the readiness

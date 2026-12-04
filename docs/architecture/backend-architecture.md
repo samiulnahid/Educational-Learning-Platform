@@ -1271,14 +1271,18 @@ Critical or High). The owner authorized a remediation pass on the same branch, b
 - **N1. The Worker's localization refresh writes `platform.settings`.** `LocalizationSettingsStore.RefreshAsync` seeds
   the default-language setting, an INSERT. Under `lp_worker` with the NON-FINAL test grants (`SELECT` only), it fails
   with 42501 and the Worker keeps its configured default language. The final G1-6 grants must decide: either the Worker
-  does not seed (a code change) or it gets that INSERT. Not changed here: no grant was invented.
+  does not seed (a code change) or it gets that INSERT. Not changed here: no grant was invented. **Fixed later by a code
+  change on `feature/g1-n1-worker-localization-readonly` (2026-12-04; not committed, merged or pushed): see "N1 fix"
+  below.**
 - **N2. Residual raw-exception logging outside Hangfire, pre-existing.**
   - `LocalizationSettingsStore` logs its exception at Warning with the full exception. During an outage that includes
-    the Npgsql message, which names the server address and port.
+    the Npgsql message, which names the server address and port. *(Sanitized for the Worker by the N1 fix, on its
+    feature branch, not yet committed.)*
   - Data Protection's key-ring loading logs its own exceptions (§8.1.12).
   - `Program.cs` logs an unexpected startup exception in full (below).
 
-  The outage test keeps the localization refresh outside the outage window and says why. A Worker-wide boundary (for
+  The outage test keeps the localization refresh outside the outage window and says why (on the N1 fix branch it no
+  longer does, see "N1 fix"). A Worker-wide boundary (for
   example sanitizing exceptions in the Serilog pipeline) is a logging-architecture change. It needs its own decision
   and was not made here.
 - **N3. A pre-existing flaky test, fixed.** `OverlappingCycles_InTwoWorkerHosts` could fail when a minutely recurring
@@ -1315,11 +1319,44 @@ Critical or High). The owner authorized a remediation pass on the same branch, b
 - Installer SHA-256 recomputed: `93b47ea41e752e36e349397342d8f7cbc343b0f2cd9bf2b979af994f48014a52`, equal to the test
   constant and the README; the provenance test passed in both runs above. `git diff --check`: clean.
 
+**N1 fix (2026-12-04; implemented and verified on `feature/g1-n1-worker-localization-readonly`, created from `main` at
+`b89cb65`; not committed, merged or pushed; not deployed).**
+
+- **Change.** `LocalizationConfiguration` has two options, both `true` by default: `SeedsDefaultLanguage` and
+  `LogsExceptionDetails`. The Worker's own composition (`AddLearningPlatformWorker`, through
+  `UseReadOnlyLocalizationRefresh`) turns both off; no environment or host detection is involved.
+- **Worker:** the refresh only reads. Its localization-specific permissions are `USAGE` on schema `platform`, `SELECT`
+  on `platform.settings` and `SELECT` on `platform.languages`: no INSERT, UPDATE or DELETE. These are not the complete
+  Worker grant set; the final G1-6 grants remain part of M2. A failed refresh keeps the previous settings and logs only the
+  exception summary (`WorkerExceptionSummary`: types, SQLSTATE, Npgsql's transient flag), with no exception attached.
+  Until the API has seeded the setting, the Worker uses its configured default and logs a warning.
+- **API:** unchanged. It still seeds the default-language setting and logs failures with the full exception.
+- **Grants.** N1's grant question is resolved by the code: the Worker needs no write on `platform`. The final G1-6
+  grants remain part of M2 / Deployment Readiness.
+- **Tests** (disposable Testcontainers, Worker as `lp_worker` under the NON-FINAL test grants):
+  - with only those localization permissions, the Worker reads the stored default, with the row unchanged;
+  - with the setting missing, the Worker uses its configured default and does not create the row;
+  - a refused read (42501) and an unreachable database each log only the summary;
+  - the composition keeps the configured language and interval;
+  - the API still seeds a missing setting.
+
+  The outage test now refreshes every 2 s and waits for the localization failure during the outage. With the Worker's
+  composition call disabled, the five behaviour tests fail.
+- **Verification** (separate runs):
+  - `dotnet build -warnaserror`: 0 warnings, 0 errors;
+  - localization tests (new and existing): 11/11;
+  - outage test: 3 of 3 runs;
+  - unit tests: 978/978;
+  - full integration suite: **1399 passed, 0 failed, 0 skipped** (12 m 55 s, exit 0; the 1392 above plus 7 new).
+- **N2 stays partly open.** Data Protection's framework logs and the unexpected-startup path (`Program.cs:47`) still
+  need review and remediation.
+
 **Remaining (not authorized here).** Running the role script and installer on the Development database (D-11) or any
 real environment. Deploying the API and the Worker under the role model is **blocked** on the final G1-6 grants, the
 API's database identity (M1) and the ownership and migration responsibilities (M2). Also open: the full dependency
-licence inventory (open G1-18 condition, production gate, M3); the Worker's localization seed (N1); the Worker-wide
-logging boundary outside Hangfire (N2); alerting on Failed jobs and on the last-success age (OB-55); the readiness
+licence inventory (open G1-18 condition, production gate, M3); committing, merging and pushing the N1 fix (on its
+feature branch); the Worker-wide logging boundary outside Hangfire (N2: Data Protection's framework logs and
+`Program.cs:47`; the localization path is covered by the N1 fix); alerting on Failed jobs and on the last-success age (OB-55); the readiness
 transport (§8.1.12); S5–S7. **Git state:** S4b-1 is committed as `1d5c341`; its feature branch
 `feature/g1-s4b-hangfire-integration` is pushed and retained; it is fast-forward merged into `main`; after the documentation commit
 `5e855bd`, `main` was pushed (`b248987..5e855bd`, normal fast-forward), so local `main` and `origin/main` are both at `5e855bd` and in sync.
