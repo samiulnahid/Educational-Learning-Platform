@@ -415,7 +415,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 
 ## 8. Background Jobs
 
-> **Status (2026-12-04):** Hangfire was kept out of F3. G1 S4b-1 (§8.1.13) adds it for the first background-job requirement, the outbox dispatch. That slice is implemented and verified; it is committed as `1d5c341` on `feature/g1-s4b-hangfire-integration` (pushed and retained) and fast-forward merged into `main`; after the documentation commit `5e855bd`, `main` was pushed (`b248987..5e855bd`, normal fast-forward); the later documentation commit `b89cb65` (parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`), so local `main` and `origin/main` are both at `b89cb65` and in sync. The `hangfire` schema is installed by a reviewed script (`database/scripts/hangfire/`), run only in disposable test databases so far.
+> **Status (2026-12-04):** Hangfire was kept out of F3. G1 S4b-1 (§8.1.13) adds it for the first background-job requirement, the outbox dispatch. That slice is implemented and verified; it is committed as `1d5c341` on `feature/g1-s4b-hangfire-integration` (pushed and retained) and fast-forward merged into `main`; after the documentation commit `5e855bd`, `main` was pushed (`b248987..5e855bd`, normal fast-forward); the later documentation commit `b89cb65` (parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`); N1 was then merged via PR #3 (merge commit `65fe8dc`), so local `main` and `origin/main` are both at `65fe8dc` and in sync. The `hangfire` schema is installed by a reviewed script (`database/scripts/hangfire/`), run only in disposable test databases so far.
 
 - **The API** is **not** a Hangfire client (G1-12, superseded the earlier "enqueues jobs only"): it registers no Hangfire service (code and DI isolation, tested). **Database isolation is not yet established:** it requires the deployed API to connect as `lp_api` (no `USAGE` on `hangfire`) or a similar identity; today it connects as `lp_app`, a superuser in the Compose database (Deployment Readiness / G1-6 prerequisite; §8.1.13).
 - **The Worker** hosts the Hangfire server and the recurring jobs (currently one: the outbox dispatch, every minute).
@@ -424,7 +424,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 - Jobs must be **idempotent** and safe to retry.
 - **No Hangfire dashboard** (G1-13 and G1 S4b-1: no `Hangfire.AspNetCore`, no dashboard in any environment for now). The earlier plan (SuperAdmin only, behind `Hangfire__DashboardEnabled`) is superseded; a Development-only dashboard would need its own approval.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03, committed as `abc4c97`, fast-forward merged into `main` at `ddaabe3` (feature branch pushed and kept), `main` pushed to `origin/main` on 2026-12-04 (GitHub `main` verified at `364c744` after the push); slice S4b-1 (Hangfire scheduling, implemented and verified 2026-12-04 on `feature/g1-s4b-hangfire-integration`, committed as `1d5c341` (feature branch pushed and kept), fast-forward merged into `main`, `main` pushed (local `main` and `origin/main` both at `b89cb65` and in sync); §8.1.13); S4b-2 and S5–S7 not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03, committed as `abc4c97`, fast-forward merged into `main` at `ddaabe3` (feature branch pushed and kept), `main` pushed to `origin/main` on 2026-12-04 (GitHub `main` verified at `364c744` after the push); slice S4b-1 (Hangfire scheduling, implemented and verified 2026-12-04 on `feature/g1-s4b-hangfire-integration`, committed as `1d5c341` (feature branch pushed and kept), fast-forward merged into `main`, `main` pushed (local `main` and `origin/main` now both at `65fe8dc` (after the N1 merge, PR #3) and in sync); §8.1.13); S4b-2 and S5–S7 not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -450,7 +450,7 @@ fast-forward push (`f28d488..364c744`, the four approved commits: `abc4c97`, `dd
 authorized and implemented on 2026-12-04 in a separate worktree on `feature/g1-s4b-hangfire-integration` (from `main`
 at `b248987`); it is verified, committed as `1d5c341f4d31f826e772ecba44cae78c089d18d1` (feature branch pushed and
 retained) and fast-forward merged into `main`; after the documentation commit `5e855bd`, `main` was pushed
-(`b248987..5e855bd`, normal fast-forward); the later documentation commit `b89cb65` (parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`), so local `main` and `origin/main` are both at `b89cb65` and in sync. `main` therefore includes the Hangfire
+(`b248987..5e855bd`, normal fast-forward); the later documentation commit `b89cb65` (parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`); N1 was then merged via PR #3 (merge commit `65fe8dc`), so local `main` and `origin/main` are both at `65fe8dc` and in sync. `main` therefore includes the Hangfire
 scheduling of the dispatcher (§8.1.13). **Historical, the S4a-only state before S4b-1** (`main` up to `b248987`): nothing scheduled the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no contract
 changed, the only new configuration was the optional `Notification:Dispatch` section (§8.1.11), and no email flow used
 the outbox. Current state of the flows (verified 2026-11-30,
@@ -1177,7 +1177,7 @@ is unreachable; the tests show no connection string, password, address, id or to
 measurements are approximate (readiness: about half one query's round trip; gauge: about half the begin, query and
 commit round trips together). The gauge snapshot can be stale (above). Metric calls remain synchronous (§8.1.11).
 
-#### 8.1.13 Slice S4b-1: Hangfire scheduling (implemented and verified 2026-12-04 in the worktree on `feature/g1-s4b-hangfire-integration`; committed as `1d5c341`, feature branch pushed, fast-forward merged into `main`; `main` pushed, local `main` and `origin/main` both at `b89cb65` and in sync)
+#### 8.1.13 Slice S4b-1: Hangfire scheduling (implemented and verified 2026-12-04 in the worktree on `feature/g1-s4b-hangfire-integration`; committed as `1d5c341`, feature branch pushed, fast-forward merged into `main`; `main` pushed, local `main` and `origin/main` now both at `65fe8dc` (after the N1 merge, PR #3) and in sync)
 
 **Authorization.** "Explicit Owner Authorization — G1 S4b-1 Implementation" (2026-12-04), with owner decisions
 D-1 … D-12. The work is in a separate worktree created from `main` at `b248987`. Commit, push and merge each need
@@ -1272,16 +1272,16 @@ Critical or High). The owner authorized a remediation pass on the same branch, b
   the default-language setting, an INSERT. Under `lp_worker` with the NON-FINAL test grants (`SELECT` only), it fails
   with 42501 and the Worker keeps its configured default language. The final G1-6 grants must decide: either the Worker
   does not seed (a code change) or it gets that INSERT. Not changed here: no grant was invented. **Fixed later by a code
-  change on `feature/g1-n1-worker-localization-readonly` (2026-12-04; committed as `1126686` and pushed to its feature branch on `origin`; not merged into `main`): see "N1 fix"
+  change on `feature/g1-n1-worker-localization-readonly` (2026-12-04; committed as `1126686`; merged into `main` via PR #3, merge commit `65fe8dc`; not deployed): see "N1 fix"
   below.**
 - **N2. Residual raw-exception logging outside Hangfire, pre-existing.**
   - `LocalizationSettingsStore` logs its exception at Warning with the full exception. During an outage that includes
-    the Npgsql message, which names the server address and port. *(Sanitized for the Worker by the N1 fix, on its
-    feature branch, committed and pushed, not merged into `main`.)*
+    the Npgsql message, which names the server address and port. *(Sanitized for the Worker by the N1 fix, merged
+    into `main` via PR #3 (merge commit `65fe8dc`); not deployed.)*
   - Data Protection's key-ring loading logs its own exceptions (§8.1.12).
   - `Program.cs` logs an unexpected startup exception in full (below).
 
-  The outage test keeps the localization refresh outside the outage window and says why (on the N1 fix branch it no
+  The outage test keeps the localization refresh outside the outage window and says why (since the N1 fix it no
   longer does, see "N1 fix"). A Worker-wide boundary (for
   example sanitizing exceptions in the Serilog pipeline) is a logging-architecture change. It needs its own decision
   and was not made here.
@@ -1320,7 +1320,7 @@ Critical or High). The owner authorized a remediation pass on the same branch, b
   constant and the README; the provenance test passed in both runs above. `git diff --check`: clean.
 
 **N1 fix (2026-12-04; implemented and verified on `feature/g1-n1-worker-localization-readonly`, created from `main` at
-`b89cb65`; committed as `1126686` and pushed to `origin/feature/g1-n1-worker-localization-readonly`; not merged into `main`; not deployed).**
+`b89cb65`; committed as `1126686`; merged into `main` via PR #3 (merge commit `65fe8dc`); not deployed).**
 
 - **Change.** `LocalizationConfiguration` has two options, both `true` by default: `SeedsDefaultLanguage` and
   `LogsExceptionDetails`. The Worker's own composition (`AddLearningPlatformWorker`, through
@@ -1347,21 +1347,23 @@ Critical or High). The owner authorized a remediation pass on the same branch, b
   - localization tests (new and existing): 11/11;
   - outage test: 3 of 3 runs;
   - unit tests: 978/978;
-  - full integration suite: **1399 passed, 0 failed, 0 skipped** (12 m 55 s, exit 0; the 1392 above plus 7 new).
+  - full integration suite: **1399 passed, 0 failed, 0 skipped** (12 m 55 s, exit 0; the 1392 above plus 7 new);
+  - final verification before merge, on the PR head `698db68` (local runs, not GitHub CI; PR #3 had no GitHub
+    checks): `dotnet build -warnaserror` 0 warnings, 0 errors; full integration suite **1399 passed, 0 failed,
+    0 skipped** (13 m 6 s, exit 0); disposable Testcontainers only.
 - **N2 stays partly open.** Data Protection's framework logs and the unexpected-startup path (`Program.cs:47`) still
   need review and remediation.
 
 **Remaining (not authorized here).** Running the role script and installer on the Development database (D-11) or any
 real environment. Deploying the API and the Worker under the role model is **blocked** on the final G1-6 grants, the
 API's database identity (M1) and the ownership and migration responsibilities (M2). Also open: the full dependency
-licence inventory (open G1-18 condition, production gate, M3); merging the N1 fix into `main` (committed as `1126686` and pushed on its
-feature branch); the Worker-wide logging boundary outside Hangfire (N2: Data Protection's framework logs and
+licence inventory (open G1-18 condition, production gate, M3); the Worker-wide logging boundary outside Hangfire (N2: Data Protection's framework logs and
 `Program.cs:47`; the localization path is covered by the N1 fix); alerting on Failed jobs and on the last-success age (OB-55); the readiness
 transport (§8.1.12); S5–S7. **Git state:** S4b-1 is committed as `1d5c341`; its feature branch
 `feature/g1-s4b-hangfire-integration` is pushed and retained; it is fast-forward merged into `main`; after the documentation commit
 `5e855bd`, `main` was pushed (`b248987..5e855bd`, normal fast-forward); the later documentation commit `b89cb65`
-(`docs: sync G1 S4b-1 post-push status`, parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`), so
-local `main` and `origin/main` are both at `b89cb65bd67f5d3b71e9479385a7dc67c40f6955` and in sync.
+(`docs: sync G1 S4b-1 post-push status`, parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`); N1 was
+then merged via PR #3 (merge commit `65fe8dc1af8de036beeec77fa8e045d268df45a6`), so local `main` and `origin/main` are both at `65fe8dc` and in sync.
 
 ## 9. C# Coding Conventions
 
