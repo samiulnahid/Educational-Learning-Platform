@@ -67,6 +67,7 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         // Migrate before the host starts (Services starts it): the API never migrates by itself, and its startup
         // check (S2.1b, R5) refuses to start against a database whose permission catalog is missing.
         await MigrateAsync(_postgres.GetConnectionString());
+        await OnMigratedAsync();
 
         // Seed the default-language setting and load the settings now, instead of waiting for the background refresh.
         await Services.GetRequiredService<LocalizationSettingsStore>().RefreshAsync();
@@ -81,6 +82,15 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         ApiFactory.UseTestJwtSigningKey(builder);
         ApiFactory.UseTestFrontendOrigin(builder);
     }
+
+    /// <summary>
+    /// Runs after the migrations and before the host starts (G1 S4b-1: the Worker tests provision the database roles
+    /// and install the Hangfire schema here, through the reviewed scripts).
+    /// </summary>
+    protected virtual Task OnMigratedAsync() => Task.CompletedTask;
+
+    /// <summary>The PostgreSQL container, for tests that run the reviewed SQL scripts with its own <c>psql</c>.</summary>
+    public PostgreSqlContainer PostgresContainer => _postgres;
 
     /// <summary>The container's connection string, for tests that open their own connections.</summary>
     public string PostgresConnectionString => _postgres.GetConnectionString();

@@ -1,6 +1,9 @@
 using LearningPlatform.Application;
 using LearningPlatform.Infrastructure.Notification;
+using LearningPlatform.Infrastructure.Persistence;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -23,7 +26,9 @@ namespace LearningPlatform.Infrastructure.Hosting;
 /// created a usable key.</item>
 /// <item>Readiness checks (tag <see cref="DependencyInjection.ReadyHealthCheckTag"/>) for PostgreSQL (with the clock-skew
 /// measurement), Redis and the key ring. No transport exposes them yet (an owner decision; G1-16 is not complete).</item>
-/// <item><see cref="OutboxDispatchCycleRunner"/>: one DI scope per dispatch cycle. Nothing schedules it yet (S4b).</item>
+/// <item><see cref="OutboxDispatchCycleRunner"/>: one DI scope per dispatch cycle.</item>
+/// <item>G1 S4b-1: Hangfire (<see cref="WorkerHangfire"/>): the schema startup gate, the recurring outbox dispatch job
+/// every minute and the Hangfire server, plus a fourth readiness check for the Hangfire schema.</item>
 /// </list>
 /// </summary>
 public static class WorkerHost
@@ -38,18 +43,37 @@ public static class WorkerHost
         builder.ConfigureContainer(new DefaultServiceProviderFactory(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
 
-        // Registered after the host's own defaults, so it overrides any configured shutdown timeout.
-        builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = ShutdownTimeout);
+        // Registered after the host's own defaults, so it overrides any configured value. Hosted services start one
+        // after the other, in registration order (G1 S4b-1, review finding I2): the Hangfire schema gate must complete
+        // before the recurring-job registration and the Hangfire server start, whatever the configuration says.
+        builder.Services.Configure<HostOptions>(options =>
+        {
+            options.ShutdownTimeout = ShutdownTimeout;
+            options.ServicesStartConcurrently = false;
+            options.ServicesStopConcurrently = false;
+        });
 
         builder.Services
             .AddApplication()
             .AddInfrastructure(builder.Configuration);
+
+        // G1 S4b-1, review finding L5: EF Core's own error events log the raw provider exception and name the database
+        // and server ("An error occurred using the connection to database '...' on server '...'"). The Worker does not
+        // emit them; the failing operation's caller logs the sanitized summary instead (the dispatch job, the readiness
+        // checks). The API's EF Core logging is unchanged.
+        builder.Services.ConfigureDbContext<AppDbContext>(options => options.ConfigureWarnings(warnings => warnings.Ignore(
+            RelationalEventId.ConnectionError,
+            RelationalEventId.CommandError,
+            RelationalEventId.TransactionError,
+            CoreEventId.SaveChangesFailed,
+            CoreEventId.QueryIterationFailed)));
 
         // The Worker reads the shared key ring (same application name and certificates as the API) but never adds to it.
         builder.Services.AddDataProtection().DisableAutomaticKeyGeneration();
 
         builder.Services.AddHealthChecks().AddWorkerReadinessChecks();
         builder.Services.AddSingleton<OutboxDispatchCycleRunner>();
+        builder.Services.AddWorkerHangfire(builder.Configuration);
         return builder;
     }
 }

@@ -162,7 +162,7 @@ public sealed class WorkerHostCompositionTests
         Assert.NotNull(host.Services.GetRequiredService<OutboxDispatchCycleRunner>());
         var registrations = host.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
         Assert.Equal(
-            [WorkerReadinessChecks.Postgres, WorkerReadinessChecks.Redis, WorkerReadinessChecks.KeyRing],
+            [WorkerReadinessChecks.Postgres, WorkerReadinessChecks.Redis, WorkerReadinessChecks.KeyRing, WorkerReadinessChecks.HangfireSchemaCheck],
             registrations.Select(registration => registration.Name));
         Assert.All(registrations, registration => Assert.Equal([DependencyInjection.ReadyHealthCheckTag], registration.Tags));
     }
@@ -175,6 +175,23 @@ public sealed class WorkerHostCompositionTests
         using var host = TestWorkerHost.Build(environment, new Dictionary<string, string?> { ["shutdownTimeoutSeconds"] = "5" });
 
         Assert.Equal(WorkerHost.ShutdownTimeout, host.Services.GetRequiredService<IOptions<HostOptions>>().Value.ShutdownTimeout);
+    }
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public void ConfiguredConcurrentStartOrStop_CannotChangeTheSequentialOrder(string environment)
+    {
+        // G1 S4b-1, review finding I2: the Hangfire schema gate must finish before the Hangfire server starts.
+        using var host = TestWorkerHost.Build(environment, new Dictionary<string, string?>
+        {
+            ["servicesStartConcurrently"] = "true",
+            ["servicesStopConcurrently"] = "true",
+        });
+
+        var options = host.Services.GetRequiredService<IOptions<HostOptions>>().Value;
+        Assert.False(options.ServicesStartConcurrently);
+        Assert.False(options.ServicesStopConcurrently);
     }
 
     [Theory]
@@ -222,6 +239,7 @@ public sealed class WorkerHostCompositionTests
                 [WorkerReadinessChecks.Postgres] = "PostgreSQL is not reachable.",
                 [WorkerReadinessChecks.Redis] = "Redis is not connected.",
                 [WorkerReadinessChecks.KeyRing] = "The Data Protection key ring is not usable.",
+                [WorkerReadinessChecks.HangfireSchemaCheck] = "The Hangfire schema could not be verified.",
             },
             report.Entries.ToDictionary(entry => entry.Key, entry => entry.Value.Description));
         Assert.All(report.Entries.Values, entry =>
@@ -250,9 +268,15 @@ public sealed class WorkerHostCompositionTests
     }
 }
 
-/// <summary>Own containers: these tests clear the key ring and fill the outbox.</summary>
+/// <summary>
+/// Own containers: these tests clear the key ring and fill the outbox. G1 S4b-1: the Hangfire schema is installed with
+/// the reviewed scripts (the Worker's readiness requires it); these hosts are never started, so Hangfire never runs here.
+/// </summary>
 public sealed class WorkerHostApiFactory : ContainersApiFactory
 {
+    protected override Task OnMigratedAsync() => HangfireScripts.ProvisionAndInstallAsync(
+        PostgresContainer, "learning_platform_tests", new Npgsql.NpgsqlConnectionStringBuilder(PostgresConnectionString).Username!);
+
     public string RedisConnectionString => RedisContainer is { } redis
         ? $"{redis.Hostname}:{redis.GetMappedPublicPort(6379)}"
         : ApiFactory.UnreachableRedis;

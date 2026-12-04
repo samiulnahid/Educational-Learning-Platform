@@ -9,6 +9,11 @@
     <ProjectReference Include="..\..\src\LearningPlatform.API\LearningPlatform.API.csproj" />
     <ProjectReference Include="..\..\src\LearningPlatform.Infrastructure\LearningPlatform.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\LearningPlatform.Contracts\LearningPlatform.Contracts.csproj" />
+    <!-- G1 S4b-1, review finding L6: BUILD-ONLY. Building this project also builds the Worker (same configuration), so
+         the Worker-executable test never runs a stale binary. No assembly reference, nothing copied: the dependency
+         rules (LayerDependencyTests) are unchanged. -->
+    <ProjectReference Include="..\..\src\LearningPlatform.Worker\LearningPlatform.Worker.csproj"
+                      ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
 
   <ItemGroup>
@@ -25,6 +30,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.Redis" />
+    <!-- G1 S4b-1: the Hangfire boundary rules need Infrastructure and the API, which only this project references. -->
+    <PackageReference Include="NetArchTest.Rules" />
   </ItemGroup>
 
   <ItemGroup>

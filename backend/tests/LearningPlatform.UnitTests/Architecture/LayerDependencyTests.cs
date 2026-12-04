@@ -34,7 +34,8 @@ public sealed class LayerDependencyTests
                 WorkerNamespace,
                 "Microsoft.EntityFrameworkCore",
                 "Microsoft.AspNetCore",
-                "Npgsql")
+                "Npgsql",
+                "Hangfire")
             .GetResult();
 
         Assert.True(result.IsSuccessful, Describe(result));
@@ -50,7 +51,8 @@ public sealed class LayerDependencyTests
                 ApiNamespace,
                 WorkerNamespace,
                 "Microsoft.AspNetCore",
-                "Npgsql")
+                "Npgsql",
+                "Hangfire") // G1 S4b-1: Hangfire stays in Infrastructure.Hosting (the Worker's composition)
             .GetResult();
 
         Assert.True(result.IsSuccessful, Describe(result));
@@ -66,7 +68,8 @@ public sealed class LayerDependencyTests
                 ApplicationNamespace,
                 InfrastructureNamespace,
                 ApiNamespace,
-                WorkerNamespace)
+                WorkerNamespace,
+                "Hangfire")
             .GetResult();
 
         Assert.True(result.IsSuccessful, Describe(result));

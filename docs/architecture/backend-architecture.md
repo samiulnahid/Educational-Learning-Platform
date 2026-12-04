@@ -41,7 +41,7 @@ HTTP endpoints use **attribute-routed controllers** that derive from `ApiControl
 | 1 | `LearningPlatform.Domain` | Class library | Entities, value objects, enums, domain rules and invariants, domain errors. Pure C#. | EF Core, ASP.NET, any NuGet infrastructure package, DTOs |
 | 2 | `LearningPlatform.Application` | Class library | Use cases (commands/queries and their handlers or services), validators (FluentValidation), authorization policies and permission checks, **module-specific persistence interfaces** (repositories and read queries, see §6), other interfaces for infrastructure (`ICacheService`, `IVideoStreamService`, `ICurrentUser`), mapping from entities to response DTOs | HTTP concerns, **EF Core** (`DbContext`, `DbSet`, EF `IQueryable`), Npgsql, Dapper, Redis client code |
 | 3 | `LearningPlatform.Contracts` | Class library | Public API request and response DTOs, shared enums exposed to clients, the paging contract, error codes. These are the shapes the frontend generates types from. | Any logic, any reference to Domain entities |
-| 4 | `LearningPlatform.Infrastructure` | Class library | EF Core `AppDbContext`, entity configurations, migrations, **implementations of the Application persistence interfaces** (EF Core and Dapper), **ASP.NET Core Identity (isolated here)**, sessions and token generation, Redis cache, Hangfire client, Cloudflare Stream client, email/SMS/payment gateway adapters | Business rules |
+| 4 | `LearningPlatform.Infrastructure` | Class library | EF Core `AppDbContext`, entity configurations, migrations, **implementations of the Application persistence interfaces** (EF Core and Dapper), **ASP.NET Core Identity (isolated here)**, sessions and token generation, Redis cache, the Worker's Hangfire composition (`Infrastructure.Hosting` only; the API registers no Hangfire service, G1 S4b-1), Cloudflare Stream client, email/SMS/payment gateway adapters | Business rules |
 | 5 | `LearningPlatform.API` | ASP.NET Core Web API | HTTP endpoints, API versioning, authentication and authorization middleware, Swagger/OpenAPI, global exception handling and ProblemDetails, rate limiting, CORS, health checks, composition root | Business logic, direct `DbContext` queries |
 | 6 | `LearningPlatform.Worker` | .NET Worker Service | Hangfire **server**: runs background and recurring jobs (subscription expiry, reminders, video status sync, report generation) | HTTP endpoints for clients |
 | 7 | `LearningPlatform.UnitTests` | xUnit | Domain rule tests, validator tests, Application handler tests (using fakes or in-memory doubles) | Real database or network |
@@ -415,16 +415,16 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
 
 ## 8. Background Jobs
 
-> **Status:** planned, not implemented. Hangfire was explicitly kept out of F3. It is added when the first background-job requirement is defined. Until then the Worker is a plain host, and no `hangfire` schema exists.
+> **Status (2026-12-04):** Hangfire was kept out of F3. G1 S4b-1 (§8.1.13) adds it for the first background-job requirement, the outbox dispatch. That slice is implemented and verified in the worktree on `feature/g1-s4b-hangfire-integration`, **uncommitted**. The `hangfire` schema is installed by a reviewed script (`database/scripts/hangfire/`), run only in disposable test databases so far.
 
-- **The API** enqueues jobs only (as a Hangfire client).
-- **The Worker** hosts the Hangfire server and recurring jobs.
+- **The API** is **not** a Hangfire client (G1-12, superseded the earlier "enqueues jobs only"): it registers no Hangfire service (code and DI isolation, tested). **Database isolation is not yet established:** it requires the deployed API to connect as `lp_api` (no `USAGE` on `hangfire`) or a similar identity; today it connects as `lp_app`, a superuser in the Compose database (Deployment Readiness / G1-6 prerequisite; §8.1.13).
+- **The Worker** hosts the Hangfire server and the recurring jobs (currently one: the outbox dispatch, every minute).
 - **Email outbox (required before a production email provider, S1.4b decision 10):** use cases write the message to an outbox in the same transaction as the token, and the Worker delivers it with retries. S1.4 sends synchronously after the commit, which is acceptable only with the Development (log-only) sender. Only the outbox's persistence and payload protection exist (G1 Email Outbox slice S1, §8.1.8: committed as `8b56c76`; its migration is not applied to any persistent database); delivery is not implemented and no flow uses the outbox yet.
 - Storage: PostgreSQL (`hangfire` schema).
 - Jobs must be **idempotent** and safe to retry.
-- The Hangfire dashboard is exposed only to `SuperAdmin`, and only where `Hangfire__DashboardEnabled=true`.
+- **No Hangfire dashboard** (G1-13 and G1 S4b-1: no `Hangfire.AspNetCore`, no dashboard in any environment for now). The earlier plan (SuperAdmin only, behind `Hangfire__DashboardEnabled`) is superseded; a Development-only dashboard would need its own approval.
 
-### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03, committed as `abc4c97`, fast-forward merged into `main` at `ddaabe3` (feature branch pushed and kept), `main` pushed to `origin/main` on 2026-12-04 (GitHub `main` verified at `364c744` after the push); S4b and later slices not authorized)
+### 8.1 G1 Email Outbox milestone: design (owner-approved directions, 2026-11-30), slice S1 (implemented 2026-12-01, committed as `8b56c76`), slice S2 (implemented and verified 2026-12-03, committed as `802838d` and pushed) and slice S3 (implemented and verified 2026-12-03, committed as `0f8eba4` and pushed) and slice S4a (Worker host hardening, implemented and verified 2026-12-03, committed as `abc4c97`, fast-forward merged into `main` at `ddaabe3` (feature branch pushed and kept), `main` pushed to `origin/main` on 2026-12-04 (GitHub `main` verified at `364c744` after the push); slice S4b-1 (Hangfire scheduling, implemented and verified 2026-12-04 on `feature/g1-s4b-hangfire-integration`, **uncommitted**, §8.1.13); S4b-2 and S5–S7 not authorized)
 
 **Naming.** "G1" here is the roadmap milestone **G1 Email Outbox** ([module-roadmap.md](../modules/module-roadmap.md)
 §7). It is unrelated to the **S2.8 deployment decisions** G1, G3, G4 and G6 in PROJECT_STATUS (single host, Cloudflare
@@ -446,8 +446,10 @@ hardening, §8.1.12) was authorized and implemented on 2026-12-03 on `feature/g1
 committed on that branch as `abc4c97220513da9a4120d5fa9fff8addd1e4d13`; the branch (with the status-documentation commit `ddaabe3`) was pushed
 and fast-forward merged into local `main` at `ddaabe3`; on 2026-12-04 `main` was **pushed** to `origin/main` with a normal
 fast-forward push (`f28d488..364c744`, the four approved commits: `abc4c97`, `ddaabe3`, `f0947cf`, `364c744`), and GitHub
-`main` was verified at `364c74439505ce05979dc9e864dfc3a392e01edb`. The feature branch stays at `ddaabe3` locally and remotely. Nothing beyond S4a is
-implemented: nothing schedules the dispatcher (no Hangfire package, `hangfire` schema or Worker job), no contract
+`main` was verified at `364c74439505ce05979dc9e864dfc3a392e01edb`. The feature branch stays at `ddaabe3` locally and remotely. **Slice S4b-1** (Hangfire scheduling, §8.1.13) was
+authorized and implemented on 2026-12-04 in a separate worktree on `feature/g1-s4b-hangfire-integration` (from `main`
+at `b248987`); it is verified and **not committed**. Everything else in this paragraph describes `main` (S4a): nothing
+schedules the dispatcher there (no Hangfire package, `hangfire` schema or Worker job), no contract
 changed, the only new configuration is the optional `Notification:Dispatch` section (§8.1.11), and no email flow uses
 the outbox. Current state of the flows (verified 2026-11-30,
 unchanged by S1 and S2): account emails (invitation, password reset) are sent
@@ -472,11 +474,11 @@ Hangfire is not referenced by any project; `InvitationResponse.EmailSent` means 
 | G1-11 | Delivery guarantee | Delivery is **at least once, not exactly once**. Claims, leases, `FOR UPDATE SKIP LOCKED` and idempotent state changes stop two workers from processing the same active claim, but cannot guarantee exactly-once delivery across the provider / database boundary. Example: the provider accepts an email, then the Worker stops before recording `Sent`; after the lease expires the message is retried and the recipient may get it twice. A message is never marked `Sent` before the provider has confirmed acceptance; provider calls run outside database transactions; a provider's idempotency support is used if the selected provider (D6) has it, but is not assumed. Duplicate delivery is an accepted residual risk and design limitation. |
 | G1-12 | Dispatch trigger | A **recurring Worker job** polls the outbox, initially about once a minute. The API is **not** a Hangfire client initially and has no Hangfire storage access. An API wake-up may be considered later only if measured latency requires it, with a separate design approval. Overlapping runs must be safe through database claims and leases. The scheduling granularity the selected Hangfire version actually supports is verified before implementation. |
 | G1-13 | Hangfire dashboard | **No dashboard in production** initially. Development only, local only, explicitly enabled by configuration; no production dashboard hosted in the API. Job arguments and dashboard-visible data hold no secrets, tokens or message payloads. |
-| G1-14 | Hangfire schema | A **privileged deployment / migrator identity** installs or upgrades the Hangfire PostgreSQL schema with a reviewed, version-pinned script. The Worker's runtime identity has no DDL rights and runtime schema creation is disabled. The exact package option and script path are verified against the selected package version before use. Integration tests provision the schema explicitly. |
+| G1-14 | Hangfire schema (**decided and implemented 2026-12-04, G1 S4b-1, §8.1.13**) | A **privileged deployment / migrator identity** installs or upgrades the Hangfire PostgreSQL schema with a reviewed, version-pinned script. The Worker's runtime identity has no DDL rights and runtime schema creation is disabled. The exact package option and script path are verified against the selected package version before use. Integration tests provision the schema explicitly. |
 | G1-15 | Recipient throttling | Superseded messages are cancelled before dispatch. Configurable per-recipient throttling **delays** eligible messages instead of silently dropping them; a configurable global send rate protects provider quotas. Coordinated with the existing per-address limits (D14) and OB-58. The cap values and production tuning are open. |
 | G1-16 | Monitoring and Worker health | Metric hooks: pending messages; age of the oldest due message; active and expired leases; attempts by error class; dead letters by message kind; dispatch-paused state; Data Protection decryption failures; payload purge backlog. Alerts: dead-lettered account-security messages; dispatch paused by a provider or configuration failure; an oldest due message that is too old. Worker **liveness and readiness signals are required**. Monitoring tools, ownership and thresholds are **OB-55**. |
 | G1-17 | Security-message priority | As in [business-modules.md](business-modules.md) §2.7, security and account messages take priority over other notifications. Priority never bypasses recipient throttling, expiry, token validity, authorization, retry limits or account isolation. No priority values or scheduling algorithm are decided yet. |
-| G1-18 | Packages (candidates, **not approved**) | `Hangfire.Core`, `Hangfire.NetCore` (the generic-host server for the non-web Worker) and `Hangfire.PostgreSql`. `Hangfire.AspNetCore` is not needed under this design (the API neither hosts a dashboard nor acts as a Hangfire client). **Prerequisites before package approval:** exact versions, licence review, Npgsql dependency compatibility, .NET 10 validation, and a maintenance and security review. **No package installation is authorized.** |
+| G1-18 | Packages (**approved 2026-12-04**: Hangfire.Core 1.8.25, Hangfire.NetCore 1.8.25, Hangfire.PostgreSql 1.20.13, Newtonsoft.Json 13.0.4; LGPLv3 accepted conditionally for hosted SaaS; 1.21.1 rejected; §8.1.13 and `dependency-licences.md`. The text below is the original candidate wording) | `Hangfire.Core`, `Hangfire.NetCore` (the generic-host server for the non-web Worker) and `Hangfire.PostgreSql`. `Hangfire.AspNetCore` is not needed under this design (the API neither hosts a dashboard nor acts as a Hangfire client). **Prerequisites before package approval:** exact versions, licence review, Npgsql dependency compatibility, .NET 10 validation, and a maintenance and security review. **No package installation is authorized.** |
 
 #### 8.1.2 Message lifecycle (approved semantics; slice S1 adopted these six names as the stored statuses, §8.1.8)
 
@@ -521,7 +523,7 @@ is not by itself a reason to purge; only the loss of any possible re-drive is.
   2026-12-03) the dead letter of an `Invalid` payload, the dead letter at the fixed maximum of 8 attempts, a fixed
   retry delay and the expiry sweep (§8.1.10); **S3** exponential backoff with full jitter, the two configurable
   retry delays within G1-4 and in-process metrics (implemented 2026-12-03, §8.1.11; alerts and monitoring stay with
-  OB-55); **S4** Hangfire in the Worker (split on 2026-12-03: **S4a** Worker host hardening, owner-authorized and implemented, §8.1.12; **S4b** scheduling, blocked on G1-18 and G1-14); **S5** moving the invitation and reset flows (needs the G1-7
+  OB-55); **S4** Hangfire in the Worker (split on 2026-12-03: **S4a** Worker host hardening, owner-authorized and implemented, §8.1.12; **S4b** scheduling: **S4b-1** Hangfire packages, schema installer, roles and the recurring dispatch job, owner-authorized and implemented 2026-12-04, §8.1.13); **S5** moving the invitation and reset flows (needs the G1-7
   approval); **S6** re-drive; **S7** production items (§8.1.6).
 
 #### 8.1.5 Still open (owner decisions)
@@ -530,7 +532,7 @@ is not by itself a reason to purge; only the loss of any possible re-drive is.
    UI) contract beyond "API first".
 2. **Throttling values:** the per-recipient caps, the global send rate and their production tuning (G1-15).
 3. **Flow migration and `EmailSent` semantics** (G1-7), before slice S5.
-4. **Package approval** (G1-18), after its prerequisites.
+4. ~~**Package approval** (G1-18)~~: approved 2026-12-04 (§8.1.13).
 5. **Exact Worker grants** (G1-6), with the Deployment Readiness milestone and the backup/DR milestone.
 6. **Priority values and scheduling** for security messages (G1-17).
 7. **Implementation authorization**, slice by slice.
@@ -1159,9 +1161,9 @@ unit 977/977; the 17 Worker host integration tests 17/17; full integration suite
 health-reporting transport (no HTTP listener or heartbeat file was added, so **G1-16's liveness and readiness signals
 are not yet exposed**).
 
-**Still blocked.** S4b scheduling: Hangfire packages (G1-18: versions, licence, Npgsql compatibility, .NET 10
-validation, maintenance and security review) and the Hangfire schema install (G1-14), or an owner-approved alternative
-to G1-3 and CLAUDE.md §3. Overlap prevention between cycles belongs with the scheduler.
+**Formerly blocked, now addressed by S4b-1 (§8.1.13).** S4b scheduling needed the Hangfire packages (G1-18) and the
+Hangfire schema install (G1-14). Both were decided on 2026-12-04. Overlap between cycles stays safe through the
+outbox's database claims and leases (tested with two Worker hosts in §8.1.13).
 
 **Deployment Readiness requirements.** The Worker database identity and grants (G1-6), including read-only access to
 `platform.data_protection_keys`; a container stop grace period of at least 150 s matching `ShutdownTimeout`; the
@@ -1172,6 +1174,151 @@ Data Protection's key store) may still log exceptions, for example a server addr
 is unreachable; the tests show no connection string, password, address, id or token in any captured log. The skew
 measurements are approximate (readiness: about half one query's round trip; gauge: about half the begin, query and
 commit round trips together). The gauge snapshot can be stale (above). Metric calls remain synchronous (§8.1.11).
+
+#### 8.1.13 Slice S4b-1: Hangfire scheduling (implemented and verified 2026-12-04 in the worktree on `feature/g1-s4b-hangfire-integration`; **not committed**)
+
+**Authorization.** "Explicit Owner Authorization — G1 S4b-1 Implementation" (2026-12-04), with owner decisions
+D-1 … D-12. The work is in a separate worktree created from `main` at `b248987`. Commit, push and merge each need
+separate approval. Not authorized and not done: any Development-database write, installer run or grant (D-11), any
+real deployment, Docker Compose changes, secrets, OB-3, OB-17, S5–S7, a dashboard, an API Hangfire client, other jobs.
+
+**Decisions (owner, 2026-12-04).**
+
+| Topic | Decision |
+|---|---|
+| Packaging | Option A: Hangfire.Core 1.8.25, Hangfire.NetCore 1.8.25 and Hangfire.PostgreSql 1.20.13 are normal references of Infrastructure; Newtonsoft.Json 13.0.4 lifts Hangfire.Core's floor (GHSA-5crp-9r3c-p9vr). The API therefore ships the assemblies but uses none of them. Option C rejected. No Hangfire.AspNetCore. |
+| Licences | LGPLv3 accepted conditionally for hosted SaaS (D-12): root `THIRD-PARTY-NOTICES.md`, `dependency-licences.md`; any binary distribution needs a separate review. |
+| Schema (G1-14) | Upstream embedded scripts v3…v23, verbatim except BOM/CRLF normalization, with provenance and hashes (D-1), in `database/scripts/hangfire/install-hangfire-schema-v23.sql`, run with psql as `lp_migrator` (D-2). The Worker runs with `PrepareSchemaIfNecessary = false`. |
+| Identities | `lp_schema_owner` (NOLOGIN, owns `hangfire`), `lp_migrator` (`SET` membership only, `INHERIT FALSE`), `lp_api` (no access to `hangfire`), `lp_worker` (`USAGE` plus table DML, `SELECT` only on the version table `schema`, and sequence `USAGE`; no DDL). Reviewed script `database/scripts/roles/provision-g1-s4b-roles.sql` (superuser only; refuses any state outside the role model), run only in Testcontainers (D-3). Outbox grants for tests are in a file labelled NON-FINAL; the final G1-6 grants stay with Deployment Readiness (D-4). |
+| Server | `WorkerCount = 1` (D-5); `ShutdownTimeout = 120 s`, inside the existing 150 s host limit. Replica count is a deployment decision. |
+| Job | Recurring `notification-outbox-dispatch`, `Cron.Minutely()`, UTC, queue `default`, no arguments beyond the cancellation token. `[AutomaticRetry(Attempts = 0)]`: the outbox decides retries (G1-3). No `DisableConcurrentExecution`: overlap is safe through the outbox's claims. |
+| Failures | Hangfire job state stores only a fixed, sanitized exception (`OutboxDispatchCycleFailedException`, or `WorkerJobFailedException` for anything else that fails a job); logs carry exception types only, Hangfire's own logs included (D-6; remediation L5 below). Failed jobs are never purged automatically (D-7); alerting is OB-55. |
+| Startup | Two gates: the startup gate refuses to start unless the schema is exactly version 23 with 12 tables, 58 columns and 29 indexes; the readiness check `hangfire_schema` reports the same. A refusal or an unreachable database exits with code 1 (D-8). Hosted services start one after the other in registration order, pinned in `WorkerHost` (remediation I2). |
+| Leases | Default 30-minute invisibility timeout, with abandoned-job recovery proved by test (D-9). |
+| Metric | `learning_platform.outbox.dispatch.last_success.age` (s): no tags, updated only after a successful cycle, read without any database query (D-10). |
+
+**Code.** `Infrastructure/Hosting/WorkerHangfire.cs` (composition, startup gate, recurring registration, job, job
+activator with one DI scope per job), `HangfireSchema.cs` (catalog fingerprint), `WorkerReadinessChecks.cs` (fourth
+check), `WorkerHost.cs` (calls `AddWorkerHangfire`), `Notification/OutboxDispatchMetrics.cs` (gauge),
+`Worker/Program.cs` (exit code 1 on refusal; `preserveStaticLogger: true`, see the findings). No migration, no API
+endpoint, no contract or frontend change.
+
+**Installer behaviour.** Session advisory lock `pg_try_advisory_lock(1819306086, 23)` (two-int4 key space; the
+application's only advisory lock uses the single-bigint space), identity and ownership checks, pre-check (empty →
+install; exact version 23 → verified no-op; anything else → refuse), one transaction for v3…v23 plus the post-check.
+Details and recovery: `database/scripts/hangfire/README.md`.
+
+**Stop conditions (all checked; none failed).**
+
+| # | Condition | Outcome |
+|---|---|---|
+| 1 | Transaction boundaries, non-transactional statements, psql commands in the embedded SQL | None found; enforced by the provenance test |
+| 2 | Shutdown API | `ShutdownTimeout`, `StopTimeout` and `LastChanceTimeout` are separate options in 1.8.25; `ShutdownTimeout = 120 s` is set. Measured: a cooperative job finishes and the host stops in 5–30 s; a job that ignores cancellation sees its token cancelled within 5 s and the host stops within 115–150 s, with the job left `Processing` for lease recovery |
+| 3 | Failed-job retention under `lp_worker` | Failed jobs have no expiry (`expireat` null); the expiration manager deleted an expired Succeeded job and kept the Failed one |
+| 4 | Every storage permission | Enqueue, server heartbeat and timeout cleanup, fetch/requeue/remove, distributed-lock contention, hash/set/list/counter, monitoring API, expiry and counter aggregation all ran as `lp_worker` with only the reviewed grants; no extra privilege |
+| 5 | Advisory-lock key collision | No collision with the application's single-key locks (tested) |
+| 6 | Installer failure and recovery | Injected failure in v23 rolled back to an empty schema; a retry succeeded; 6 concurrent installers produced one install |
+| 7–9 | No weakening, no raw sensitive details, no untested claims | Observed; see the residual items below |
+
+**Verification (2026-12-04, disposable Testcontainers only).**
+
+- `dotnet build -warnaserror`: 0 warnings, 0 errors.
+- Unit suite: 978/978.
+- Installer tests: 21/21 in a focused run.
+- Worker Hangfire tests: the focused runs during implementation **had failures that were then fixed**: 13/16, then
+  2/3 of the re-run failures, then 1/1. All 16 passed **together** only in the final full integration-suite run.
+- Boundary and S4a Worker host tests: 22/22.
+- Full integration suite: **1357 passed, 0 failed, 0 skipped** (11 m 27 s, `dotnet test` exit 0, Ryuk enabled).
+- `dotnet publish -c Release -warnaserror` of the API and the Worker: exit 0; both contain the five assemblies.
+- `dotnet list package --vulnerable --include-transitive`: no vulnerable package in the 8 projects.
+
+The verification after the review remediation is below.
+
+**Findings.**
+
+- **Pre-existing, fixed in scope:** the Worker's fatal startup log was lost. `host.Run()` disposed the Serilog logger
+  that had replaced the static logger, so `Log.Fatal` wrote nothing. `AddSerilog(..., preserveStaticLogger: true)`
+  fixes it; the real Worker executable is tested to print the refusal and exit 1.
+- **Pre-existing, not changed:** EF Core logs its own command exceptions (§8.1.12 residual risks).
+- Hangfire keeps process-wide static state (`JobStorage.Current`, `LogProvider`, `JobActivator.Current`); the Hangfire
+  integration tests run in one non-parallel collection.
+- The abandoned-job test simulates a crash at the storage level (an old `fetchedat`), not a killed process.
+- NuGet audit warnings NU1901–NU1904 are non-fatal by the existing build configuration.
+
+**Pre-commit review remediation (2026-12-04).** An independent read-only review returned PASS WITH FINDINGS (no
+Critical or High). The owner authorized a remediation pass on the same branch, still uncommitted.
+
+| Finding | Status | What changed |
+|---|---|---|
+| M1 API database isolation overstated | Resolved (documentation) | Code and DI isolation are implemented and tested. **Database isolation is not established:** it requires the deployed API to connect as `lp_api` (no `USAGE` on `hangfire`, tested) or a similar identity. Today the API and the Worker connect as `lp_app`, which the Compose PostgreSQL image makes a superuser. This is a Deployment Readiness / G1-6 prerequisite. No connection string or secret was changed. |
+| M2 Deployment order not executable | Resolved (documentation) | The installer README and `infrastructure/README.md` mark step 4 (API and Worker under the role model) as **blocked** until the G1-6 application-schema grants and the ownership and migration responsibilities are defined and reviewed. No application-schema privilege was invented. |
+| M3 Licence condition open | Resolved (documentation) | `dependency-licences.md`: completing the full dependency licence inventory is an **open condition** of the G1-18 acceptance and a **production deployment gate**; the current record is labelled partial (five packages). |
+| L1 Test evidence wording | Resolved | See "Verification" below. |
+| L2 Installer header | Resolved | The header lists all three normalizations (BOM removed, CRLF to LF, final LF). New installer SHA-256 `93b47ea41e752e36e349397342d8f7cbc343b0f2cd9bf2b979af994f48014a52` (test constant and README updated). The provenance test still finds every upstream script verbatim (after the normalizations), in order. |
+| L3 Worker could write the version table | Resolved | The installer revokes `INSERT, UPDATE, DELETE` on `hangfire."schema"` from `lp_worker` inside its transaction, and the role script's re-run grants `SELECT` only there. Proven under `lp_worker`: the full Worker cycle, every storage operation (expiry and aggregation included) and the startup gate and readiness work, the version row is unchanged, and `UPDATE`, `DELETE` and `INSERT` on it fail with 42501. Hangfire did not need more. |
+| L4 Role script re-run gaps | Resolved | The role script now requires a superuser and refuses, changing nothing, any state outside the role model: privileged attributes, any membership involving an `lp_*` role except "`lp_migrator` in `lp_schema_owner`, ADMIN FALSE, INHERIT FALSE, SET TRUE, once" (predefined roles, ADMIN or INHERIT options, other members and duplicate grants included), another owner of the schema or its relations, any other privilege on the schema or its relations (PUBLIC included), and any other default privilege of an `lp_*` role or in the schema. It then applies the model and verifies it again. It revokes nothing automatically. The two per-schema `REVOKE … FROM PUBLIC` default-privilege statements were **removed**: per-schema default privileges can only add to the global defaults, and tables and sequences have no PUBLIC default, so they were no-ops. The installer applies the same privilege model in its pre-check and post-check. |
+| L5 Logging boundary | Resolved for Hangfire; **residual gaps reported** | (1) Hangfire logs through `SanitizingHangfireLogProvider`: messages and levels unchanged, the exception replaced by a summary (types, inner types, SQLSTATE, Npgsql's transient flag). (2) Every job runs through `SanitizingJobPerformer`, so a Failed state or a retry reason never holds a raw exception, whatever failed the job (body, activation and DI, filters). A state-election filter was tried first and **rejected**: Hangfire also stores the replaced ("traversed") Failed state, with the raw exception. Hangfire.NetCore uses a DI performer only when the job factory and state changer are registered too, so all three are registered with Hangfire's own defaults. (3) The storage's description is fixed (`WorkerPostgreSqlStorage`): the package's description names the host and the database, and Hangfire logs it at server start. (4) The Worker does not emit EF Core's error events (`ConnectionError`, `CommandError`, `TransactionError`, `SaveChangesFailed`, `QueryIterationFailed`), which carry the raw exception and name the database and server. The failing caller logs the summary instead. The API is unchanged. |
+| L6 Stale Worker executable | Resolved | A build-only project reference (`ReferenceOutputAssembly="false"`, no assembly reference, nothing copied) builds the Worker with the integration tests. The executable test also checks that the Infrastructure and Application assemblies next to the Worker have the same module version ids as the ones the tests run, and that no Worker source is newer than the Worker assembly. A test shows that the check rejects a newer source. |
+| L7 TEMPORARY prerequisite | Resolved (documentation) | Installer README "Prerequisites". No grant added. |
+| I1 Storage trust boundary | Resolved (documentation) | Installer README "Security boundary: Hangfire storage executes code". |
+| I2 Start order | Resolved | `HostOptions.ServicesStartConcurrently` and `ServicesStopConcurrently` are pinned to `false` in `WorkerHost`, overriding configuration (tested). A regression test holds a lock on the version table so the gate blocks, then shows that no Hangfire server row, no recurring job and no Hangfire log appear until the gate completes, and that the gate's "verified" entry precedes the first Hangfire log entry. |
+| I4 Exit behaviour | Documented | See "Worker bootstrap logging and exit codes" below. Unchanged. |
+
+**Found during the remediation (new).**
+
+- **N1. The Worker's localization refresh writes `platform.settings`.** `LocalizationSettingsStore.RefreshAsync` seeds
+  the default-language setting, an INSERT. Under `lp_worker` with the NON-FINAL test grants (`SELECT` only), it fails
+  with 42501 and the Worker keeps its configured default language. The final G1-6 grants must decide: either the Worker
+  does not seed (a code change) or it gets that INSERT. Not changed here: no grant was invented.
+- **N2. Residual raw-exception logging outside Hangfire, pre-existing.**
+  - `LocalizationSettingsStore` logs its exception at Warning with the full exception. During an outage that includes
+    the Npgsql message, which names the server address and port.
+  - Data Protection's key-ring loading logs its own exceptions (§8.1.12).
+  - `Program.cs` logs an unexpected startup exception in full (below).
+
+  The outage test keeps the localization refresh outside the outage window and says why. A Worker-wide boundary (for
+  example sanitizing exceptions in the Serilog pipeline) is a logging-architecture change. It needs its own decision
+  and was not made here.
+- **N3. A pre-existing flaky test, fixed.** `OverlappingCycles_InTwoWorkerHosts` could fail when a minutely recurring
+  occurrence fired at a minute boundary and claimed the first message. The test now starts well inside a minute,
+  removes the recurring job once both servers run, enqueues its two cycles explicitly and asserts that only those two
+  jobs exist. What it proves is unchanged.
+
+**Worker bootstrap logging and exit codes (I4).**
+
+- **Logging.** `Program.cs` first creates a console-only bootstrap logger as Serilog's static `Log.Logger`. The host's
+  Serilog logger (from configuration) handles everything while the host runs. With `preserveStaticLogger: true` the
+  static bootstrap logger is kept, so the final fatal entry is written even after a failed start has disposed the
+  host's logger. That entry reaches only the bootstrap console logger, never the configured sinks.
+- **Normal stop:** exit code 0.
+- **Refused start** (`WorkerStartupRefusedException`: schema missing or mismatched, PostgreSQL unreachable, recurring
+  job not registrable): one fatal line with the fixed message; exit code 1.
+- **Any other exception** (except `HostAbortedException`, used by EF Core tooling): logged with the full exception, as
+  before S4b-1 (a pre-existing raw-exception path, N2); exit code 1. Before S4b-1 it was re-thrown, giving the
+  runtime's unhandled-exception exit code.
+- **Background service crash at runtime:** with .NET's default `BackgroundServiceExceptionBehavior.StopHost`, the host
+  stops and `Run` returns, so the exit code is 0. This is pre-existing and not changed.
+
+**Verification after the remediation (2026-12-04, disposable Testcontainers only; separate runs).**
+
+- `dotnet build -warnaserror`: 0 warnings, 0 errors. Unit tests: 978/978.
+- Installer and role provisioning tests: 50/50.
+- Worker Hangfire, Worker host and boundary tests: 23/24 in the first run. The failure was in the outage test's own
+  assertion: it expected every sanitized Hangfire entry to name `NpgsqlException`, but Hangfire.PostgreSql's lock
+  manager also reported the outage as `PostgreSqlDistributedLockException`, with types only. The assertion now
+  requires every such entry to end in a type-only summary. After the change the outage test passed 3 of 3 runs.
+- Full integration suite: **1392 passed, 0 failed, 0 skipped** (13 m 48 s, exit 0). It includes every test above.
+- API and Worker Release publish (`-warnaserror`): exit 0.
+- `dotnet list package --vulnerable --include-transitive`: no vulnerable package in any of the 8 projects.
+- Installer SHA-256 recomputed: `93b47ea41e752e36e349397342d8f7cbc343b0f2cd9bf2b979af994f48014a52`, equal to the test
+  constant and the README; the provenance test passed in both runs above. `git diff --check`: clean.
+
+**Remaining (not authorized here).** Running the role script and installer on the Development database (D-11) or any
+real environment. Deploying the API and the Worker under the role model is **blocked** on the final G1-6 grants, the
+API's database identity (M1) and the ownership and migration responsibilities (M2). Also open: the full dependency
+licence inventory (open G1-18 condition, production gate, M3); the Worker's localization seed (N1); the Worker-wide
+logging boundary outside Hangfire (N2); alerting on Failed jobs and on the last-success age (OB-55); the readiness
+transport (§8.1.12); S5–S7; commit, push and merge.
 
 ## 9. C# Coding Conventions
 

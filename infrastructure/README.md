@@ -12,7 +12,8 @@ Local development services for LearningPlatform, introduced in roadmap step **F3
 - Every port is bound to `127.0.0.1`, so nothing is reachable from other machines.
 - Data lives in the named volumes `learning-platform_postgres-data`, `learning-platform_redis-data` and `learning-platform_pgadmin-data`, so it survives container restarts and `down`.
 - PostgreSQL uses host port **5433** because a local Windows PostgreSQL install may already use 5432. Both can run side by side.
-- Not included yet: Dockerfiles for the API, Worker and frontend, Hangfire and CI. They come in later steps.
+- Not included yet: Dockerfiles for the API, Worker and frontend, and CI. They come in later steps.
+- Hangfire (G1 S4b-1, 2026-12-04, uncommitted) needs its schema installed by a deployment step: see "Hangfire schema (deployment order)" below. It has **not** been installed in this Compose database.
 
 ## Prerequisites
 
@@ -93,6 +94,34 @@ docker compose -f infrastructure/docker/compose.yaml --env-file .env --profile t
 - It runs in desktop mode on localhost, so there is no pgAdmin login page. `PGADMIN_DEFAULT_EMAIL`/`PASSWORD` are still required by the image.
 - The server **"LearningPlatform (Docker)"** is pre-registered from [`docker/pgadmin/servers.json`](docker/pgadmin/servers.json): host `postgres`, port `5432`, database `learning_platform`, user `lp_app`. pgAdmin asks for the PostgreSQL password on first connect. If you change `POSTGRES_DB` or `POSTGRES_USER`, edit the server's properties in pgAdmin.
 - `servers.json` is imported only the first time pgAdmin starts with an empty `pgadmin-data` volume.
+
+## Hangfire schema (deployment order)
+
+G1 S4b-1 (2026-12-04, uncommitted). The Worker never creates its schema. The proposed deployment order:
+
+1. the EF Core migrations;
+2. `database/scripts/roles/provision-g1-s4b-roles.sql` as a **superuser** (identities `lp_schema_owner`,
+   `lp_migrator`, `lp_api`, `lp_worker`, without passwords; credentials are set out of band). It refuses any existing
+   state outside the role model;
+3. `database/scripts/hangfire/install-hangfire-schema-v23.sql` with psql, as `lp_migrator`;
+4. the API (as `lp_api`), then the Worker (as `lp_worker`).
+
+> **Step 4 is blocked.** `lp_api` has no application-schema privileges, `lp_worker`'s exist only as a NON-FINAL test
+> proposal, and the identity that owns the application schemas and runs the migrations is not decided. These are G1-6
+> and Deployment Readiness decisions. Do not grant application-schema privileges ad hoc. Details, prerequisites (among
+> them the TEMPORARY privilege the installer needs), hashes and failure recovery are in
+> `database/scripts/hangfire/README.md`. Requires PostgreSQL 16 or later (this Compose file runs 18.6).
+
+> **This Compose database does not isolate the API from Hangfire.** The API and the Worker both connect as `lp_app`,
+> which the official PostgreSQL image makes a **superuser** (`POSTGRES_USER`). If the Hangfire schema were installed
+> here, the API's identity could read and write it. API isolation from the `hangfire` schema at the database level
+> requires the deployed API to connect as `lp_api` (or another identity without `USAGE` on `hangfire`); no
+> configuration does that yet. The tested isolation today is in code and DI only.
+
+> **Not done for this Compose database.** None of these steps has been run against it. Doing so is a separate owner
+> approval (decision D-11). Until then, a Worker built from this branch is expected to refuse to start against it
+> (exit code 1), because the `hangfire` schema is missing. That refusal is tested in disposable containers, not against
+> this database.
 
 ## Resetting local data (destructive)
 

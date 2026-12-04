@@ -13,6 +13,13 @@ namespace LearningPlatform.Infrastructure.Notification;
 /// only the last snapshot the dispatcher published once per cycle (<see cref="BacklogObserved"/>): reading a gauge never
 /// queries the database. Before the first read, and after a failed read, the gauges report nothing.
 /// </para>
+/// <para>
+/// G1 S4b-1 (owner decision D-10) adds <c>learning_platform.outbox.dispatch.last_success.age</c>: the time since the last
+/// cycle that ended normally (<see cref="OutboxDispatchStop.None"/>), with no tags. Only <see cref="CycleCompleted"/> with
+/// that stop sets it; every other stop (delivery disabled, key ring unavailable, cancelled, insufficient lease, failure)
+/// and a cycle that throws leave it unchanged, so a stalled or failing dispatcher shows a growing age. Before the first
+/// successful cycle it reports nothing. Reading it uses the application clock only and never queries the database.
+/// </para>
 /// </summary>
 internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
 {
@@ -28,10 +35,13 @@ internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
     private readonly Histogram<double> _retryDelay;
     private readonly Counter<long> _outcomes;
     private readonly Counter<long> _backlogReadFailures;
+    private readonly TimeProvider _timeProvider;
     private BacklogSnapshot? _backlog;
+    private LastSuccess? _lastSuccess;
 
-    public OutboxDispatchMetrics(IMeterFactory meterFactory)
+    public OutboxDispatchMetrics(IMeterFactory meterFactory, TimeProvider timeProvider)
     {
+        _timeProvider = timeProvider;
         var meter = meterFactory.Create(MeterName);
         _cycles = meter.CreateCounter<long>("learning_platform.outbox.dispatch.cycles", "{cycle}", "Dispatch cycles by stop reason.");
         _swept = meter.CreateCounter<long>("learning_platform.outbox.sweep.expired", "{message}", "Messages expired by the sweep.");
@@ -53,9 +63,19 @@ internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
         meter.CreateObservableGauge(
             "learning_platform.outbox.database_clock_skew", ObserveClockSkew, "s",
             "Application clock minus PostgreSQL clock_timestamp(), measured once per cycle (no threshold).");
+        meter.CreateObservableGauge(
+            "learning_platform.outbox.dispatch.last_success.age", ObserveLastSuccessAge, "s",
+            "Time since the last dispatch cycle that ended normally (nothing before the first one).");
     }
 
-    public void CycleCompleted(OutboxDispatchStop stop) => _cycles.Add(1, new KeyValuePair<string, object?>("stop", Tag(stop)));
+    public void CycleCompleted(OutboxDispatchStop stop)
+    {
+        _cycles.Add(1, new KeyValuePair<string, object?>("stop", Tag(stop)));
+        if (stop == OutboxDispatchStop.None)
+        {
+            Volatile.Write(ref _lastSuccess, new LastSuccess(_timeProvider.GetTimestamp()));
+        }
+    }
 
     public void BatchesCompleted(int expired, int deadLetteredAtLimit)
     {
@@ -109,6 +129,12 @@ internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
     {
         var snapshot = Volatile.Read(ref _backlog);
         return snapshot is null ? [] : [new(snapshot.ClockSkewSeconds)];
+    }
+
+    private IEnumerable<Measurement<double>> ObserveLastSuccessAge()
+    {
+        var last = Volatile.Read(ref _lastSuccess);
+        return last is null ? [] : [new(_timeProvider.GetElapsedTime(last.Timestamp).TotalSeconds)];
     }
 
     private static KeyValuePair<string, object?> Kind(OutboxMessageKind kind) =>
@@ -165,4 +191,7 @@ internal sealed class OutboxDispatchMetrics : IOutboxDispatchMetrics
 
     /// <summary>One cycle's backlog read, published whole so a gauge never mixes two cycles.</summary>
     private sealed record BacklogSnapshot(long Due, long Scheduled, double OldestDueAgeSeconds, double ClockSkewSeconds);
+
+    /// <summary>The monotonic timestamp (<see cref="TimeProvider.GetTimestamp"/>) of the last normal cycle end.</summary>
+    private sealed record LastSuccess(long Timestamp);
 }

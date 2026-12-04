@@ -3,6 +3,7 @@ using LearningPlatform.Infrastructure.Notification;
 using LearningPlatform.Infrastructure.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
@@ -19,6 +20,9 @@ public static class WorkerReadinessChecks
     public const string Redis = "redis";
     public const string KeyRing = "data_protection_key_ring";
 
+    /// <summary>G1 S4b-1: the Hangfire schema is exactly the version and fingerprint the Worker requires.</summary>
+    public const string HangfireSchemaCheck = "hangfire_schema";
+
     /// <summary>The PostgreSQL check's data key: the application clock minus PostgreSQL's, in seconds (no threshold).</summary>
     public const string ClockSkewSeconds = "clock_skew_seconds";
 
@@ -32,7 +36,8 @@ public static class WorkerReadinessChecks
                 services => new DetailFreeHealthCheck(() => ActivatorUtilities.CreateInstance<RedisHealthCheck>(services), "Redis is not reachable."),
                 failureStatus: null,
                 tags: tags))
-            .AddCheck<DataProtectionKeyRingReadinessCheck>(KeyRing, tags: tags);
+            .AddCheck<DataProtectionKeyRingReadinessCheck>(KeyRing, tags: tags)
+            .AddCheck<HangfireSchemaReadinessCheck>(HangfireSchemaCheck, tags: tags);
     }
 }
 
@@ -126,6 +131,31 @@ internal sealed class DetailFreeHealthCheck(Func<IHealthCheck> createInner, stri
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return new HealthCheckResult(context.Registration.FailureStatus, failureDescription);
+        }
+    }
+}
+
+/// <summary>
+/// G1 S4b-1: the Hangfire schema still matches <see cref="HangfireSchema.ExpectedVersion"/> and its fingerprint (the same
+/// read as the startup gate, <see cref="HangfireSchemaStartupGate"/>). Fixed descriptions, no exception, no data: a schema
+/// changed or removed after startup, or an unreachable database, makes readiness Unhealthy.
+/// </summary>
+internal sealed class HangfireSchemaReadinessCheck(IConfiguration configuration) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var connectionString = configuration.GetConnectionString(DependencyInjection.PostgresConnectionStringName)
+                ?? throw new InvalidOperationException("No connection string.");
+            var state = await HangfireSchema.ReadAsync(connectionString, cancellationToken);
+            return state.Matches
+                ? HealthCheckResult.Healthy($"The Hangfire schema is version {HangfireSchema.ExpectedVersion}.")
+                : new HealthCheckResult(context.Registration.FailureStatus, "The Hangfire schema does not match the required version.");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            return new HealthCheckResult(context.Registration.FailureStatus, "The Hangfire schema could not be verified.");
         }
     }
 }

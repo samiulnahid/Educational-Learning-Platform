@@ -34,6 +34,17 @@
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.14" />
   </ItemGroup>
 
+  <!-- G1 S4b-1 (G1-18, owner-approved 2026-12-04): Hangfire in the Worker only (Option A placement). Exact versions:
+       Hangfire.PostgreSql 1.21.1 is rejected. Newtonsoft.Json is referenced directly to lift Hangfire.Core's floor
+       (11.0.1, GHSA-5crp-9r3c-p9vr). Licences and notices: docs/architecture/dependency-licences.md. A version change
+       also changes the reviewed schema installer (database/scripts/hangfire/README.md) and fails its provenance test. -->
+  <ItemGroup Label="Background jobs (Worker)">
+    <PackageVersion Include="Hangfire.Core" Version="1.8.25" />
+    <PackageVersion Include="Hangfire.NetCore" Version="1.8.25" />
+    <PackageVersion Include="Hangfire.PostgreSql" Version="1.20.13" />
+    <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+
   <ItemGroup Label="Logging">
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />
