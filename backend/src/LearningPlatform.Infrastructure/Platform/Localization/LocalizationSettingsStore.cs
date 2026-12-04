@@ -2,6 +2,7 @@ using System.Text.Json;
 using LearningPlatform.Application.Common.Localization;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Domain.Platform;
+using LearningPlatform.Infrastructure.Hosting;
 using LearningPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,12 +18,28 @@ namespace LearningPlatform.Infrastructure.Platform.Localization;
 /// database cannot be read. It is never used once the setting exists and is readable.
 /// </param>
 /// <param name="RefreshInterval">How often the settings are re-read from the database (<c>Localization:RefreshIntervalSeconds</c>, default 60).</param>
-public sealed record LocalizationConfiguration(string DefaultLanguage, TimeSpan RefreshInterval);
+public sealed record LocalizationConfiguration(string DefaultLanguage, TimeSpan RefreshInterval)
+{
+    /// <summary>
+    /// Whether this host seeds the default-language setting (an INSERT into <c>platform.settings</c>) before it reads.
+    /// <c>true</c> by default: the API seeds. The Worker turns it off in its own composition
+    /// (<see cref="Hosting.WorkerHost"/>, G1 finding N1), so its refresh only reads and works with SELECT-only grants.
+    /// </summary>
+    public bool SeedsDefaultLanguage { get; init; } = true;
+
+    /// <summary>
+    /// Whether a failed refresh logs the full exception. <c>true</c> by default (the API, unchanged). The Worker turns it
+    /// off (G1 findings N1 and N2): its warning then carries only <see cref="Hosting.WorkerExceptionSummary"/> (exception
+    /// types, SQLSTATE, Npgsql's transient flag), never a message that can name the server, port, user or database.
+    /// </summary>
+    public bool LogsExceptionDetails { get; init; } = true;
+}
 
 /// <summary>
 /// Holds the current localization settings in memory, so request localization never waits for the
 /// database. <see cref="RefreshAsync"/> (run by <see cref="LocalizationSettingsRefreshService"/>)
-/// seeds the default-language setting if it is missing and re-reads the settings; on failure the
+/// seeds the default-language setting if it is missing (only on hosts that seed, see
+/// <see cref="LocalizationConfiguration.SeedsDefaultLanguage"/>) and re-reads the settings; on failure the
 /// last good values (initially the configured fallback) are kept.
 /// </summary>
 public sealed class LocalizationSettingsStore(
@@ -39,7 +56,8 @@ public sealed class LocalizationSettingsStore(
         Task.FromResult(_current);
 
     /// <summary>
-    /// Seeds the default-language setting when missing (idempotent) and reloads the settings.
+    /// Seeds the default-language setting when missing (idempotent; only where
+    /// <see cref="LocalizationConfiguration.SeedsDefaultLanguage"/>) and reloads the settings.
     /// Returns <c>false</c> when the database could not be read; the previous settings stay in use.
     /// </summary>
     public async Task<bool> RefreshAsync(CancellationToken cancellationToken = default)
@@ -49,7 +67,10 @@ public sealed class LocalizationSettingsStore(
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-            await SeedDefaultLanguageIfMissingAsync(db, cancellationToken);
+            if (configuration.SeedsDefaultLanguage)
+            {
+                await SeedDefaultLanguageIfMissingAsync(db, cancellationToken);
+            }
 
             var languages = await db.Set<Language>()
                 .AsNoTracking()
@@ -69,7 +90,18 @@ public sealed class LocalizationSettingsStore(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Localization settings could not be loaded; keeping default language {DefaultLanguage}", _current.DefaultLanguage);
+            if (configuration.LogsExceptionDetails)
+            {
+                logger.LogWarning(ex, "Localization settings could not be loaded; keeping default language {DefaultLanguage}", _current.DefaultLanguage);
+            }
+            else
+            {
+                logger.LogWarning(
+                    "Localization settings could not be loaded ({ExceptionSummary}); keeping default language {DefaultLanguage}",
+                    WorkerExceptionSummary.Describe(ex),
+                    _current.DefaultLanguage);
+            }
+
             return false;
         }
     }

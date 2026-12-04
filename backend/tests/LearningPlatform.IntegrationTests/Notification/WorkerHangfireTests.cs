@@ -505,9 +505,9 @@ public sealed class WorkerHangfireTests(WorkerHangfireApiFactory factory) : ICla
         }.ConnectionString;
         var logs = new CapturingLogs();
         var settings = WorkerSettings(viaProxy);
-        // The localization store's periodic refresh is kept out of the outage window: it logs its raw exception (a
-        // pre-existing gap outside the Hangfire boundary, reported separately; see backend-architecture.md §8.1.13).
-        settings["Localization:RefreshIntervalSeconds"] = "3600";
+        // G1 finding N1: the localization refresh runs every 2 s here, so it also fails inside the outage window; the
+        // Worker's refresh logs only the exception summary, and the assertions below cover its entries too.
+        settings["Localization:RefreshIntervalSeconds"] = "2";
         using var host = TestWorkerHost.Build(
             "Production", settings, services => services.AddSingleton<IEmailSender>(new GatedEmailSender()), logs);
 
@@ -531,6 +531,12 @@ public sealed class WorkerHangfireTests(WorkerHangfireApiFactory factory) : ICla
                 () => logs.Entries.Any(entry => entry.Category.StartsWith("Hangfire", StringComparison.Ordinal)
                                                 && entry.Text.Contains("exception details withheld", StringComparison.Ordinal)),
                 TimeSpan.FromSeconds(90));
+
+            // The Worker's localization refresh fails too, with the summary only (G1 finding N1).
+            await Until(
+                () => logs.Entries.Any(entry => entry.Category.EndsWith(".LocalizationSettingsStore", StringComparison.Ordinal)
+                                                && entry.Text.Contains("Localization settings could not be loaded (", StringComparison.Ordinal)),
+                TimeSpan.FromSeconds(30));
 
             proxy.Restore();
             recoveredJob = Trigger(host);

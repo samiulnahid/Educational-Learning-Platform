@@ -213,6 +213,23 @@ public static class DependencyInjection
         services.AddHostedService<LocalizationSettingsRefreshService>();
     }
 
+    /// <summary>
+    /// G1 finding N1: the Worker's localization refresh is read-only and logs sanitized failures. It replaces the
+    /// <see cref="LocalizationConfiguration"/> registered by <see cref="AddInfrastructure"/> (so it must run after it) with
+    /// one that does not seed and does not log exception details. The API keeps seeding the setting. Called only from the
+    /// Worker's composition (<see cref="Hosting.WorkerHost"/>); it fails if the configuration is not registered exactly once.
+    /// </summary>
+    internal static IServiceCollection UseReadOnlyLocalizationRefresh(this IServiceCollection services)
+    {
+        var registered = services.Single(descriptor => descriptor.ServiceType == typeof(LocalizationConfiguration));
+        var configuration = registered.ImplementationInstance as LocalizationConfiguration
+            ?? throw new InvalidOperationException("The localization configuration must be registered as an instance.");
+
+        services.Remove(registered);
+        services.AddSingleton(configuration with { SeedsDefaultLanguage = false, LogsExceptionDetails = false });
+        return services;
+    }
+
     private static string GetRequiredConnectionString(IConfiguration configuration, string name)
     {
         var connectionString = configuration.GetConnectionString(name);
