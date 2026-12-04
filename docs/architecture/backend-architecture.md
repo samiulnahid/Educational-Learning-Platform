@@ -1366,13 +1366,19 @@ transport (§8.1.12); S5–S7. **Git state:** S4b-1 is committed as `1d5c341`; i
 (`docs: sync G1 S4b-1 post-push status`, parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`); N1 was
 then merged via PR #3 (merge commit `65fe8dc1af8de036beeec77fa8e045d268df45a6`), so local `main` and `origin/main` are both at `65fe8dc` and in sync.
 
-#### 8.1.14 G1-6a: the Worker's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-04 in the worktree on `feature/g1-6-worker-grants`, from `main` at `97b7830`; not committed)
+#### 8.1.14 G1-6a: the Worker's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-04 in the worktree on `feature/g1-6-worker-grants`, from `main` at `97b7830`; committed locally as `f9ecdff`, not pushed)
 
 **Status.** The owner authorized G1-6a on 2026-12-04: design and test the Worker's minimum application-schema grants.
 The result is a **proposal**. `database/scripts/roles/grant-g1-6-worker.PROPOSED.sql` is labelled
 "PROPOSED / NOT APPROVED FOR DEPLOYMENT". It ran only in disposable Testcontainers databases, never on the Development
 database (D-11) or any real environment. Passing tests do not make it final: the final grants, ownership and migration
 responsibilities stay with M2 / Deployment Readiness. No package, configuration, Compose file or secret was changed.
+
+**Source control (2026-12-04).** Committed locally on `feature/g1-6-worker-grants` as
+`f9ecdff39042ba99d71eff7729a83af097542f41` (`feat(security): enforce least-privilege worker database access`, parent
+`97b7830`), with the owner's authorization. Not pushed, not merged into `main`, not deployed. The migration
+`Identity_HasPassword` is not applied to the Development database. The `lp_api` grants (M1), a production migration
+runner and the remaining deployment decisions are still open.
 
 **Security hardening (owner-approved 2026-12-04, after the G1-6a security follow-up).** Three changes, nothing else:
 
