@@ -20,9 +20,22 @@ internal static class HangfireScripts
 
     public static string Roles => Path.Combine(RepositoryRoot.Value, "database", "scripts", "roles", "provision-g1-s4b-roles.sql");
 
-    /// <summary>The NON-FINAL, test-only proposal of the Worker's grants outside the Hangfire schema (D-4).</summary>
+    /// <summary>
+    /// The superseded NON-FINAL, test-only Worker grants of G1 S4b-1 (D-4). No fixture applies them any more; G1-6a only
+    /// proves that the proposed script refuses a database that has them.
+    /// </summary>
     public static string TestOnlyWorkerGrants => Path.Combine(
         RepositoryRoot.Value, "backend", "tests", "LearningPlatform.IntegrationTests", "Notification", "Sql", "test-only-worker-grants.NON-FINAL.sql");
+
+    /// <summary>G1-6a: the PROPOSED (not approved for deployment) least-privilege grants of lp_worker outside schema hangfire.</summary>
+    public static string ProposedWorkerGrants => Path.Combine(RepositoryRoot.Value, "database", "scripts", "roles", "grant-g1-6-worker.PROPOSED.sql");
+
+    /// <summary>
+    /// G1-6a, test only: hands objects migrated by the superuser to lp_schema_owner. No fixture uses it since the Worker
+    /// fixtures migrate as lp_migrator (<see cref="MigrateAsSchemaOwnerAndInstallAsync"/>).
+    /// </summary>
+    public static string TestOnlyAdoptOwnership => Path.Combine(
+        RepositoryRoot.Value, "backend", "tests", "LearningPlatform.IntegrationTests", "Notification", "Sql", "test-only-adopt-application-ownership.sql");
 
     /// <summary>Runs a SQL file with the container's psql, as <paramref name="user"/>, against <paramref name="database"/>.</summary>
     public static async Task<PsqlResult> RunAsync(IContainer container, string database, string user, string hostPath)
@@ -41,6 +54,43 @@ internal static class HangfireScripts
         Assert.True(roles.ExitCode == 0, $"Role provisioning failed: {roles.Stderr}");
         var install = await RunAsync(container, database, "lp_migrator", Installer);
         Assert.True(install.ExitCode == 0, $"Hangfire installer failed: {install.Stderr}");
+    }
+
+    /// <summary>G1-6a, test only: the schema owner's database privileges the migrations need (CREATE on the database and on public).</summary>
+    public static string TestOnlySchemaOwnerDatabasePrivileges => Path.Combine(
+        RepositoryRoot.Value, "backend", "tests", "LearningPlatform.IntegrationTests", "Notification", "Sql", "test-only-schema-owner-database-privileges.sql");
+
+    /// <summary>
+    /// G1-6a, the proposed migration model, in a disposable database: the roles (as the container's superuser), the schema
+    /// owner's database privileges, then every EF Core migration as <c>lp_migrator</c> with <c>SET ROLE lp_schema_owner</c>
+    /// (the connection's <c>Options=-c role=lp_schema_owner</c>), then the Hangfire installer as <c>lp_migrator</c>. Every
+    /// application and Hangfire object is therefore created by, and owned by, the NOLOGIN schema owner.
+    /// </summary>
+    public static async Task MigrateAsSchemaOwnerAndInstallAsync(IContainer container, string superuserConnectionString, string database)
+    {
+        var superuser = new NpgsqlConnectionStringBuilder(superuserConnectionString).Username!;
+        var target = ForDatabase(superuserConnectionString, database);
+        var roles = await RunAsync(container, database, superuser, Roles);
+        Assert.True(roles.ExitCode == 0, $"Role provisioning failed: {roles.Stderr}");
+        var privileges = await RunAsync(container, database, superuser, TestOnlySchemaOwnerDatabasePrivileges);
+        Assert.True(privileges.ExitCode == 0, $"The schema owner's database privileges failed: {privileges.Stderr}");
+        await ContainersApiFactory.MigrateAsync(MigratorAsSchemaOwner(target));
+        var install = await RunAsync(container, database, "lp_migrator", Installer);
+        Assert.True(install.ExitCode == 0, $"Hangfire installer failed: {install.Stderr}");
+    }
+
+    /// <summary><c>lp_migrator</c> (a fresh test-only password) acting as <c>lp_schema_owner</c> for the whole session.</summary>
+    public static string MigratorAsSchemaOwner(string superuserConnectionString) => new NpgsqlConnectionStringBuilder(
+        As(superuserConnectionString, "lp_migrator", SetTestPassword(superuserConnectionString, "lp_migrator")))
+    {
+        Options = "-c role=lp_schema_owner",
+    }.ConnectionString;
+
+    /// <summary>G1-6a: the PROPOSED Worker grants, as the container's superuser. Run after <see cref="MigrateAsSchemaOwnerAndInstallAsync"/>.</summary>
+    public static async Task ApplyProposedWorkerGrantsAsync(IContainer container, string database, string superuser)
+    {
+        var grants = await RunAsync(container, database, superuser, ProposedWorkerGrants);
+        Assert.True(grants.ExitCode == 0, $"The proposed Worker grants failed: {grants.Stderr}");
     }
 
     /// <summary>Gives a login role a random, test-only password (roles are created without one) and returns it.</summary>

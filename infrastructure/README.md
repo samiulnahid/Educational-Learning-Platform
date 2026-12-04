@@ -106,8 +106,9 @@ G1 S4b-1 (2026-12-04, uncommitted). The Worker never creates its schema. The pro
 3. `database/scripts/hangfire/install-hangfire-schema-v23.sql` with psql, as `lp_migrator`;
 4. the API (as `lp_api`), then the Worker (as `lp_worker`).
 
-> **Step 4 is blocked.** `lp_api` has no application-schema privileges, `lp_worker`'s exist only as a NON-FINAL test
-> proposal, and the identity that owns the application schemas and runs the migrations is not decided. These are G1-6
+> **Step 4 is blocked.** `lp_api` has no application-schema privileges, `lp_worker`'s exist only as a tested proposal
+> (`database/scripts/roles/grant-g1-6-worker.PROPOSED.sql`, G1-6a, PROPOSED / NOT APPROVED FOR DEPLOYMENT), and the
+> identity that owns the application schemas and runs the migrations is not decided. These are G1-6
 > and Deployment Readiness decisions. Do not grant application-schema privileges ad hoc. Details, prerequisites (among
 > them the TEMPORARY privilege the installer needs), hashes and failure recovery are in
 > `database/scripts/hangfire/README.md`. Requires PostgreSQL 16 or later (this Compose file runs 18.6).

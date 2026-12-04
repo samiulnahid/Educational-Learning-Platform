@@ -535,7 +535,8 @@ is not by itself a reason to purge; only the loss of any possible re-drive is.
 2. **Throttling values:** the per-recipient caps, the global send rate and their production tuning (G1-15).
 3. **Flow migration and `EmailSent` semantics** (G1-7), before slice S5.
 4. ~~**Package approval** (G1-18)~~: approved 2026-12-04 (§8.1.13).
-5. **Exact Worker grants** (G1-6), with the Deployment Readiness milestone and the backup/DR milestone.
+5. **Exact Worker grants** (G1-6), with the Deployment Readiness milestone and the backup/DR milestone. A tested
+   proposal exists (G1-6a, §8.1.14: PROPOSED / NOT APPROVED FOR DEPLOYMENT); the final grants are still open.
 6. **Priority values and scheduling** for security messages (G1-17).
 7. **Implementation authorization**, slice by slice.
 
@@ -1191,7 +1192,7 @@ real deployment, Docker Compose changes, secrets, OB-3, OB-17, S5–S7, a dashbo
 | Packaging | Option A: Hangfire.Core 1.8.25, Hangfire.NetCore 1.8.25 and Hangfire.PostgreSql 1.20.13 are normal references of Infrastructure; Newtonsoft.Json 13.0.4 lifts Hangfire.Core's floor (GHSA-5crp-9r3c-p9vr). The API therefore ships the assemblies but uses none of them. Option C rejected. No Hangfire.AspNetCore. |
 | Licences | LGPLv3 accepted conditionally for hosted SaaS (D-12): root `THIRD-PARTY-NOTICES.md`, `dependency-licences.md`; any binary distribution needs a separate review. |
 | Schema (G1-14) | Upstream embedded scripts v3…v23, verbatim except BOM/CRLF normalization, with provenance and hashes (D-1), in `database/scripts/hangfire/install-hangfire-schema-v23.sql`, run with psql as `lp_migrator` (D-2). The Worker runs with `PrepareSchemaIfNecessary = false`. |
-| Identities | `lp_schema_owner` (NOLOGIN, owns `hangfire`), `lp_migrator` (`SET` membership only, `INHERIT FALSE`), `lp_api` (no access to `hangfire`), `lp_worker` (`USAGE` plus table DML, `SELECT` only on the version table `schema`, and sequence `USAGE`; no DDL). Reviewed script `database/scripts/roles/provision-g1-s4b-roles.sql` (superuser only; refuses any state outside the role model), run only in Testcontainers (D-3). Outbox grants for tests are in a file labelled NON-FINAL; the final G1-6 grants stay with Deployment Readiness (D-4). |
+| Identities | `lp_schema_owner` (NOLOGIN, owns `hangfire`), `lp_migrator` (`SET` membership only, `INHERIT FALSE`), `lp_api` (no access to `hangfire`), `lp_worker` (`USAGE` plus table DML, `SELECT` only on the version table `schema`, and sequence `USAGE`; no DDL). Reviewed script `database/scripts/roles/provision-g1-s4b-roles.sql` (superuser only; refuses any state outside the role model), run only in Testcontainers (D-3). Outbox grants for tests are in a file labelled NON-FINAL; the final G1-6 grants stay with Deployment Readiness (D-4). Since G1-6a (§8.1.14) the tests use the PROPOSED least-privilege script instead; the NON-FINAL file is superseded. |
 | Server | `WorkerCount = 1` (D-5); `ShutdownTimeout = 120 s`, inside the existing 150 s host limit. Replica count is a deployment decision. |
 | Job | Recurring `notification-outbox-dispatch`, `Cron.Minutely()`, UTC, queue `default`, no arguments beyond the cancellation token. `[AutomaticRetry(Attempts = 0)]`: the outbox decides retries (G1-3). No `DisableConcurrentExecution`: overlap is safe through the outbox's claims. |
 | Failures | Hangfire job state stores only a fixed, sanitized exception (`OutboxDispatchCycleFailedException`, or `WorkerJobFailedException` for anything else that fails a job); logs carry exception types only, Hangfire's own logs included (D-6; remediation L5 below). Failed jobs are never purged automatically (D-7); alerting is OB-55. |
@@ -1364,6 +1365,212 @@ transport (§8.1.12); S5–S7. **Git state:** S4b-1 is committed as `1d5c341`; i
 `5e855bd`, `main` was pushed (`b248987..5e855bd`, normal fast-forward); the later documentation commit `b89cb65`
 (`docs: sync G1 S4b-1 post-push status`, parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`); N1 was
 then merged via PR #3 (merge commit `65fe8dc1af8de036beeec77fa8e045d268df45a6`), so local `main` and `origin/main` are both at `65fe8dc` and in sync.
+
+#### 8.1.14 G1-6a: the Worker's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-04 in the worktree on `feature/g1-6-worker-grants`, from `main` at `97b7830`; not committed)
+
+**Status.** The owner authorized G1-6a on 2026-12-04: design and test the Worker's minimum application-schema grants.
+The result is a **proposal**. `database/scripts/roles/grant-g1-6-worker.PROPOSED.sql` is labelled
+"PROPOSED / NOT APPROVED FOR DEPLOYMENT". It ran only in disposable Testcontainers databases, never on the Development
+database (D-11) or any real environment. Passing tests do not make it final: the final grants, ownership and migration
+responsibilities stay with M2 / Deployment Readiness. No package, configuration, Compose file or secret was changed.
+
+**Security hardening (owner-approved 2026-12-04, after the G1-6a security follow-up).** Three changes, nothing else:
+
+1. **The Worker no longer has any access to `password_hash`.** Migration `20261204150903_Identity_HasPassword` adds
+   `identity.users.has_password boolean NOT NULL GENERATED ALWAYS AS (password_hash IS NOT NULL AND password_hash <> '')
+   STORED`, mapped as the EF Core shadow property `HasPassword` (`ApplicationUserConfiguration`;
+   `ValueGeneratedOnAddOrUpdate`, never written by the application). `AccountTokenDispatchCheck` reads it through
+   `EF.Property<bool>(user, "HasPassword")`; the reset and invitation eligibility rules are unchanged. The proposed
+   script grants `SELECT (has_password)` instead of `SELECT (password_hash)`.
+   - Why a column and not an expression: PostgreSQL requires column `SELECT` for any column a statement references,
+     even only in a boolean expression or a `WHERE` clause (measured: 42501 in all three forms without the grant).
+   - Rejected alternatives: an owner-rights view (it works only through the owner's privileges), a `SECURITY DEFINER`
+     function, and dropping the `HasPassword` rule (today `has_password` and `email_confirmed` happen to coincide, but
+     nothing enforces it, and Student self-registration would break it).
+   - The migration rewrites `identity.users` under an exclusive lock while it runs (a stored generated column).
+   - **API impact (M1, recorded, not designed here):** EF Core reads `has_password` back after every insert or update
+     of a user (`RETURNING`), so the API's future database identity needs `SELECT (has_password)` on `identity.users`
+     in addition to whatever M1 grants it. The complete `lp_api` grant set is not designed or approved.
+2. **The roles script header** (`provision-g1-s4b-roles.sql`) now names the proposed script instead of the NON-FINAL
+   file (comment only).
+3. **The migration identity is tested.** The three Worker test fixtures (`WorkerHangfireApiFactory`,
+   `WorkerLocalizationApiFactory`, `WorkerGrantsApiFactory` and its template database) now run every EF Core migration
+   as `lp_migrator` with `SET ROLE lp_schema_owner` (Npgsql `Options=-c role=lp_schema_owner`) and the Hangfire
+   installer as `lp_migrator`, then the proposed script, with **no** ownership transfer. The only extra setup is a
+   test-only file (`test-only-schema-owner-database-privileges.sql`) giving `lp_schema_owner` `CREATE` on the database
+   and on schema `public` (the history table). `ContainersApiFactory` gained a `MigrateDatabaseAsync` hook (default: the
+   superuser, unchanged for every other test). The test-only ownership-transfer script is no longer used by any
+   fixture; it is kept (not deleted without approval).
+
+**Ownership and migration model (proposed; for design and the disposable tests).**
+
+- The NOLOGIN role `lp_schema_owner` owns every application schema and object (as it already owns `hangfire`).
+- `lp_api` and `lp_worker` own nothing and have no DDL. `lp_worker` has no membership in any role.
+- Schema changes (EF Core migrations) and the Hangfire install are made by a separate, privileged one-shot deployment
+  identity (`lp_migrator`, `SET ROLE lp_schema_owner`, `INHERIT FALSE`), never by the API or the Worker at runtime.
+- No default privileges for `lp_worker` outside `hangfire`: a new application table is never readable by the Worker
+  until it is granted explicitly.
+- In the Worker tests, the migrations and the Hangfire installer run exactly this way (`lp_migrator`, `SET ROLE
+  lp_schema_owner`); `lp_schema_owner` needs `CREATE` on the database and on schema `public` for it. The schema owner
+  then owns every application and Hangfire object and the migrations history (tested). A real deployment's migration
+  runner, credentials and per-environment setup are **not** built (M2; no Development database installer).
+- Hangfire needs no distinct owner and no extra grant (evidence: the S4b-1 storage, maintenance, schema-gate and
+  real-cycle tests pass unchanged with the new fixtures). Its privileges stay exactly as provisioned by
+  `provision-g1-s4b-roles.sql`; the proposed script verifies it does not change them.
+
+**Proposed grant inventory** (in addition to the unchanged Hangfire privileges). All grants are column-level; nothing
+is grantable. There is no INSERT, DELETE, TRUNCATE, REFERENCES, TRIGGER or CREATE anywhere.
+
+| Object | Privilege | Used by (Worker code) |
+|---|---|---|
+| database (current) | `CONNECT` (explicit, so the Worker still connects if PUBLIC's default is revoked later) | every connection |
+| schemas `platform`, `identity`, `notification` | `USAGE` | every statement below |
+| `platform.data_protection_keys` | `SELECT (id, friendly_name, xml)` | Data Protection key-ring load. **Measured:** the framework's EF Core repository runs `SELECT d.id, d.friendly_name, d.xml FROM platform.data_protection_keys`; with `xml` alone the key ring is unusable (42501, `KeyRingUnavailable`). |
+| `platform.languages` | `SELECT (code, english_name, native_name, is_enabled, sort_order)` | localization refresh (enabled languages, ordered) |
+| `platform.settings` | `SELECT (key, value)` | localization refresh (stored default language) |
+| `identity.account_tokens` | `SELECT (token_hash, purpose, user_id, consumed_at, expires_at)` | dispatch-time token check (`AccountTokenDispatchCheck`, one count) |
+| `identity.users` | `SELECT (id, is_deleted, email, full_name, preferred_language_code, role_id, status, suspended_until, email_confirmed, has_password)` | recipient lookup and eligibility (`AccountTokenDispatchCheck`); `has_password` is generated from `password_hash`, which is **not** granted |
+| `notification.outbox_messages` | `SELECT (id, status, kind, recipient_user_id, protected_payload, created_at, expires_at, next_attempt_at, lease_until, claim_id, attempts)` | `OutboxDispatchRepository`: every column a statement reads in `WHERE`, `RETURNING`, `SET` expressions and the backlog aggregate |
+| `notification.outbox_messages` | `UPDATE (status, protected_payload, next_attempt_at, lease_until, claim_id, attempts, status_changed_at)` | the sweep, attempt limit, claim (`FOR UPDATE SKIP LOCKED`), sent, close, dead-letter and both release statements. `status_changed_at` is write-only. Never written: `id`, `kind`, `recipient_user_id`, `created_at`, `expires_at`. |
+
+Worker database operations outside Hangfire, all covered: the localization refresh (two reads); the key-ring load; the
+token check (one count) and the recipient lookup (one projection); the outbox backlog read, expiry sweep, attempt
+limit, claim (takeover and Pending), mark sent, close, dead-letter and release (with and without a retry time); the
+PostgreSQL readiness check (`SELECT clock_timestamp()`, no table) and the Hangfire schema check (`pg_catalog` and
+`hangfire."schema"`, unchanged). The permission-catalog check and the cache-generation rotation are API-only and never
+run in the Worker. The Worker writes no audit records today.
+
+**The script fails closed.** It runs in one transaction, as a superuser, on PostgreSQL 16 or later. Before changing
+anything it refuses (with "nothing was changed" and each finding listed) when:
+
+- `lp_worker` has a privileged attribute or any membership, or owns anything;
+- a granted schema or table is missing or not owned by `lp_schema_owner`, or a granted column is missing;
+- `lp_worker` already has any privilege outside `hangfire` beyond the proposal (table-level grants, so the superseded
+  NON-FINAL grants are refused), a grant option, a function privilege or a default privilege;
+- PUBLIC has a privilege on an application schema (other than `USAGE` on `public`), table or column, or `CREATE` on
+  schema `public` or the database;
+- any `SECURITY DEFINER` function exists outside `pg_catalog` and `information_schema`.
+
+After granting it re-runs the checks and verifies every proposed privilege. A second run changes nothing.
+
+**Tests** (`WorkerGrantsTests`, new; disposable Testcontainers; the Worker connects as `lp_worker`, never a superuser):
+
+- **Inventory:** the exact column privileges; no table-level privilege outside `hangfire` for `lp_worker` or PUBLIC;
+  `USAGE` only on `hangfire`, `identity`, `notification`, `platform`; `CONNECT` only on the database; no `CREATE`
+  anywhere; no attribute, membership, ownership, function or default privilege.
+- **Migration identity:** every migration of the build is recorded in the history table, applied as `lp_migrator`
+  acting as `lp_schema_owner`; the NOLOGIN schema owner owns all seven schemas (with `hangfire`), every relation,
+  function and type in them and the history table; `lp_migrator`, `lp_api` and `lp_worker` own nothing;
+  `lp_migrator`'s membership is `SET` only (no `INHERIT`, no `ADMIN`); no `SECURITY DEFINER` function exists. For 11 DDL
+  statements (create schema, create table in four schemas, alter, drop column, drop table, create index, alter a Hangfire
+  table) and `SET ROLE lp_schema_owner`, `lp_api` and `lp_worker` are refused (42501); `lp_migrator` is refused every
+  DDL statement on its own and may only `SET ROLE`.
+- **`has_password`:** `lp_worker` reads it but has no privilege on `password_hash` (six read forms refused: the column,
+  a boolean over it, a `WHERE` filter, a `FILTER` aggregate, `SELECT *`, a whole-row reference). The flag is correct for
+  an account created with a password, an invited account, after accepting the invitation (EF Core reads the new value
+  back into the tracked entity), after a reset and after a password change (the hash changes, the flag stays true), for
+  `NULL` and `''`, and for every account in the database. Nobody can write it (428C9, superuser included). As
+  `lp_worker`, the dispatch check keeps the eligibility rules: reset only with a password and a confirmed email,
+  invitation only while pending (a password alone ends it).
+- **Positive:** every Worker operation above succeeds; each outbox statement changes exactly the rows it should
+  (including a fenced write after a takeover); a real dispatch cycle sends and purges the payload; all four readiness
+  checks are healthy.
+- **Necessity (46 cases):** each proposed privilege (43 column privileges and the 3 schema `USAGE`s) is revoked in
+  turn; at least one Worker operation is then refused with 42501. No proposed privilege is unused.
+- **Fail closed:**
+  - without `SELECT (has_password)` a cycle sends nothing, consumes no token and releases the message unchanged (stop
+    `Failure`);
+  - without `UPDATE (status_changed_at)` the cycle is refused (42501) before changing any column;
+  - without `SELECT (xml)` on the keys the key-ring readiness check is unhealthy and the cycle stops as
+    `KeyRingUnavailable` (nothing sent, attempt given back, payload kept).
+- **Negative (58 statements, each 42501, each inside a rolled-back transaction):**
+  - DDL: create schema, table, function or index; alter or drop a table; create a role;
+  - roles and server: `SET ROLE` to `lp_schema_owner`, `lp_api` or `lp_migrator`; `pg_read_file`; `COPY ... TO PROGRAM`;
+  - the outbox: INSERT, DELETE, TRUNCATE, `LOCK`; changing `id`, `kind`, `recipient_user_id`, `expires_at` or
+    `created_at`; reading `status_changed_at` or whole rows;
+  - identity: reading `password_hash` (directly, in a filter or in an expression), `security_stamp`, `phone_number`,
+    `normalized_email` or whole user rows; reading token `id` and
+    `created_at`; any write to users or tokens;
+  - platform: any write to settings, languages or keys; reading `settings.updated_by`;
+  - Hangfire beyond S4b-1: changing the version table, `TRUNCATE`, `ALTER`, `CREATE INDEX`, `DROP`;
+  - the migrations history.
+
+  Every other relation (all of `academic`, `content`, `audit` and the API-only `identity` tables) is unreadable, with no
+  column or table privilege. A `GRANT` issued by `lp_worker` gives nothing.
+- **Script refusals (19 unsafe starting states plus 3 facts):**
+  - the 19 starting states: table-level grant, extra column, `SELECT (password_hash)`, grant option, `USAGE` on `academic`, `CREATE` on a schema,
+    PUBLIC table or column privilege, PUBLIC `CREATE` on `public`, `CREATE` on the database, a default privilege, a
+    function privilege, a `SECURITY DEFINER` function, an object owned by `lp_worker`, a table or schema of another
+    owner, a missing column, `pg_read_all_data` membership, `CREATEDB`;
+  - the superseded NON-FINAL grants are refused;
+  - a non-superuser is refused;
+  - on the model state the script grants exactly the inventory, leaves the Hangfire privileges unchanged, and a second
+    run changes nothing.
+
+  Each refusal leaves `lp_worker`'s privileges unchanged.
+- **Known limitation, recorded as a test:** PUBLIC's database default still lets `lp_worker` create temporary tables.
+- **Changed existing tests:**
+  - `WorkerHangfireApiFactory` and `WorkerLocalizationApiFactory` now migrate as `lp_migrator` and apply the PROPOSED
+    grants instead of the NON-FINAL file;
+  - the N1 privilege test now checks each column exactly (only the readable columns; no table-wide SELECT, INSERT,
+    UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER), which is stricter than before;
+  - the N1 refused-read test revokes and restores exactly the proposed column grant.
+
+**Verification** (separate runs, disposable Testcontainers only):
+
+- `dotnet build -warnaserror`: 0 warnings, 0 errors.
+- `WorkerGrantsTests`: 134/134 (after fixing test-side defects and the measured key-ring columns).
+- Targeted Worker, Hangfire, installer, role and Worker-host suites: 230/230.
+- Unit tests: **978 passed, 0 failed, 0 skipped**.
+- Full integration suite: **1533 passed, 0 failed, 0 skipped** (13 m, exit 0; the previous 1399 plus the 134 new).
+
+**Verification after the security hardening (2026-12-04; separate runs, disposable Testcontainers only):**
+
+- `dotnet build -warnaserror`: 0 warnings, 0 errors.
+- Focused suites (filter `Notification|WorkerHost|AccountToken|Invitation|PasswordReset|ChangePassword|Bootstrap`):
+  **529 passed, 0 failed, 0 skipped**.
+- `WorkerGrantsTests`: 153 (134 + 19: the DDL theory's 11 cases, four new `has_password` facts, three forbidden
+  `password_hash` reads, one unsafe starting state; the old ownership fact replaced by the migration-identity fact).
+- `MigrationSafetyTests` inventory updated for the new migration (13 history rows; `has_password` generated and
+  `NOT NULL` after a rollback and re-apply and from the idempotent script).
+- Unit tests: **978 passed, 0 failed, 0 skipped**.
+- Full integration suite: **1552 passed, 0 failed, 0 skipped** (21 m 47 s, exit 0).
+
+**Remaining uncertainties and limits (not resolved; owner and M2 decisions):**
+
+1. ~~`identity.users.password_hash` is readable by the Worker~~: resolved by `has_password` (above).
+2. **PUBLIC defaults (proposed policy, NOT applied to any database or cluster).** Per application database:
+   - revoke `CONNECT` and `TEMPORARY` from PUBLIC;
+   - grant `CONNECT` explicitly to the approved login roles (`lp_migrator`, `lp_api`, `lp_worker`);
+   - grant `CREATE` and `TEMPORARY` only to the NOLOGIN `lp_schema_owner`, where required (reached only through
+     `lp_migrator`'s `SET ROLE`);
+   - runtime roles keep no `TEMPORARY` and no DDL.
+
+   A disposable experiment (G1-6a follow-up, outside the repository) applied exactly this: the migrations, the Hangfire
+   installer, the proposed script, the Hangfire runtime as `lp_worker` (enqueue, fetch, locks, writes, expiry,
+   aggregation) and the key-ring load all worked; `lp_api`, `lp_worker` and `lp_migrator` lost `TEMPORARY`. The tests
+   in this repository still run with PostgreSQL's defaults (a test records that `lp_worker` can create temporary tables).
+   **Open questions:** whether the migrations themselves need `TEMPORARY` (the installer does); the `CREATE` on schema
+   `public` that the EF Core history table needs (or moving the history table to its own schema, a code change);
+   whether the `postgres` maintenance database needs its own connection policy (PUBLIC can still connect to it; shown
+   in the experiment); whether PUBLIC `EXECUTE` on functions should be restricted further (no `SECURITY DEFINER`
+   function exists, and schema `USAGE` already blocks direct calls).
+3. **No row-level restriction.** The Worker can read every account's listed columns, every token's hash columns and
+   every `platform.settings` key.
+4. **Hangfire grants** are unchanged (DML on every Hangfire table except the version table). G1-6a did not evaluate
+   narrowing them per table.
+5. **The migration identity** is tested in disposable databases (above); a real deployment's migration runner,
+   credentials and environment setup are not built (M2).
+6. **Superuser required.** The script, like the S4b-1 role script, must run as a superuser. Managed PostgreSQL services
+   without a superuser were not considered.
+7. **Audit (OB-60):** when the Worker writes audit records, it will need further grants.
+8. **The API (M1)** still connects as a superuser in every test and in Compose; `lp_api`'s grants are not designed. It
+   will need at least `SELECT (has_password)` on `identity.users` (EF Core's read-back after saves).
+9. The NON-FINAL file is kept, marked superseded, and is used only to prove that the proposed script refuses it. The
+   test-only ownership-transfer script is unused and kept until its deletion is approved. The proposed script's header
+   still refers to "section 8.1.12" in two comments (it should be 8.1.14); it was not edited beyond the approved
+   `has_password` change.
+10. Per database: privileges are checked in the database the script runs in. Roles are cluster-wide.
 
 ## 9. C# Coding Conventions
 

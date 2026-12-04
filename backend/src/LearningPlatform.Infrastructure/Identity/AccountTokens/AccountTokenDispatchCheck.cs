@@ -7,6 +7,7 @@ using LearningPlatform.Application.Identity.PasswordReset;
 using LearningPlatform.Domain.Identity;
 using LearningPlatform.Infrastructure.Identity.Sessions;
 using LearningPlatform.Infrastructure.Persistence;
+using LearningPlatform.Infrastructure.Persistence.Configurations.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace LearningPlatform.Infrastructure.Identity.AccountTokens;
@@ -18,7 +19,8 @@ namespace LearningPlatform.Infrastructure.Identity.AccountTokens;
 /// <item>The token is current: <c>token_hash = SHA-256(token) AND purpose AND user_id AND consumed_at IS NULL AND
 /// expires_at &gt; now</c> (a superseded token has <c>consumed_at</c> set, approved Option A).</item>
 /// <item>The account still qualifies under the rules that issued the token: <see cref="PasswordResetEligibility"/> for a
-/// reset, <see cref="InvitationEligibility"/> for an invitation.</item>
+/// reset, <see cref="InvitationEligibility"/> for an invitation. Whether the account has a password is read from the
+/// generated <c>has_password</c> column (G1-6a), never from <c>password_hash</c>.</item>
 /// </list>
 /// The hash is cleared before returning, on every path.
 /// </summary>
@@ -66,7 +68,8 @@ internal sealed class AccountTokenDispatchCheck(AppDbContext db, TimeProvider ti
                     user.Status,
                     user.SuspendedUntil,
                     user.EmailConfirmed,
-                    HasPassword = user.PasswordHash != null && user.PasswordHash != string.Empty,
+                    // G1-6a: the generated flag, never the hash column (the Worker has no access to password_hash).
+                    HasPassword = EF.Property<bool>(user, ApplicationUserConfiguration.HasPasswordProperty),
                 })
                 .SingleOrDefaultAsync(cancellationToken);
             if (account?.Email is null)

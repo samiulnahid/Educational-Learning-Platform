@@ -12,8 +12,10 @@ with `PrepareSchemaIfNecessary = false`, and its startup gate refuses any other 
 
 > **Blocked (review finding M2, 2026-12-04).** Steps 1–3 are reviewed and tested in disposable containers. Step 4 cannot
 > run under this role model yet: `lp_api` has no privilege on any application schema, `lp_worker`'s application-schema
-> privileges exist only as the NON-FINAL test proposal, and nobody has decided which identity owns the application
-> schemas and runs the EF Core migrations. These are G1-6 and Deployment Readiness decisions. **Do not grant
+> privileges exist only as a tested proposal (`database/scripts/roles/grant-g1-6-worker.PROPOSED.sql`, G1-6a,
+> **PROPOSED / NOT APPROVED FOR DEPLOYMENT**; it supersedes the NON-FINAL test file), and the identity that owns the
+> application schemas and runs the EF Core migrations is proposed but not decided (`backend-architecture.md` §8.1.14).
+> These are G1-6 and Deployment Readiness decisions. **Do not grant
 > application-schema privileges ad hoc** to make step 4 work. Deploying the API and the Worker under these identities
 > stays blocked until those grants and responsibilities are defined and reviewed.
 

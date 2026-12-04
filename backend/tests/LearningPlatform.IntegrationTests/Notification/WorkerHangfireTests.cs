@@ -27,7 +27,9 @@ namespace LearningPlatform.IntegrationTests.Notification;
 
 /// <summary>
 /// G1 S4b-1: own PostgreSQL and Redis containers, migrated; the roles provisioned and the Hangfire schema installed with
-/// the reviewed scripts (psql, as in a deployment); the NON-FINAL test-only Worker grants applied. The Worker hosts run
+/// the reviewed scripts (psql, as in a deployment); the migrations run as lp_migrator with SET ROLE lp_schema_owner (the
+/// proposed G1-6a migration model) and the PROPOSED G1-6a Worker grants applied
+/// (database/scripts/roles/grant-g1-6-worker.PROPOSED.sql). The Worker hosts run
 /// as <c>lp_worker</c>; the API host (superuser, as every other integration test) creates accounts, keys and messages.
 /// </summary>
 public sealed class WorkerHangfireApiFactory : ContainersApiFactory
@@ -40,13 +42,14 @@ public sealed class WorkerHangfireApiFactory : ContainersApiFactory
         ? $"{redis.Hostname}:{redis.GetMappedPublicPort(6379)}"
         : ApiFactory.UnreachableRedis;
 
+    protected override Task MigrateDatabaseAsync() =>
+        HangfireScripts.MigrateAsSchemaOwnerAndInstallAsync(PostgresContainer, PostgresContainer.GetConnectionString(), Database);
+
     protected override async Task OnMigratedAsync()
     {
         var superuser = PostgresContainer.GetConnectionString();
         var user = new Npgsql.NpgsqlConnectionStringBuilder(superuser).Username!;
-        await HangfireScripts.ProvisionAndInstallAsync(PostgresContainer, Database, user);
-        var grants = await HangfireScripts.RunAsync(PostgresContainer, Database, user, HangfireScripts.TestOnlyWorkerGrants);
-        Assert.True(grants.ExitCode == 0, grants.Stderr);
+        await HangfireScripts.ApplyProposedWorkerGrantsAsync(PostgresContainer, Database, user);
         WorkerConnectionString = HangfireScripts.As(superuser, "lp_worker", HangfireScripts.SetTestPassword(superuser, "lp_worker"));
     }
 }
