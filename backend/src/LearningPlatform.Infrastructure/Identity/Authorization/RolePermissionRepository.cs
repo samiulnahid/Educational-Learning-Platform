@@ -15,13 +15,13 @@ internal sealed class RolePermissionRepository(AppDbContext db) : IRolePermissio
     {
         RequireTransaction();
 
-        // The role row is the lock of its mapping set (N3): a concurrent update of the same role waits here until
+        // The role's lock is the lock of its mapping set (N3): a concurrent update of the same role waits here until
         // this transaction ends. Different roles do not block each other. Only AcademicAdmin and Marketing reach this
-        // point, so it never takes the SuperAdmin role lock used by the bootstrap and user management.
-        var locked = await db.Database
-            .SqlQuery<Guid>($"SELECT id AS \"Value\" FROM identity.roles WHERE id = {roleId} FOR UPDATE")
-            .ToListAsync(cancellationToken);
-        return locked.Count == 1;
+        // point, so it never takes the SuperAdmin role lock used by the bootstrap and user management. An advisory lock
+        // (M1, D2: the API has no UPDATE on identity.roles); roles are never deleted, so the existence check after it
+        // stays true until the commit.
+        await AdvisoryLocks.LockRoleAsync(db, roleId, cancellationToken);
+        return await db.Set<Role>().AnyAsync(role => role.Id == roleId, cancellationToken);
     }
 
     public async Task<IReadOnlyList<string>> GetStoredCodesAsync(Guid roleId, CancellationToken cancellationToken = default)

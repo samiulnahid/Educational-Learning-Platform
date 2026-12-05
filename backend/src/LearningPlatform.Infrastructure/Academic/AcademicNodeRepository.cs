@@ -16,15 +16,14 @@ internal sealed class AcademicNodeRepository(AppDbContext db) : IAcademicNodeRep
     {
         RequireTransaction();
 
-        // The class row is the lock of its whole academic structure (subjects, chapters, topics, subtopics): concurrent
-        // academic writes of one class wait here until this transaction ends; other classes are not blocked. NO KEY
-        // UPDATE (not FOR UPDATE): it conflicts with itself, so academic writes stay serialized, but not with the
-        // KEY SHARE lock that inserting a row referencing the class by foreign key takes (S4's class assignments, new
-        // subjects), so those are never held up by an academic write (L1.2b, review L1). The class key never changes.
-        var locked = await db.Database
-            .SqlQuery<Guid>($"SELECT id AS \"Value\" FROM academic.classes WHERE id = {classId} FOR NO KEY UPDATE")
-            .ToListAsync(cancellationToken);
-        return locked.Count == 1;
+        // The class's lock is the lock of its whole academic structure (subjects, chapters, topics, subtopics) and of its
+        // content: concurrent writes of one class wait here until this transaction ends; other classes are not blocked.
+        // It conflicts only with itself, never with the KEY SHARE lock that inserting a row referencing the class by
+        // foreign key takes (S4's class assignments, new subjects), so those are never held up by an academic write
+        // (L1.2b, review L1). An advisory lock (M1, D2: the API has no UPDATE on academic.classes; the former FOR NO KEY
+        // UPDATE needed it). Classes are never deleted, so the existence check after it stays true until the commit.
+        await AdvisoryLocks.LockClassAsync(db, classId, cancellationToken);
+        return await db.Set<Class>().AnyAsync(schoolClass => schoolClass.Id == classId, cancellationToken);
     }
 
     public Task<Class?> GetClassAsync(Guid classId, CancellationToken cancellationToken = default) =>

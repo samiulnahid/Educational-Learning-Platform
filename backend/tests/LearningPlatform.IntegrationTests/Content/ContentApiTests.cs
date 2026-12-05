@@ -583,7 +583,7 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
                 var holding = await holder.BeginTransactionAsync();
                 try
                 {
-                    await using (var command = new NpgsqlCommand($"SELECT id FROM academic.classes WHERE id = '{Class6}' FOR NO KEY UPDATE", holder, holding))
+                    await using (var command = new NpgsqlCommand(TestAdvisoryLocks.Class(Class6), holder, holding))
                     {
                         await command.ExecuteNonQueryAsync();
                     }

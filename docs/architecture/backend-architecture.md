@@ -1600,13 +1600,190 @@ findings of the PR #5 review, nothing else:
 6. **Superuser required.** The script, like the S4b-1 role script, must run as a superuser. Managed PostgreSQL services
    without a superuser were not considered.
 7. **Audit (OB-60):** when the Worker writes audit records, it will need further grants.
-8. **The API (M1)** still connects as a superuser in every test and in Compose; `lp_api`'s grants are not designed. It
-   will need at least `SELECT (has_password)` on `identity.users` (EF Core's read-back after saves).
+8. **The API (M1)** still connects as a superuser in Compose. Its proposed least-privilege grants (M1b, including
+   `SELECT (has_password)` on `identity.users`) are in §8.1.15.
 9. The NON-FINAL file is kept, marked superseded, and is used only to prove that the proposed script refuses it. The
    draft test-only ownership-transfer script was removed (PR #5 follow-up, 2026-12-05); a future ownership transfer
    needs a separately reviewed, guarded deployment procedure. The proposed script's two "section 8.1.12" references
    were corrected to 8.1.14 (2026-12-04).
 10. Per database: privileges are checked in the database the script runs in. Roles are cluster-wide.
+
+#### 8.1.15 M1: the API's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; M1b implemented and verified 2026-12-05 in the worktree on `feature/m1-api-grants`, from `main` at `760f309`; not committed)
+
+The API runtime's database identity, `lp_api`, gets an explicit, column-level privilege set in
+`database/scripts/roles/grant-m1-api.PROPOSED.sql`. The script follows the G1-6a conventions (§8.1.14): it runs as a
+superuser in one transaction with `search_path` pinned to `pg_catalog`. It refuses any unexpected starting state and
+changes nothing when it does. It verifies the result afterwards and is idempotent. It never revokes anything and never
+changes PUBLIC defaults. **It is not approved for any real environment and contains no deployment procedure.** Nothing
+was applied to the Development or Production database. Compose still connects as `lp_app`.
+
+**Scope.** Only the API host's runtime. The SuperAdmin bootstrap and the two-factor reset command-line tools are
+excluded (D6): before they are enabled against a least-privilege database, they need a separate, narrowly scoped
+operator identity. Migrations stay with `lp_migrator` (`SET ROLE lp_schema_owner`), and the Worker keeps its own script.
+
+**Rules.**
+- Every grant is justified by a real API statement, never by an entity mapping alone.
+- SELECT covers every column a statement reads: WHERE, RETURNING, `ON CONFLICT` targets and conditions, SET expressions,
+  `EXCLUDED` references, and every column of an entity EF Core loads whole.
+- INSERT and UPDATE are granted only on the columns the API writes.
+- The only table-level privilege is DELETE, on ten tables.
+- Nothing else is granted: no TRUNCATE, REFERENCES, TRIGGER or CREATE, no sequence privilege, ownership, grant option,
+  default privilege or role membership.
+- There is no access to `hangfire`, `public.__ef_migrations_history`, `identity.user_claims` or `identity.user_logins`.
+
+**Inventory and justification** (exact column lists: the script and `ApiGrantsTests.ExpectedGroups`, which states the
+inventory independently):
+
+| Table | Privileges | Code path |
+|---|---|---|
+| `platform.data_protection_keys` | SELECT `id, friendly_name, xml`; INSERT `friendly_name, xml` | ASP.NET Core Data Protection's EF Core key repository (loads whole keys; inserts without the IDENTITY id) |
+| `platform.languages` | SELECT all 5 | Localization: the enabled languages |
+| `platform.settings` | SELECT `key, value, updated_at`; INSERT `key, value, updated_at, updated_by`; UPDATE `value, updated_at, updated_by` | The default-language seed (`ON CONFLICT DO NOTHING`); `CacheGenerationStore` read and rotation (`ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`: PostgreSQL requires SELECT on target columns read through `EXCLUDED`, hence `updated_at`, found by the `lp_api` suite run) |
+| `identity.users` | SELECT 32 columns (incl. `has_password`); INSERT all but `has_password`; UPDATE all but `id`, `has_password` | ASP.NET Core Identity's user store loads and rewrites the whole row (`Context.Update`); `has_password` is read back (generated) |
+| `identity.roles` | SELECT `id, name` | Role lookup by id/name. No UPDATE: the role lock is advisory (D2) |
+| `identity.permissions`, `permission_role_eligibility` | SELECT all | Permission catalogue, OB-59 eligibility checks |
+| `identity.role_permissions` | SELECT `role_id, permission_id, is_delegable`; INSERT `role_id, permission_id`; DELETE | S2.1 role mapping replace; `is_delegable` is generated and read back |
+| `identity.sessions` | SELECT/INSERT all 11; UPDATE `expires_at, last_seen_at, revoked_at, revoked_reason` | Session creation, sliding expiry, revocation |
+| `identity.refresh_tokens` | SELECT/INSERT all; UPDATE `consumed_at, replaced_by_id` | Rotation with atomic consumption |
+| `identity.account_tokens` | SELECT `token_hash, purpose, user_id, consumed_at, expires_at`; INSERT all 7; UPDATE `consumed_at` | Reset, verification and invitation tokens: issue, look up by hash, consume |
+| `identity.two_factor_challenges` | SELECT all but `created_at`; INSERT all 9; UPDATE `consumed_at` | Two-factor sign-in and enrolment challenges |
+| `identity.recovery_codes` | SELECT `user_id, code_hash, consumed_at`; INSERT all 5; UPDATE `consumed_at`; DELETE | Recovery code generation (replace) and consumption |
+| `identity.user_tokens` | SELECT/INSERT all 4; UPDATE `value`; DELETE | Identity's authenticator key (enrolment, reset) |
+| `identity.user_class_access` | SELECT/INSERT all 5; DELETE | Staff class scope (S2.2) |
+| `identity.student_class_access` | SELECT all 8; INSERT all but `role_id` (generated); UPDATE `approved_at, approved_by, revoked_at, revoked_by, status` | Student class approval and revocation (S4) |
+| `identity.student_profiles` | SELECT all 9; UPDATE `primary_class_id, updated_at, updated_by` | Primary class maintenance (S4). No INSERT and no `declared_class_id` write (D5; registration R adds them) |
+| `audit.audit_logs` | SELECT and INSERT all 13 | Audit writes in the same transaction; audit log reads (S2.3). No UPDATE, DELETE or TRUNCATE (D9) |
+| `academic.classes` | SELECT `id, grade` | Class lookup. No UPDATE: the class lock is advisory (D2) |
+| `academic.curriculum_editions` | SELECT all 14 | Edition lookup (read-only) |
+| `academic.subjects`, `chapters`, `topics`, `subtopics` | SELECT all + `xmin`; INSERT all but `xmin`; UPDATE lifecycle, order and audit columns, plus `code` on subjects | L1 hierarchy writes; `xmin` is EF Core's concurrency token; `UpdateSubjectHandler` renames a subject's code (found by the `lp_api` suite run). Parent, class and edition columns are never updated |
+| the four academic translation tables | SELECT all + `xmin`; INSERT all but `xmin`; UPDATE `name, description, updated_at, updated_by`; DELETE | L1 translations |
+| `academic.subject_groups` | SELECT/INSERT both columns; DELETE | Subject groups (Classes 9–12) |
+| `content.items` | SELECT all 15 + `xmin`; INSERT 11 columns; UPDATE `status, archived_by, archived_at, published_version_id` | Content items. UPDATE is also what the `FOR UPDATE` item lock and the version trigger's `FOR SHARE` need |
+| `content.versions` | SELECT all 24 + `xmin`; INSERT 7 columns; UPDATE 15 workflow columns | Version workflow (submit, review, publish, withdraw, archive) |
+| `content.version_decisions` | SELECT/INSERT all 7 | Review decisions (append-only) |
+| `content.text_note_translations` | SELECT all 6; INSERT `version_id, language_code, title, body, created_at`; UPDATE `title, body, updated_at`; DELETE | Draft text replace (`ON CONFLICT … DO UPDATE … WHERE`) |
+| `notification.outbox_messages` | SELECT `recipient_user_id, kind, status, created_at`; INSERT 12 columns; UPDATE `status, protected_payload, lease_until, claim_id, status_changed_at` | Queue and cancel only (`OutboxMessageRepository`); payloads and the Worker's schedule columns are never readable |
+
+The 10 table-level DELETE grants: the four academic translation tables, `academic.subject_groups`,
+`content.text_note_translations`, `identity.user_class_access`, `identity.role_permissions`, `identity.recovery_codes`,
+`identity.user_tokens`. The schema USAGE grants are on `platform`, `identity`, `audit`, `academic`, `content` and
+`notification`, plus database CONNECT.
+
+**Decisions as implemented.**
+- **D1 (`xmin`):** a column-level `SELECT (xmin)` works: reads, concurrency-checked updates and `RETURNING xmin`
+  succeed, and they fail with 42501 without it. **No table-level fallback was needed.** Other system columns (`ctid`,
+  `xmax`) stay refused.
+- **D2 (row locks → advisory locks):** a row lock needs UPDATE on the locked table, so the four lock sites on
+  `identity.roles` and `academic.classes` became transaction-scoped advisory locks (`Infrastructure/Persistence/AdvisoryLocks.cs`).
+  - The paths: `UserAccountService.LockAndCheckSuperAdminExistsAsync` (bootstrap),
+    `LockAndCountOtherActiveSuperAdminsAsync` (last-SuperAdmin guard), `RolePermissionRepository.LockRoleAsync`, and
+    `AcademicNodeRepository.LockClassAsync` (all L1 and content callers; `AcademicAnchors` delegates to it).
+  - The key is `pg_advisory_xact_lock(hashtextextended('<scope>:<uuid>', 0))`. The scope is a constant (`identity.roles`
+    or `academic.classes`) and the id is a parameter. This is the same form and keyspace as the existing
+    `identity.users.email:` lock, and each scope is a distinct prefix.
+  - The lock is taken only inside an open transaction (otherwise `InvalidOperationException`). The lock order is
+    unchanged: user row, then role; class, then item row.
+  - Roles and classes are never deleted, so the existence check after the lock stays valid.
+  - One behaviour differs: the former `FOR UPDATE` on a role row also conflicted with foreign-key KEY SHARE locks.
+    Neither guarantee depended on it, because new SuperAdmins come only from the bootstrap, which takes the lock. The
+    class lock already ignored KEY SHARE, as `FOR NO KEY UPDATE`.
+- **D3:** `platform.settings` UPDATE is accepted. Column grants cannot restrict which keys are written.
+- **D4:** Identity needs the secret-bearing columns (password hash, security stamp, token hashes, the protected TOTP
+  secret, recovery code hashes) because it issues, verifies and rewrites them. Nothing logs them.
+- **D5:** no INSERT on `identity.student_profiles`, no UPDATE of `declared_class_id`.
+- **D6:** the operator tools are out of scope (above).
+- **D7:** PUBLIC defaults are unchanged. The content triggers are SECURITY INVOKER: they read the academic tables, lock
+  items and versions `FOR SHARE`, and read whole item rows, all with `lp_api`'s rights. They call
+  `content.anchor_class_id` through PUBLIC's EXECUTE. The script refuses a database where `lp_api` cannot execute it.
+  PUBLIC's database `TEMPORARY` default still lets `lp_api` create temporary tables (tested, recorded).
+- **D9:** the audit log is append-only for `lp_api`. UPDATE and DELETE are refused (no privilege, plus the trigger) and
+  TRUNCATE is refused with 42501, with no new trigger or migration.
+
+**Tests.**
+- **`Security/ApiGrantsTests`** (own containers; the API host connects as `lp_api`):
+  - the exact inventory against an independent list, on every schema and system column, through the catalogues and
+    `has_*_privilege`;
+  - the ten DELETE grants are each necessary, and every other table refuses DELETE;
+  - sequences: none granted, and the IDENTITY insert needs none;
+  - `xmin` works and is necessary; the subject-code rename needs UPDATE on `code`;
+  - `ON CONFLICT`: each conflict-key, `EXCLUDED`, WHERE and SET column is necessary, and an unused column is not;
+  - generated-column read-back (`has_password`, `is_delegable`) is necessary;
+  - `user_claims` and `user_logins` are unreachable;
+  - the audit log is append-only;
+  - 72 forbidden statements are refused with 42501: writes (including parent, class, edition and translation-key
+    columns), deletes and TRUNCATE, row locks on roles and classes,
+    payload reads, Hangfire, the migration history, DDL and GRANT, and `SET ROLE` to the owner, migrator, Worker or
+    superuser;
+  - content triggers under `lp_api`, each revoked privilege showing what they need (including PUBLIC EXECUTE on
+    `anchor_class_id`), with a wrong anchor still refused (23514);
+  - outbox queue and cancel, verbatim, each column necessary;
+  - the running host is `current_user = lp_api` and a real sign-in works;
+  - the script: 27 unsafe starting states each refused with nothing changed, refusal of a non-superuser, idempotence,
+    coexistence with the Worker script in either order, and a hostile `search_path`.
+- **`Security/AdvisoryLockTests`** (production code paths resolved from the `lp_api` host):
+  - all three SuperAdmin role paths wait for the same key, written out independently in `TestAdvisoryLocks`;
+  - the repository's class lock and the content anchors' class lock share one key per class, while another class
+    proceeds;
+  - other roles, and the same uuid in the other scope, never block;
+  - the lock is held until the transaction ends and released by a rollback as by a commit (`pg_locks` empty);
+  - the lock cannot be taken outside a transaction;
+  - `lp_api` cannot take the former row locks (42501).
+- **The existing concurrency tests** (`AcademicConcurrencyTests`, `ContentApiTests`, `RolePermissionManagementTests`) now
+  hold the advisory lock, so a different key derivation would make them fail. The key-share theory keeps
+  `FOR UPDATE` / `FOR NO KEY UPDATE` as the historical control and adds the advisory case.
+- **The whole integration suite with the API as `lp_api`:** set `LP_TESTS_API_DATABASE_ROLE=lp_api`. Every
+  `ContainersApiFactory` then migrates as the schema owner, applies the proposed script and connects the host as
+  `lp_api`. Results and the classification of the remaining failures are below.
+
+**Verification results (2026-12-05; commands from `backend/`).**
+- `dotnet build -warnaserror`: 0 warnings, 0 errors.
+- `dotnet test tests/LearningPlatform.UnitTests`: 978 passed, 0 failed.
+- `dotnet test tests/LearningPlatform.IntegrationTests` (normal mode, the API as the container superuser): 1709 passed,
+  0 failed. This run predates the last change; the tests added afterwards (seven forbidden statements, the subject-code
+  test) and the script change were then verified in the focused run below.
+- Focused, with `LP_TESTS_API_DATABASE_ROLE=lp_api` (`ApiGrantsTests`, `AdvisoryLockTests`, `AcademicSubjectsApiTests`):
+  193 passed, 0 failed.
+- The whole integration suite with `LP_TESTS_API_DATABASE_ROLE=lp_api`: 1657 passed, 60 failed of 1717.
+  - **Two genuine gaps were found this way and fixed:** SELECT on `platform.settings.updated_at` (the `EXCLUDED` read)
+    and UPDATE on `academic.subjects.code` (the subject rename).
+  - **The 60 remaining failures are all non-API work done through the host's connection** and fail with 42501 by
+    design. No API request returns 500. They are:
+    - the Worker's dispatcher (`OutboxDispatcherTests` 22, `OutboxDispatcherConcurrencyTests` 8, one of them a timeout
+      after the denied claim);
+    - migrations up and down (`__ef_migrations_history`: `SessionStampMigrationTests` 5, `RolePermissionSchemaTests` 2,
+      `TwoFactorSchemaTests`, `MigrationSafetyTests`, and one each in `AcademicSchemaTests` and
+      `StudentDeclaredClassTests`);
+    - direct student-profile inserts by test helpers or direct SQL (D5: `StudentDeclaredClassTests` 7,
+      `ClassAccessSchemaTests` 8, `IdentitySchemaTests` 1);
+    - the delete-and-re-add of one translation key in one unit of work (`AcademicSchemaTests` 2);
+    - a test that deletes a setting directly (`LocalizationWithDatabaseTests` 1).
+
+**Limits.**
+1. **Not approved for deployment.** There is no deployment procedure, no credential handling and no connection-string
+   change. Compose and every environment are unchanged.
+2. Column grants cannot restrict rows (D3, and generally): `lp_api` can update any row in a column it may update. Row
+   rules stay in code, constraints and triggers.
+3. **Residual risk: `lp_api` can change any user's `role_id` and `status`.**
+   - **Why:** ASP.NET Core Identity's user store rewrites the complete user row on every save (`Context.Update`), so
+     `lp_api` needs UPDATE on every writable column of `identity.users`. Column-level grants cannot restrict which
+     rows, or which values, are written.
+   - **Impact:** a code defect or SQL injection running with `lp_api`'s privileges could promote any account to
+     SuperAdmin (`role_id`) or reactivate a Blocked, Suspended or Disabled account (`status`).
+   - **Current protection:** application code only. Only the bootstrap command assigns the SuperAdmin role, and
+     account-status changes go through the API's authorization and the last-active-SuperAdmin guard.
+   - **Not a database guarantee:** no constraint or trigger on `identity.users` prevents these writes.
+   - **Not a regression:** the API connects as a superuser today.
+   - **Not implemented in M1b:** a database-level guard (for example a trigger restricting role or status changes)
+     needs a separate owner decision.
+4. A new table or column is unreachable until it is granted explicitly. Every future migration that the API uses needs
+   a matching, reviewed change to the script and to `ApiGrantsTests.ExpectedGroups`.
+5. PUBLIC's defaults remain (D7).
+6. The operator tools need their own identity (D6).
+7. The `lp_api`-mode suite also exercises tests that do non-API work through the host's connection: migrations, the
+   Worker's dispatcher, direct student-profile inserts, a delete-and-re-add of one translation key in one unit of work
+   (EF Core turns it into an UPDATE of `created_at`/`created_by`, which no API handler does: delete-translation
+   endpoints remove one language per request), and a test that deletes a setting. These fail with 42501 by design and
+   are listed in the results above. No grant was added for them.
 
 ## 9. C# Coding Conventions
 

@@ -34,7 +34,7 @@ public sealed class AcademicConcurrencyTests(AcademicConcurrencyApiFactory facto
 
         await using var blocker = await OpenAsync();
         await using var transaction = await blocker.BeginTransactionAsync();
-        await ExecuteAsync(blocker, transaction, $"SELECT id FROM academic.classes WHERE id = '{Class6}' FOR NO KEY UPDATE");
+        await ExecuteAsync(blocker, transaction, TestAdvisoryLocks.Class(Class6));
 
         var waitingSubject = _api.SendAsync(HttpMethod.Post, $"/api/v1/academic/classes/{Class6}/subjects", admin, NewSubject("ENG"));
         await _api.WaitForLockWaiterAsync("academic.classes", Timeout, minimum: 1);
@@ -61,10 +61,13 @@ public sealed class AcademicConcurrencyTests(AcademicConcurrencyApiFactory facto
     }
 
     /// <summary>
-    /// Review L1: <c>FOR NO KEY UPDATE</c> (the academic lock) does not block an insert that only references the class by
-    /// foreign key, while <c>FOR UPDATE</c> (the former lock) would. The insert runs with a short lock timeout.
+    /// Review L1: the academic lock does not block an insert that only references the class by foreign key. The academic
+    /// lock is now a transaction-scoped advisory lock (M1, D2); the two row-lock modes stay as the record of the earlier
+    /// decision: <c>FOR NO KEY UPDATE</c> (the L1.2b lock) did not block it either, while <c>FOR UPDATE</c> (the lock before
+    /// it) would. The insert runs with a short lock timeout.
     /// </summary>
     [Theory]
+    [InlineData("ADVISORY", false)]
     [InlineData("FOR NO KEY UPDATE", false)]
     [InlineData("FOR UPDATE", true)]
     public async Task ForeignKeyInserts_AreNotBlockedByTheAcademicLockMode(string lockClause, bool blocked)
@@ -72,7 +75,9 @@ public sealed class AcademicConcurrencyTests(AcademicConcurrencyApiFactory facto
         _api.Reset();
         await using var holder = await OpenAsync();
         await using var holding = await holder.BeginTransactionAsync();
-        await ExecuteAsync(holder, holding, $"SELECT id FROM academic.classes WHERE id = '{Class6}' {lockClause}");
+        await ExecuteAsync(holder, holding, lockClause == "ADVISORY"
+            ? TestAdvisoryLocks.Class(Class6)
+            : $"SELECT id FROM academic.classes WHERE id = '{Class6}' {lockClause}");
 
         await using var inserter = await OpenAsync();
         await using var inserting = await inserter.BeginTransactionAsync();
@@ -95,9 +100,10 @@ public sealed class AcademicConcurrencyTests(AcademicConcurrencyApiFactory facto
 
     /// <summary>
     /// Review L2 (L1.2b.1), through the REAL repository path: an open transaction that inserted a row referencing the
-    /// class by foreign key holds <c>KEY SHARE</c> on the class row. The API's academic lock (<c>FOR NO KEY UPDATE</c>)
-    /// does not conflict with it, so subject and chapter writes of that class complete while it stays open (with the
-    /// former <c>FOR UPDATE</c> they would wait; the literal-SQL theory above shows that conflict).
+    /// class by foreign key holds <c>KEY SHARE</c> on the class row. The API's academic lock (an advisory lock since M1, D2;
+    /// <c>FOR NO KEY UPDATE</c> before) does not conflict with it, so subject and chapter writes of that class complete
+    /// while it stays open (with the former <c>FOR UPDATE</c> they would wait; the literal-SQL theory above shows that
+    /// conflict).
     /// </summary>
     [Fact]
     public async Task OpenForeignKeyInsert_HoldingKeyShare_DoesNotBlockTheApiAcademicLock()

@@ -30,6 +30,9 @@ internal static class HangfireScripts
     /// <summary>G1-6a: the PROPOSED (not approved for deployment) least-privilege grants of lp_worker outside schema hangfire.</summary>
     public static string ProposedWorkerGrants => Path.Combine(RepositoryRoot.Value, "database", "scripts", "roles", "grant-g1-6-worker.PROPOSED.sql");
 
+    /// <summary>M1: the PROPOSED (not approved for deployment) least-privilege grants of lp_api.</summary>
+    public static string ProposedApiGrants => Path.Combine(RepositoryRoot.Value, "database", "scripts", "roles", "grant-m1-api.PROPOSED.sql");
+
     /// <summary>Runs a SQL file with the container's psql, as <paramref name="user"/>, against <paramref name="database"/>.</summary>
     public static async Task<PsqlResult> RunAsync(IContainer container, string database, string user, string hostPath)
     {
@@ -85,6 +88,25 @@ internal static class HangfireScripts
         var grants = await RunAsync(container, database, superuser, ProposedWorkerGrants);
         Assert.True(grants.ExitCode == 0, $"The proposed Worker grants failed: {grants.Stderr}");
     }
+
+    /// <summary>M1: the PROPOSED API grants, as the container's superuser. Run after <see cref="MigrateAsSchemaOwnerAndInstallAsync"/>.</summary>
+    public static async Task ApplyProposedApiGrantsAsync(IContainer container, string database, string superuser)
+    {
+        var grants = await RunAsync(container, database, superuser, ProposedApiGrants);
+        Assert.True(grants.ExitCode == 0, $"The proposed API grants failed: {grants.Stderr}");
+    }
+
+    /// <summary>
+    /// M1: <c>lp_api</c> (a fresh test-only password) on the same server and database, WITH connection pooling (the API
+    /// host's connection string; <see cref="As"/> disables pooling for one-off probes).
+    /// </summary>
+    public static string ApiConnectionString(string superuserConnectionString, string database) =>
+        new NpgsqlConnectionStringBuilder(superuserConnectionString)
+        {
+            Database = database,
+            Username = "lp_api",
+            Password = SetTestPassword(superuserConnectionString, "lp_api"),
+        }.ConnectionString;
 
     /// <summary>Gives a login role a random, test-only password (roles are created without one) and returns it.</summary>
     public static string SetTestPassword(string superuserConnectionString, string role)

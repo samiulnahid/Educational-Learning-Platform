@@ -30,11 +30,9 @@ internal sealed class UserAccountService(
                 "The SuperAdmin check must run inside ITransactionRunner, so its row lock lasts until the commit.");
         }
 
-        // Row lock on the SuperAdmin role (security-zone §7): a concurrent caller waits here until
-        // this transaction ends, then sees the account it committed.
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT id FROM identity.roles WHERE id = {SystemRoles.SuperAdminId} FOR UPDATE",
-            cancellationToken);
+        // The SuperAdmin role's lock (security-zone §7): a concurrent caller waits here until this transaction ends, then
+        // sees the account it committed. An advisory lock (M1, D2: the API has no UPDATE on identity.roles).
+        await AdvisoryLocks.LockRoleAsync(db, SystemRoles.SuperAdminId, cancellationToken);
 
         // Any SuperAdmin counts, whatever its status or soft-deletion state (decision D9).
         return await db.Users.IgnoreQueryFilters().AnyAsync(user => user.RoleId == SystemRoles.SuperAdminId, cancellationToken);
@@ -204,10 +202,8 @@ internal sealed class UserAccountService(
     {
         RequireTransaction();
 
-        // The same row lock as the bootstrap (lock order: the target user's row first, then the role row).
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT id FROM identity.roles WHERE id = {SystemRoles.SuperAdminId} FOR UPDATE",
-            cancellationToken);
+        // The same SuperAdmin role lock as the bootstrap (lock order: the target user's row first, then the role lock).
+        await AdvisoryLocks.LockRoleAsync(db, SystemRoles.SuperAdminId, cancellationToken);
         return await db.Users.CountAsync(
             user => user.RoleId == SystemRoles.SuperAdminId
                 && user.Id != exceptUserId
