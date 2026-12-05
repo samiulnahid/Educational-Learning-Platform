@@ -13,9 +13,10 @@ public interface IAcademicAnchors
     Task<AcademicAnchorLocation?> LocateAsync(AcademicNodeKind? kind, Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The academic class lock (the same <c>FOR NO KEY UPDATE</c> row lock every L1 write takes first): writes that
-    /// depend on the visibility of academic items take it before any lock of their own, so L1 publish, unpublish,
-    /// archive and delete of the class and the dependent write run one after another. Inside a transaction only.
+    /// The academic class lock (the same transaction-scoped advisory lock every L1 write takes first;
+    /// backend-architecture.md section 8.1.15): writes that depend on the visibility of academic items take it before
+    /// any lock of their own (for content, before the item's row lock), so L1 publish, unpublish, archive and delete
+    /// of the class and the dependent write run one after another. Inside a transaction only.
     /// </summary>
     Task<bool> LockClassAsync(Guid classId, CancellationToken cancellationToken = default);
 

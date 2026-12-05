@@ -74,8 +74,8 @@ internal sealed class ChangeUserStatusRequestValidator : AbstractValidator<Chang
 /// applies the visibility rule (only SuperAdmin sees accounts, others get <c>404</c>) and
 /// <see cref="UserStatusPolicy"/>. One transaction with an explicit outcome, user row first:
 /// <list type="number">
-/// <item>Lock the target's row (<c>404</c> when unknown or deleted). For a SuperAdmin target, lock the SuperAdmin
-/// role row and refuse (last active SuperAdmin, or SuperAdmin protected).</item>
+/// <item>Lock the target's row (<c>404</c> when unknown or deleted). For a SuperAdmin target, then take the SuperAdmin
+/// role's advisory lock and refuse (last active SuperAdmin, or SuperAdmin protected).</item>
 /// <item>Stage the new status (reason cleared for <c>Active</c>). The security stamp is not changed.</item>
 /// <item>For any non-active result: supersede every outstanding account token of every purpose and revoke every
 /// session and refresh-token family (<c>account_status_changed</c>).</item>

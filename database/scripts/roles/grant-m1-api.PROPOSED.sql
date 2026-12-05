@@ -9,8 +9,11 @@
 --
 -- Scope: lp_api, the identity of the API's RUNTIME (HTTP requests and the hosted services the API starts). Not in
 -- scope (decision D6): the SuperAdmin bootstrap and the two-factor reset command-line tools. They are operator
--- operations and need their own, narrowly scoped identity and credential design before they are enabled anywhere;
--- they must not be run with lp_api's credentials. The Worker's grants are in grant-g1-6-worker.PROPOSED.sql.
+-- operations and need their own, narrowly scoped identity and credential design before they are enabled anywhere.
+-- This exclusion is OPERATIONAL ONLY: the tools run inside the API executable with the API's configured connection,
+-- and lp_api's grants below are sufficient for the SuperAdmin bootstrap to succeed. This script does not prevent
+-- running them as lp_api; database-enforced separation (an operator identity and a guard on identity.users.role_id)
+-- is an owner decision and is not implemented here. The Worker's grants are in grant-g1-6-worker.PROPOSED.sql.
 --
 -- Prerequisites (each is checked; the script refuses, changing nothing, when one is not met):
 --   * PostgreSQL 16 or later; run as a SUPERUSER connected to the target database, after the EF Core migrations

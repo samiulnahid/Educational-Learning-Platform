@@ -66,8 +66,8 @@ internal sealed class UpdateRolePermissionsRequestValidator : AbstractValidator<
 /// (<c>422 identity.role.permission_not_delegable</c>, also for <c>audit.read</c>, R1) and delegable to this role
 /// under the per-role policy (<c>422 identity.role.permission_not_delegable_to_role</c>, OB-59: for example
 /// <c>academic.manage</c> for Marketing). A refusal changes nothing.</item>
-/// <item>One transaction: lock the role's row, so concurrent updates of the role are serialized; read the stored
-/// set; compute the added and removed codes.</item>
+/// <item>One transaction: take the role's advisory lock, so concurrent updates of the role are serialized; read the
+/// stored set; compute the added and removed codes.</item>
 /// <item>Nothing to change (R4): roll back, so there is no write and no audit row; <c>200</c> with the current set.</item>
 /// <item>Otherwise stage the grants and removals and the audit event <c>identity.role_permissions_changed</c>
 /// (entity <c>role</c>, the added and removed codes) and commit them together.</item>

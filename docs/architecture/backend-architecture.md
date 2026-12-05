@@ -391,7 +391,7 @@ Approved design (2026-11-04), implemented from S1; full specification in [securi
   - Certificate references and passwords live in User Secrets or environment configuration, never in the repository.
   - API and Worker share one fixed application name.
   - Details: [security-zone.md](../modules/security-zone.md) §5.6.
-- **Lock order (S1.4–S1.6):** every use case that changes an account locks the user row first (`SELECT … FOR UPDATE`), then sessions, then tokens; the SuperAdmin role row is locked after the user row (status changes, admin session revocation) or alone (bootstrap). Refresh, logout and self-service session revocation lock only session rows (several in id order). Every operation that locks several sessions takes them in PostgreSQL's `uuid` order (`ORDER BY id` in the query, never .NET's `Guid` order, which differs), including sign-in and sign-out with two presented sessions through `ISessionStore.RevokeManyAsync` (S1.8; deterministic tests in `MultiSessionLockOrderTests`). This keeps sign-in, reset, invitations, status changes, session revocation and password changes free of deadlocks (concurrency tests in `PasswordResetTests`, `InvitationTests`, `UserStatusTests`, `MySessionsTests`, `AdminSessionRevokeTests`, `ChangePasswordTests`).
+- **Lock order (S1.4–S1.6):** every use case that changes an account locks the user row first (`SELECT … FOR UPDATE`), then sessions, then tokens; the SuperAdmin role lock is taken after the user row (status changes, admin session revocation) or alone (bootstrap); since M1 it is a transaction-scoped advisory lock, not a row lock on `identity.roles` (§8.1.15). Refresh, logout and self-service session revocation lock only session rows (several in id order). Every operation that locks several sessions takes them in PostgreSQL's `uuid` order (`ORDER BY id` in the query, never .NET's `Guid` order, which differs), including sign-in and sign-out with two presented sessions through `ISessionStore.RevokeManyAsync` (S1.8; deterministic tests in `MultiSessionLockOrderTests`). This keeps sign-in, reset, invitations, status changes, session revocation and password changes free of deadlocks (concurrency tests in `PasswordResetTests`, `InvitationTests`, `UserStatusTests`, `MySessionsTests`, `AdminSessionRevokeTests`, `ChangePasswordTests`).
 - **`IAppDbContext`** keeps its name (unit of work). Operations that write a user, a profile and an audit event atomically use `ITransactionRunner`, with Identity's store auto-save turned off (`NoAutoSaveUserStore`). `ExecuteAsync` commits on success and rolls back on an exception; `ExecuteWithOutcomeAsync` commits or rolls back by an explicit `TransactionOutcome` (S1.4c), so a use case can undo its work on an expected failure, e.g. a rejected password keeps a reset or invitation link usable.
 
 ### 7.9 Localization (implemented in F4)
@@ -1617,9 +1617,22 @@ changes nothing when it does. It verifies the result afterwards and is idempoten
 changes PUBLIC defaults. **It is not approved for any real environment and contains no deployment procedure.** Nothing
 was applied to the Development or Production database. Compose still connects as `lp_app`.
 
-**Scope.** Only the API host's runtime. The SuperAdmin bootstrap and the two-factor reset command-line tools are
-excluded (D6): before they are enabled against a least-privilege database, they need a separate, narrowly scoped
-operator identity. Migrations stay with `lp_migrator` (`SET ROLE lp_schema_owner`), and the Worker keeps its own script.
+**Scope.** Only the API host's runtime. Migrations stay with `lp_migrator` (`SET ROLE lp_schema_owner`), and the
+Worker keeps its own script.
+
+The SuperAdmin bootstrap and the two-factor reset command-line tools are excluded from the `lp_api` contract (D6), but
+**only by operating procedure; the database does not enforce it:**
+- **Same executable, same connection:** both tools run inside the API executable (`Program.cs`, the
+  `bootstrap-superadmin` and two-factor reset command modes) and use the API's configured
+  `ConnectionStrings:Postgres`. In a container whose API connection is `lp_api`, they connect as `lp_api`.
+- **The grants are sufficient:** `lp_api` has every privilege the SuperAdmin bootstrap uses (INSERT on
+  `identity.users` including `role_id`, the role advisory lock, audit INSERT), so the bootstrap succeeds.
+  `SuperAdminBootstrapConcurrencyTests.Command_ParallelRuns_CreateExactlyOneSuperAdmin` runs it in-process through
+  the API host and creates exactly one SuperAdmin; it passed in the `lp_api` suite mode.
+- **The script does not prevent operator-tool execution.** Running the tools only under a separate identity is a
+  procedure, not a database restriction.
+- **Database-enforced separation is not implemented by M1b.** It needs a separately designed, narrowly scoped operator
+  identity and a guard on `identity.users.role_id` (limit 3), and remains an owner decision.
 
 **Rules.**
 - Every grant is justified by a real API statement, never by an entity mapping alone.
@@ -1691,7 +1704,8 @@ The 10 table-level DELETE grants: the four academic translation tables, `academi
 - **D4:** Identity needs the secret-bearing columns (password hash, security stamp, token hashes, the protected TOTP
   secret, recovery code hashes) because it issues, verifies and rewrites them. Nothing logs them.
 - **D5:** no INSERT on `identity.student_profiles`, no UPDATE of `declared_class_id`.
-- **D6:** the operator tools are out of scope (above).
+- **D6:** the operator tools are out of the `lp_api` contract by procedure only (see Scope above): `lp_api`'s grants
+  are sufficient for the SuperAdmin bootstrap to succeed.
 - **D7:** PUBLIC defaults are unchanged. The content triggers are SECURITY INVOKER: they read the academic tables, lock
   items and versions `FOR SHARE`, and read whole item rows, all with `lp_api`'s rights. They call
   `content.anchor_class_id` through PUBLIC's EXECUTE. The script refuses a database where `lp_api` cannot execute it.
@@ -1763,22 +1777,48 @@ The 10 table-level DELETE grants: the four academic translation tables, `academi
    change. Compose and every environment are unchanged.
 2. Column grants cannot restrict rows (D3, and generally): `lp_api` can update any row in a column it may update. Row
    rules stay in code, constraints and triggers.
-3. **Residual risk: `lp_api` can change any user's `role_id` and `status`.**
-   - **Why:** ASP.NET Core Identity's user store rewrites the complete user row on every save (`Context.Update`), so
-     `lp_api` needs UPDATE on every writable column of `identity.users`. Column-level grants cannot restrict which
-     rows, or which values, are written.
-   - **Impact:** a code defect or SQL injection running with `lp_api`'s privileges could promote any account to
-     SuperAdmin (`role_id`) or reactivate a Blocked, Suspended or Disabled account (`status`).
-   - **Current protection:** application code only. Only the bootstrap command assigns the SuperAdmin role, and
-     account-status changes go through the API's authorization and the last-active-SuperAdmin guard.
-   - **Not a database guarantee:** no constraint or trigger on `identity.users` prevents these writes.
+3. **Residual risk: `lp_api` can write security-relevant rows that column grants cannot isolate.** Column-level
+   grants decide which columns `lp_api` may write, never which rows or values; they provide no row-level or
+   business-rule isolation. A code defect or SQL injection running with `lp_api`'s privileges could make any of the
+   writes below, within whatever the database's constraints still allow.
+   - **User role and status (`identity.users`).**
+     - **Why:** ASP.NET Core Identity's user store rewrites the complete user row on every save (`Context.Update`),
+       so `lp_api` needs UPDATE on every writable column.
+     - **Impact:** promote any account to SuperAdmin (`role_id`), or reactivate a Blocked, Suspended or Disabled
+       account (`status`).
+     - **Database:** no constraint or trigger prevents these writes.
+     - **Application safeguards:** only the bootstrap command assigns the SuperAdmin role (and it is excluded from
+       `lp_api` by procedure only; see Scope); account-status changes go through the API's authorization and the
+       last-active-SuperAdmin guard.
+   - **Student class access (`identity.student_class_access`, INSERT and UPDATE of `status`, `approved_*`,
+     `revoked_*`).**
+     - **Impact:** approve, or revoke, any Student's access to any class: approved class access is one of the two
+       checks for premium content.
+     - **Database:** rows can only belong to Student accounts (the generated `role_id` plus a composite foreign key to
+       `users (id, role_id)`), classes must be canonical, `status` must be Approved or Revoked, and the revocation
+       data must be consistent with it. Which Student and which class are not restricted.
+     - **Application safeguards:** the class-access endpoints' permission and scope checks and their audit events.
+   - **Staff class scope (`identity.user_class_access`, INSERT and DELETE).**
+     - **Impact:** add or remove any class for any AcademicAdmin or Marketing account, widening or narrowing what it
+       can manage.
+     - **Database:** only AcademicAdmin and Marketing rows (`ck_user_class_access_role_id`), and the stated role must
+       be the account's actual role (composite foreign key). Which account and which class are not restricted.
+     - **Application safeguards:** the permission and scope checks of the class-access endpoints, and their audit.
+   - **Role permission mappings (`identity.role_permissions`, INSERT and DELETE).**
+     - **Impact:** grant or remove any permission the policy allows for AcademicAdmin or Marketing.
+     - **Database:** only AcademicAdmin and Marketing rows, only delegable permissions, and only the role and
+       permission pairs in `permission_role_eligibility` (OB-59), all enforced by constraints and foreign keys. Within
+       those pairs, nothing restricts which mappings exist.
+     - **Application safeguards:** SuperAdmin-only role management, its validation, and its audit.
    - **Not a regression:** the API connects as a superuser today.
-   - **Not implemented in M1b:** a database-level guard (for example a trigger restricting role or status changes)
-     needs a separate owner decision.
+   - **Not implemented in M1b:** any database-level guard beyond the existing constraints (for example a trigger
+     restricting role or status changes, or a separately privileged path for entitlement writes) needs a separate
+     owner decision.
 4. A new table or column is unreachable until it is granted explicitly. Every future migration that the API uses needs
    a matching, reviewed change to the script and to `ApiGrantsTests.ExpectedGroups`.
 5. PUBLIC's defaults remain (D7).
-6. The operator tools need their own identity (D6).
+6. The operator tools need their own identity before database-enforced separation exists (D6); today their exclusion
+   from `lp_api` is procedural only (see Scope).
 7. The `lp_api`-mode suite also exercises tests that do non-API work through the host's connection: migrations, the
    Worker's dispatcher, direct student-profile inserts, a delete-and-re-add of one translation key in one unit of work
    (EF Core turns it into an UPDATE of `created_at`/`created_by`, which no API handler does: delete-translation

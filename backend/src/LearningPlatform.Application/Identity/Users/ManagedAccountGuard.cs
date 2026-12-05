@@ -32,8 +32,8 @@ public static class ManagedAccountGuard
     }
 
     /// <summary>
-    /// Locks the target's user row (then, for a SuperAdmin target, the SuperAdmin role row) and returns the account,
-    /// or the refusal. Must run inside <c>ITransactionRunner</c>.
+    /// Locks the target's user row (then, for a SuperAdmin target, takes the SuperAdmin role's advisory lock) and
+    /// returns the account, or the refusal. Must run inside <c>ITransactionRunner</c>.
     /// </summary>
     public static async Task<Result<StatusChangeAccount>> LockTargetAsync(IUserAccountService accounts, Guid targetUserId, CancellationToken cancellationToken)
     {

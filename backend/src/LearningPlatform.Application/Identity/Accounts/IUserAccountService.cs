@@ -11,9 +11,10 @@ namespace LearningPlatform.Application.Identity.Accounts;
 public interface IUserAccountService
 {
     /// <summary>
-    /// Locks the SuperAdmin role row until the current transaction ends, then reports whether any
-    /// account with the SuperAdmin role exists, whatever its status or soft-deletion state. The lock
-    /// serializes concurrent callers. Must run inside <c>ITransactionRunner</c>.
+    /// Takes the SuperAdmin role's transaction-scoped advisory lock (held until the current transaction ends;
+    /// backend-architecture.md section 8.1.15), then reports whether any account with the SuperAdmin role exists,
+    /// whatever its status or soft-deletion state. The lock serializes concurrent callers. Must run inside
+    /// <c>ITransactionRunner</c>.
     /// </summary>
     Task<bool> LockAndCheckSuperAdminExistsAsync(CancellationToken cancellationToken = default);
 
@@ -74,9 +75,9 @@ public interface IUserAccountService
     Task<StatusChangeAccount?> LockForStatusChangeAsync(Guid userId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Locks the SuperAdmin role row until the current transaction ends (the same lock the bootstrap takes), then
-    /// counts the other accounts with the SuperAdmin role that are active (not deleted, status <c>Active</c>).
-    /// Must run inside <c>ITransactionRunner</c>.
+    /// Takes the SuperAdmin role's transaction-scoped advisory lock (held until the current transaction ends; the same
+    /// lock the bootstrap takes; callers lock the target user's row first), then counts the other accounts with the
+    /// SuperAdmin role that are active (not deleted, status <c>Active</c>). Must run inside <c>ITransactionRunner</c>.
     /// </summary>
     Task<int> LockAndCountOtherActiveSuperAdminsAsync(Guid exceptUserId, CancellationToken cancellationToken = default);
 

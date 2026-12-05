@@ -66,8 +66,9 @@ not affected.
 - **Class scope:** every read and write resolves the item's class from the database and asks `IClassAccessService`
   (owned by Security); out of scope is the level's 404. The development implementation (every authenticated session
   sees every class) is replaced in S4.
-- **Concurrency:** one lock per class, `SELECT … FOR NO KEY UPDATE` on the class row, taken first in every academic
-  write transaction; every check on committed state follows it. Versions are PostgreSQL `xmin` as opaque strings.
+- **Concurrency:** one lock per class, taken first in every academic write transaction; every check on committed state
+  follows it. Since M1 (decision D2) it is a transaction-scoped advisory lock, not a row lock on `academic.classes`
+  (originally `SELECT … FOR NO KEY UPDATE` on the class row; `backend-architecture.md` §8.1.15). Versions are PostgreSQL `xmin` as opaque strings.
 - **Audit:** the ten `academic.*` actions are written in the same transaction as the change; failures and no-ops write
   nothing.
 - **No Redis cache** in L1 (decision B4); student browsing and its cache come after S4.

@@ -22,10 +22,11 @@ namespace LearningPlatform.Application.Academic;
 public interface IAcademicNodeRepository
 {
     /// <summary>
-    /// Locks the class row (<c>SELECT … FOR NO KEY UPDATE</c>) until the transaction ends; <c>false</c> when it does not
-    /// exist. It is the one lock of every academic write of the class (subjects and everything below them): those
-    /// writes run one after another, while inserts elsewhere that only reference the class by foreign key (for example
-    /// S4's class assignments) are not blocked, because <c>NO KEY UPDATE</c> does not conflict with their
+    /// Takes the class's transaction-scoped advisory lock, held until the transaction ends (M1, decision D2;
+    /// backend-architecture.md section 8.1.15: no row lock on <c>academic.classes</c>); <c>false</c> when the class
+    /// does not exist. It is the one lock of every academic write of the class (subjects and everything below them):
+    /// those writes run one after another, while inserts elsewhere that only reference the class by foreign key (for
+    /// example S4's class assignments) are not blocked, because the advisory lock does not conflict with their
     /// <c>KEY SHARE</c> lock (L1.2b, review L1).
     /// </summary>
     Task<bool> LockClassAsync(Guid classId, CancellationToken cancellationToken = default);
