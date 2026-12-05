@@ -10,29 +10,41 @@ with `PrepareSchemaIfNecessary = false`, and its startup gate refuses any other 
 
 ## Deployment order
 
-> **Blocked (review finding M2, 2026-12-04).** Steps 1–3 are reviewed and tested in disposable containers. Step 4 cannot
-> run under this role model yet: `lp_api` has no privilege on any application schema, `lp_worker`'s application-schema
-> privileges exist only as a tested proposal (`database/scripts/roles/grant-g1-6-worker.PROPOSED.sql`, G1-6a,
-> **PROPOSED / NOT APPROVED FOR DEPLOYMENT**; it supersedes the NON-FINAL test file), and the identity that owns the
-> application schemas and runs the EF Core migrations is proposed but not decided (`backend-architecture.md` §8.1.14).
-> These are G1-6 and Deployment Readiness decisions. **Do not grant
-> application-schema privileges ad hoc** to make step 4 work. Deploying the API and the Worker under these identities
-> stays blocked until those grants and responsibilities are defined and reviewed.
+> **Blocked (review finding M2, 2026-12-04).** Every step below was run **only** in disposable Testcontainers databases.
+> Steps 1 and 4 are reviewed artifacts. Step 2 exists only as a test-only file and the per-database privilege policy is
+> an open decision; step 3's migration identity is proposed and tested but not decided, and no migration runner exists;
+> step 5 is a tested proposal (`database/scripts/roles/grant-g1-6-worker.PROPOSED.sql`, G1-6a, **PROPOSED / NOT APPROVED
+> FOR DEPLOYMENT**; it supersedes the NON-FINAL test file). Step 6 cannot run under this role model yet: `lp_api` has no
+> privilege on any application schema (M1). Details: `backend-architecture.md` §8.1.14. These are G1-6 and Deployment
+> Readiness decisions. **Do not grant application-schema privileges ad hoc** to make step 6 work. Deploying the API and
+> the Worker under these identities stays blocked until those grants and responsibilities are defined and reviewed.
 
-1. EF Core migrations (existing step; the migrating identity under this role model is still undecided, see above).
-2. `database/scripts/roles/provision-g1-s4b-roles.sql`, as a **superuser** (a non-superuser is refused). It creates the
+This is the order the integration tests execute (`HangfireTestSupport.MigrateAsSchemaOwnerAndInstallAsync`, then
+`HangfireTestSupport.ApplyProposedWorkerGrantsAsync`). An earlier version of this list put the EF Core migrations first;
+that cannot work when they run as `lp_migrator`, which step 1 creates.
+
+1. `database/scripts/roles/provision-g1-s4b-roles.sql`, as a **superuser** (a non-superuser is refused). It creates the
    identities with no passwords and the empty schema `hangfire` owned by `lp_schema_owner`, and refuses, changing
    nothing, any existing state outside the role model (memberships, ADMIN or INHERIT options, privileges, default
    privileges, attributes, ownership). Credentials are set out of band.
-3. This installer, as `lp_migrator`:
+2. `CREATE` on the database and on schema `public` (the EF Core history table `public.__ef_migrations_history`) for
+   `lp_schema_owner`, as a superuser. The tests use a test-only file
+   (`backend/tests/LearningPlatform.IntegrationTests/Notification/Sql/test-only-schema-owner-database-privileges.sql`);
+   there is **no** reviewed deployment script for this step.
+3. The EF Core migrations, as `lp_migrator` acting as `lp_schema_owner` (`SET ROLE lp_schema_owner`; the tests set it
+   through the Npgsql connection option `-c role=lp_schema_owner`), so every application object belongs to the schema
+   owner. Proposed (G1-6a), not decided.
+4. This installer, as `lp_migrator`:
 
    ```sh
    psql -X -v ON_ERROR_STOP=1 -d <database> -U lp_migrator -f install-hangfire-schema-v23.sql
    ```
 
    Do **not** add `--single-transaction`: the script manages its own transaction.
-4. The API (as `lp_api`, or another identity without `USAGE` on `hangfire`), then the Worker (as `lp_worker`).
-   **Blocked**, see above. The Worker refuses to start, with exit code 1, unless step 3 has produced exactly version 23.
+5. `database/scripts/roles/grant-g1-6-worker.PROPOSED.sql`, as a **superuser**: the Worker's application-schema
+   grants. **PROPOSED / NOT APPROVED FOR DEPLOYMENT.**
+6. The API (as `lp_api`, or another identity without `USAGE` on `hangfire`), then the Worker (as `lp_worker`).
+   **Blocked**, see above. The Worker refuses to start, with exit code 1, unless step 4 has produced exactly version 23.
 
 ### Prerequisites
 
@@ -42,7 +54,7 @@ with `PrepareSchemaIfNecessary = false`, and its startup gate refuses any other 
   default. A hardened database that revokes it from PUBLIC makes the installer fail at that view, before its
   transaction, changing nothing. This record does not grant it: whether the approved deployment model revokes
   TEMPORARY from PUBLIC is a Deployment Readiness decision.
-- The role provisioning (step 2) in the same database: privileges and default privileges are per database.
+- The role provisioning (step 1) in the same database: privileges and default privileges are per database.
 
 ## Security boundary: Hangfire storage executes code (review finding I1)
 

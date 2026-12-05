@@ -52,6 +52,10 @@ SET client_min_messages = warning;
 -- One transaction: a refused precheck or a failed verification leaves no grant behind (psql stops at the error and
 -- the open transaction is rolled back).
 BEGIN;
+-- Resolve every unqualified function, operator and type from pg_catalog only, whatever the session's search_path (a
+-- hostile schema earlier in the path cannot redirect them). Every relation this script reads is schema-qualified or a
+-- CTE; LOCAL ends with the transaction.
+SET LOCAL search_path = pg_catalog;
 
 DO $environment$
 BEGIN

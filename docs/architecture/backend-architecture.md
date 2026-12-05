@@ -1366,7 +1366,7 @@ transport (§8.1.12); S5–S7. **Git state:** S4b-1 is committed as `1d5c341`; i
 (`docs: sync G1 S4b-1 post-push status`, parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`); N1 was
 then merged via PR #3 (merge commit `65fe8dc1af8de036beeec77fa8e045d268df45a6`), so local `main` and `origin/main` are both at `65fe8dc` and in sync.
 
-#### 8.1.14 G1-6a: the Worker's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-04 in the worktree on `feature/g1-6-worker-grants`, from `main` at `97b7830`; committed as `f9ecdff` and pushed to `origin/feature/g1-6-worker-grants`; no pull request, not merged)
+#### 8.1.14 G1-6a: the Worker's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-04 in the worktree on `feature/g1-6-worker-grants`, from `main` at `97b7830`; committed as `f9ecdff` and pushed to `origin/feature/g1-6-worker-grants`; PR #5 open and awaiting review, not merged)
 
 **Status.** The owner authorized G1-6a on 2026-12-04: design and test the Worker's minimum application-schema grants.
 The result is a **proposal**. `database/scripts/roles/grant-g1-6-worker.PROPOSED.sql` is labelled
@@ -1377,8 +1377,8 @@ responsibilities stay with M2 / Deployment Readiness. No package, configuration,
 **Source control (2026-12-04).** Committed on `feature/g1-6-worker-grants` as
 `f9ecdff39042ba99d71eff7729a83af097542f41` (`feat(security): enforce least-privilege worker database access`, parent
 `97b7830`), followed by the status documentation commit `af8c02a56df67472e5caef1aed1c9a4fea4001f3` (parent `f9ecdff`),
-each with the owner's authorization. Both are pushed to `origin/feature/g1-6-worker-grants` (the remote branch was last verified at `af8c02a` before this documentation update). No
-pull request yet, not merged into `main`, not deployed. The Worker grant script remains PROPOSED / NOT APPROVED FOR
+each with the owner's authorization. Both are pushed to `origin/feature/g1-6-worker-grants` (the remote branch was last verified at `af8c02a` before this documentation update). PR #5
+(base `main`, head `feature/g1-6-worker-grants`) is open and awaiting review (as of 2026-12-05); not approved, not merged into `main`, not deployed. The Worker grant script remains PROPOSED / NOT APPROVED FOR
 DEPLOYMENT. The migration
 `Identity_HasPassword` is not applied to the Development database. The `lp_api` grants (M1), a production migration
 runner and the remaining deployment decisions are still open.
@@ -1408,8 +1408,8 @@ runner and the remaining deployment decisions are still open.
    installer as `lp_migrator`, then the proposed script, with **no** ownership transfer. The only extra setup is a
    test-only file (`test-only-schema-owner-database-privileges.sql`) giving `lp_schema_owner` `CREATE` on the database
    and on schema `public` (the history table). `ContainersApiFactory` gained a `MigrateDatabaseAsync` hook (default: the
-   superuser, unchanged for every other test). The test-only ownership-transfer script is no longer used by any
-   fixture; it is kept (not deleted without approval).
+   superuser, unchanged for every other test). The draft test-only ownership-transfer script this replaced was removed
+   in the PR #5 review follow-up (2026-12-05, below).
 
 **Ownership and migration model (proposed; for design and the disposable tests).**
 
@@ -1545,6 +1545,33 @@ After granting it re-runs the checks and verifies every proposed privilege. A se
 - Unit tests: **978 passed, 0 failed, 0 skipped**.
 - Full integration suite: **1552 passed, 0 failed, 0 skipped** (21 m 47 s, exit 0).
 
+**PR #5 security-review follow-up (owner-approved 2026-12-05; implemented and verified; not committed).** Three low
+findings of the PR #5 review, nothing else:
+
+- **L1, deployment order.** `database/scripts/hangfire/README.md` and `infrastructure/README.md` now list the order the
+  tests execute (`HangfireTestSupport.MigrateAsSchemaOwnerAndInstallAsync`, then `ApplyProposedWorkerGrantsAsync`): the
+  roles script; `CREATE` on the database and on schema `public` for `lp_schema_owner` (test-only file, no reviewed
+  deployment script); the EF Core migrations as `lp_migrator` with `SET ROLE lp_schema_owner`; the Hangfire installer;
+  the proposed grant script; then the API and the Worker (still blocked). The earlier list put the migrations before
+  the roles script that creates `lp_migrator`. No step is approved for the Development database or any real environment.
+- **L3, `search_path`.** The proposed script runs `SET LOCAL search_path = pg_catalog;` right after `BEGIN`: every
+  unqualified function, operator and type then resolves from `pg_catalog` (every relation it reads is schema-qualified or
+  a CTE), and the setting ends with the transaction. New test
+  `TheProposedScript_IgnoresAHostileSessionSearchPath_AndStillGrantsExactlyTheInventory`: a hostile schema ahead of
+  `pg_catalog` (the database's default `search_path`) shadows `current_setting(text)` and `current_database()`; a copy of
+  the script without the line is redirected and fails; the real script completes and grants exactly the inventory. The
+  grant set, refusals, transaction behaviour and ownership checks are unchanged.
+- **L2, removed draft.** `test-only-adopt-application-ownership.sql` and its helper `HangfireScripts.TestOnlyAdoptOwnership`
+  are removed (no callers; added in `f9ecdff`, never used by a committed fixture; kept in git history). They are not
+  replaced: adopting the objects of a database migrated by another identity would need a separately reviewed, guarded
+  deployment procedure (M2).
+- **Verification:** `WorkerGrantsTests` **154 passed**, 0 failed (153 + 1); the Notification, WorkerHost, MigrationSafety and
+  Hangfire suites **388 passed**, 0 failed, 0 skipped; `dotnet build -warnaserror` 0 warnings, 0 errors. **The full
+  integration suite and the unit tests were not rerun after these changes**; the 1552/1552 result verifies the earlier
+  state only. Disposable Testcontainers only; no
+  Development or Production database change; the grant script remains PROPOSED / NOT APPROVED FOR DEPLOYMENT; no
+  deployment authorization is implied.
+
 **Remaining uncertainties and limits (not resolved; owner and M2 decisions):**
 
 1. ~~`identity.users.password_hash` is readable by the Worker~~: resolved by `has_password` (above).
@@ -1576,9 +1603,9 @@ After granting it re-runs the checks and verifies every proposed privilege. A se
 8. **The API (M1)** still connects as a superuser in every test and in Compose; `lp_api`'s grants are not designed. It
    will need at least `SELECT (has_password)` on `identity.users` (EF Core's read-back after saves).
 9. The NON-FINAL file is kept, marked superseded, and is used only to prove that the proposed script refuses it. The
-   test-only ownership-transfer script is unused and kept until its deletion is approved. The proposed script's header
-   still refers to "section 8.1.12" in two comments (it should be 8.1.14); it was not edited beyond the approved
-   `has_password` change.
+   draft test-only ownership-transfer script was removed (PR #5 follow-up, 2026-12-05); a future ownership transfer
+   needs a separately reviewed, guarded deployment procedure. The proposed script's two "section 8.1.12" references
+   were corrected to 8.1.14 (2026-12-04).
 10. Per database: privileges are checked in the database the script runs in. Roles are cluster-wide.
 
 ## 9. C# Coding Conventions

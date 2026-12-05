@@ -916,6 +916,76 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             || entry.StartsWith("default ", StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task TheProposedScript_IgnoresAHostileSessionSearchPath_AndStillGrantsExactlyTheInventory()
+    {
+        const string pinned = "SET LOCAL search_path = pg_catalog;";
+        const string hijacked = "hostile search_path reached";
+        var script = await File.ReadAllTextAsync(HangfireScripts.ProposedWorkerGrants);
+        Assert.Contains("BEGIN;", script, StringComparison.Ordinal);
+        Assert.True(
+            script.IndexOf(pinned, StringComparison.Ordinal) > script.IndexOf("BEGIN;", StringComparison.Ordinal)
+            && script.IndexOf(pinned, StringComparison.Ordinal) < script.IndexOf("DO $environment$", StringComparison.Ordinal),
+            "the script pins search_path right after BEGIN, before its first statement");
+
+        var database = CopyOfTemplate();
+        // No pooling: every check below is a new session, so it sees (or no longer sees) the database's search_path.
+        var copy = new TestDatabase(new NpgsqlConnectionStringBuilder(HangfireScripts.ForDatabase(factory.PostgresConnectionString, database))
+        {
+            Pooling = false,
+        }.ConnectionString);
+        var unpinned = Path.Combine(Path.GetTempPath(), $"g16-unpinned-{Guid.NewGuid():N}.sql");
+        var probe = Path.Combine(Path.GetTempPath(), $"g16-probe-{Guid.NewGuid():N}.sql");
+        try
+        {
+            var before = copy.Column(LpWorkerAclSnapshot);
+
+            // A hostile schema ahead of pg_catalog shadows two built-ins the script calls unqualified, with exactly
+            // pg_catalog's signatures, and becomes the default search_path of every new session in this database.
+            copy.Execute($"""
+                CREATE SCHEMA hostile;
+                CREATE FUNCTION hostile.current_setting(text) RETURNS text LANGUAGE plpgsql
+                    AS $f$ BEGIN RAISE EXCEPTION '{hijacked}: current_setting'; END $f$;
+                CREATE FUNCTION hostile.current_database() RETURNS name LANGUAGE plpgsql
+                    AS $f$ BEGIN RAISE EXCEPTION '{hijacked}: current_database'; END $f$;
+                ALTER DATABASE {database} SET search_path = hostile, pg_catalog, public;
+                """);
+
+            // Control: the trap works in a plain session.
+            await File.WriteAllTextAsync(probe, "SELECT current_database();\n");
+            var control = await HangfireScripts.RunAsync(factory.PostgresContainer, database, factory.Superuser, probe);
+            Assert.True(control.ExitCode != 0, "the hostile search_path is not in effect");
+            Assert.Contains(hijacked, control.Stderr, StringComparison.Ordinal);
+
+            // Without the pinned search_path the script would call the hostile functions (and changes nothing).
+            await File.WriteAllTextAsync(unpinned, script.Replace(pinned, "-- (removed for the test)", StringComparison.Ordinal));
+            var unprotected = await HangfireScripts.RunAsync(factory.PostgresContainer, database, factory.Superuser, unpinned);
+            Assert.True(unprotected.ExitCode != 0, "the unpinned copy was not redirected");
+            Assert.Contains(hijacked, unprotected.Stderr, StringComparison.Ordinal);
+
+            // The real script ignores the hostile path and completes.
+            var run = await HangfireScripts.RunAsync(factory.PostgresContainer, database, factory.Superuser, HangfireScripts.ProposedWorkerGrants);
+            Assert.True(run.ExitCode == 0, run.Stderr);
+            Assert.DoesNotContain(hijacked, run.Stderr, StringComparison.Ordinal);
+
+            // SET LOCAL ended with the transaction; with the database default removed, inspect the result normally.
+            copy.Execute($"ALTER DATABASE {database} RESET search_path");
+            Assert.Equal(ExpectedColumnPrivileges.Order(StringComparer.Ordinal), copy.Column(LpWorkerColumnPrivileges).Order(StringComparer.Ordinal));
+            var after = copy.Column(LpWorkerAclSnapshot);
+            Assert.Equal(
+                ["db CONNECT", "schema identity USAGE", "schema notification USAGE", "schema platform USAGE"],
+                after.Except(before).Where(entry => !entry.StartsWith("col ", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList());
+            Assert.Empty(before.Except(after)); // nothing removed
+            Assert.Equal("false", copy.Single("SELECT has_schema_privilege('lp_worker', 'hostile', 'USAGE')::text"));
+        }
+        finally
+        {
+            File.Delete(unpinned);
+            File.Delete(probe);
+            DropDatabase(database);
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private sealed record Seed(Guid UserId, string Email, Guid MessageId, string Token);

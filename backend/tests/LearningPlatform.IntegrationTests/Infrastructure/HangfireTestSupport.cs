@@ -30,13 +30,6 @@ internal static class HangfireScripts
     /// <summary>G1-6a: the PROPOSED (not approved for deployment) least-privilege grants of lp_worker outside schema hangfire.</summary>
     public static string ProposedWorkerGrants => Path.Combine(RepositoryRoot.Value, "database", "scripts", "roles", "grant-g1-6-worker.PROPOSED.sql");
 
-    /// <summary>
-    /// G1-6a, test only: hands objects migrated by the superuser to lp_schema_owner. No fixture uses it since the Worker
-    /// fixtures migrate as lp_migrator (<see cref="MigrateAsSchemaOwnerAndInstallAsync"/>).
-    /// </summary>
-    public static string TestOnlyAdoptOwnership => Path.Combine(
-        RepositoryRoot.Value, "backend", "tests", "LearningPlatform.IntegrationTests", "Notification", "Sql", "test-only-adopt-application-ownership.sql");
-
     /// <summary>Runs a SQL file with the container's psql, as <paramref name="user"/>, against <paramref name="database"/>.</summary>
     public static async Task<PsqlResult> RunAsync(IContainer container, string database, string user, string hostPath)
     {
