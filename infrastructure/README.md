@@ -97,17 +97,26 @@ docker compose -f infrastructure/docker/compose.yaml --env-file .env --profile t
 
 ## Hangfire schema (deployment order)
 
-G1 S4b-1 (2026-12-04, uncommitted). The Worker never creates its schema. The proposed deployment order:
+G1 S4b-1 (2026-12-04, uncommitted). The Worker never creates its schema. The proposed deployment order, as the
+integration tests execute it (G1-6a; an earlier version listed the EF Core migrations first, which cannot work when they
+run as `lp_migrator`, created in step 1):
 
-1. the EF Core migrations;
-2. `database/scripts/roles/provision-g1-s4b-roles.sql` as a **superuser** (identities `lp_schema_owner`,
+1. `database/scripts/roles/provision-g1-s4b-roles.sql` as a **superuser** (identities `lp_schema_owner`,
    `lp_migrator`, `lp_api`, `lp_worker`, without passwords; credentials are set out of band). It refuses any existing
    state outside the role model;
-3. `database/scripts/hangfire/install-hangfire-schema-v23.sql` with psql, as `lp_migrator`;
-4. the API (as `lp_api`), then the Worker (as `lp_worker`).
+2. `CREATE` on the database and on schema `public` for `lp_schema_owner`, as a superuser (test-only file in the
+   integration tests; **no** reviewed deployment script);
+3. the EF Core migrations, as `lp_migrator` with `SET ROLE lp_schema_owner` (proposed, not decided; no migration
+   runner exists);
+4. `database/scripts/hangfire/install-hangfire-schema-v23.sql` with psql, as `lp_migrator`;
+5. `database/scripts/roles/grant-g1-6-worker.PROPOSED.sql` as a **superuser** (PROPOSED / NOT APPROVED FOR
+   DEPLOYMENT);
+6. the API (as `lp_api`), then the Worker (as `lp_worker`).
 
-> **Step 4 is blocked.** `lp_api` has no application-schema privileges, `lp_worker`'s exist only as a NON-FINAL test
-> proposal, and the identity that owns the application schemas and runs the migrations is not decided. These are G1-6
+> **Step 6 is blocked**, and no step is approved for the Development database or any real environment (D-11; every
+> step ran only in disposable Testcontainers databases). `lp_api` has no application-schema privileges, `lp_worker`'s exist only as a tested
+> proposal (`database/scripts/roles/grant-g1-6-worker.PROPOSED.sql`, G1-6a, PROPOSED / NOT APPROVED FOR DEPLOYMENT),
+> and the identity that owns the application schemas and runs the migrations is not decided. These are G1-6
 > and Deployment Readiness decisions. Do not grant application-schema privileges ad hoc. Details, prerequisites (among
 > them the TEMPORARY privilege the installer needs), hashes and failure recovery are in
 > `database/scripts/hangfire/README.md`. Requires PostgreSQL 16 or later (this Compose file runs 18.6).

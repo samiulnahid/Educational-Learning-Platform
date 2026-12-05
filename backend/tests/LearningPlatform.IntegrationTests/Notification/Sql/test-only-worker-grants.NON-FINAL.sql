@@ -1,6 +1,10 @@
 -- =====================================================================================================================
 -- NON-FINAL. TEST ONLY. NOT A GRANT LIST FOR ANY ENVIRONMENT.
 -- =====================================================================================================================
+-- SUPERSEDED (G1-6a, 2026-12-04): no test fixture applies this file any more. The Worker tests use the PROPOSED
+-- least-privilege grants in database/scripts/roles/grant-g1-6-worker.PROPOSED.sql (backend-architecture.md section
+-- 8.1.14). This file is kept only so a test can prove that the proposed script refuses a database that has it.
+-- =====================================================================================================================
 -- G1 S4b-1, owner decision D-4: a minimal proposal of the Worker's grants OUTSIDE the Hangfire schema, used only so the
 -- integration tests can run the whole Worker host as lp_worker in disposable Testcontainers databases. The final G1-6
 -- grants (Worker database identity) belong to the Deployment Readiness milestone and need their own review and

@@ -12,8 +12,10 @@ namespace LearningPlatform.IntegrationTests.Notification;
 
 /// <summary>
 /// G1 finding N1: the Worker's localization refresh only reads. As in <see cref="WorkerHangfireApiFactory"/>, the roles
-/// are provisioned and the NON-FINAL test-only Worker grants applied (USAGE on schema <c>platform</c>, SELECT on
-/// <c>platform.settings</c> and <c>platform.languages</c>, no INSERT, UPDATE or DELETE). In addition, this fixture's API
+/// are provisioned, the migrations run as lp_migrator (SET ROLE lp_schema_owner) and the PROPOSED G1-6a Worker grants
+/// applied (for localization: USAGE on schema <c>platform</c> and
+/// column-level SELECT on <c>platform.settings (key, value)</c> and <c>platform.languages (code, english_name,
+/// native_name, is_enabled, sort_order)</c>; no INSERT, UPDATE or DELETE). In addition, this fixture's API
 /// host has no background localization refresh at all (review finding L2): the setting is seeded once, by the explicit
 /// refresh in <see cref="ContainersApiFactory.InitializeAsync"/>, which completes before any test runs, so a test that
 /// removes the setting can never be raced by the API re-creating it. The API's seeding is tested separately
@@ -25,13 +27,14 @@ public sealed class WorkerLocalizationApiFactory : ContainersApiFactory
 
     public string WorkerConnectionString { get; private set; } = string.Empty;
 
+    protected override Task MigrateDatabaseAsync() => HangfireScripts.MigrateAsSchemaOwnerAndInstallAsync(
+        PostgresContainer, PostgresContainer.GetConnectionString(), WorkerHangfireApiFactory.Database);
+
     protected override async Task OnMigratedAsync()
     {
         var superuser = PostgresContainer.GetConnectionString();
         var user = new Npgsql.NpgsqlConnectionStringBuilder(superuser).Username!;
-        await HangfireScripts.ProvisionAndInstallAsync(PostgresContainer, WorkerHangfireApiFactory.Database, user);
-        var grants = await HangfireScripts.RunAsync(PostgresContainer, WorkerHangfireApiFactory.Database, user, HangfireScripts.TestOnlyWorkerGrants);
-        Assert.True(grants.ExitCode == 0, grants.Stderr);
+        await HangfireScripts.ApplyProposedWorkerGrantsAsync(PostgresContainer, WorkerHangfireApiFactory.Database, user);
         WorkerConnectionString = HangfireScripts.As(superuser, "lp_worker", HangfireScripts.SetTestPassword(superuser, "lp_worker"));
     }
 
@@ -62,13 +65,32 @@ public sealed class WorkerLocalizationRefreshTests(WorkerLocalizationApiFactory 
     private const string Key = PlatformSettingKeys.DefaultLanguage;
     private readonly TestDatabase _db = new(factory.PostgresConnectionString);
 
+    /// <summary>The localization columns the Worker reads (G1-6a: column-level SELECT, nothing else).</summary>
+    private static readonly Dictionary<string, string[]> ReadableColumns = new()
+    {
+        ["platform.settings"] = ["key", "value"],
+        ["platform.languages"] = ["code", "english_name", "native_name", "is_enabled", "sort_order"],
+    };
+
     [Fact]
     public void TheTestWorkerIdentity_CanOnlyReadTheLocalizationTables()
     {
-        foreach (var table in new[] { "platform.settings", "platform.languages" })
+        foreach (var (table, readable) in ReadableColumns)
         {
-            Assert.Equal("True", _db.Single($"SELECT has_table_privilege('lp_worker', '{table}', 'SELECT')"));
-            foreach (var privilege in new[] { "INSERT", "UPDATE", "DELETE", "TRUNCATE" })
+            // Exactly the readable columns, column by column (G1-6a); every other column of the table is unreadable.
+            var columns = _db.Column($"SELECT attname FROM pg_attribute WHERE attrelid = '{table}'::regclass AND attnum > 0 AND NOT attisdropped");
+            Assert.Subset(columns.ToHashSet(), readable.ToHashSet()); // every readable column exists
+            foreach (var column in columns)
+            {
+                Assert.Equal(
+                    readable.Contains(column) ? "True" : "False",
+                    _db.Single($"SELECT has_column_privilege('lp_worker', '{table}', '{column}', 'SELECT')"));
+                Assert.Equal("False", _db.Single($"SELECT has_column_privilege('lp_worker', '{table}', '{column}', 'INSERT')"));
+                Assert.Equal("False", _db.Single($"SELECT has_column_privilege('lp_worker', '{table}', '{column}', 'UPDATE')"));
+            }
+
+            // No table-wide privilege of any kind (SELECT included: it is granted per column only).
+            foreach (var privilege in new[] { "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER" })
             {
                 Assert.Equal("False", _db.Single($"SELECT has_table_privilege('lp_worker', '{table}', '{privilege}')"));
             }
@@ -128,7 +150,7 @@ public sealed class WorkerLocalizationRefreshTests(WorkerLocalizationApiFactory 
     [Fact]
     public async Task TheWorkerRefresh_WhenTheDatabaseRefusesTheRead_KeepsItsSettings_AndLogsOnlyTheSanitizedSummary()
     {
-        _db.Execute("REVOKE SELECT ON platform.settings FROM lp_worker");
+        _db.Execute("REVOKE SELECT (key, value) ON platform.settings FROM lp_worker"); // exactly the proposed grant
         try
         {
             var logs = new CapturingLogs();
@@ -146,7 +168,7 @@ public sealed class WorkerLocalizationRefreshTests(WorkerLocalizationApiFactory 
         }
         finally
         {
-            _db.Execute("GRANT SELECT ON platform.settings TO lp_worker");
+            _db.Execute("GRANT SELECT (key, value) ON platform.settings TO lp_worker"); // restored exactly as proposed
         }
     }
 

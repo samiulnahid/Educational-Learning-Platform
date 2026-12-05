@@ -66,7 +66,7 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
 
         // Migrate before the host starts (Services starts it): the API never migrates by itself, and its startup
         // check (S2.1b, R5) refuses to start against a database whose permission catalog is missing.
-        await MigrateAsync(_postgres.GetConnectionString());
+        await MigrateDatabaseAsync();
         await OnMigratedAsync();
 
         // Seed the default-language setting and load the settings now, instead of waiting for the background refresh.
@@ -88,6 +88,12 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     /// and install the Hangfire schema here, through the reviewed scripts).
     /// </summary>
     protected virtual Task OnMigratedAsync() => Task.CompletedTask;
+
+    /// <summary>
+    /// Applies the migrations before the host starts: by default as the container's superuser. The G1-6a Worker fixtures
+    /// override it to migrate as <c>lp_migrator</c> with <c>SET ROLE lp_schema_owner</c> (the proposed migration model).
+    /// </summary>
+    protected virtual Task MigrateDatabaseAsync() => MigrateAsync(_postgres.GetConnectionString());
 
     /// <summary>The PostgreSQL container, for tests that run the reviewed SQL scripts with its own <c>psql</c>.</summary>
     public PostgreSqlContainer PostgresContainer => _postgres;

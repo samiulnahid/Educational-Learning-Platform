@@ -7,9 +7,9 @@
 -- separate, explicit owner approval (Deployment Readiness milestone).
 --
 -- Scope (D-4): the four identities and the Hangfire schema's permissions only. The application-schema grants of
--- lp_api and lp_worker (G1-6) are NOT here: they belong to the Deployment Readiness milestone. The integration tests
--- use a separate, explicitly non-final proposal for the Worker's
--- (backend/tests/LearningPlatform.IntegrationTests/Notification/Sql/test-only-worker-grants.NON-FINAL.sql).
+-- lp_api and lp_worker (G1-6) are NOT here. The Worker's are PROPOSED (not approved for deployment) in
+-- database/scripts/roles/grant-g1-6-worker.PROPOSED.sql (G1-6a), which supersedes the earlier test-only
+-- NON-FINAL file; lp_api's (M1) are not designed yet. Final grants belong to Deployment Readiness.
 --
 -- Run as a SUPERUSER, connected to the target database, before the Hangfire installer. A non-superuser is refused:
 -- creating the schema with AUTHORIZATION lp_schema_owner needs SET membership in it, and a CREATEROLE administrator
