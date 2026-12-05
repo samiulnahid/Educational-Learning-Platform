@@ -277,7 +277,9 @@ Permissions (staff) and scope (classes) stay independent, as do scope and entitl
   - **OB-58 (open):** a distributed rate limiter before public launch (today: per instance, D14).
   - **OB-59 (approved and implemented 2026-11-19):** a per-role permission delegation policy. Academic structure permissions (and future content author, review and publish permissions) go to AcademicAdmin only; Marketing receives only its explicitly defined marketing permissions (`marketing.manage`); `users.read` and `users.manage-status` go to AcademicAdmin only; SuperAdmin's authority is unchanged. Enforced by the database (`identity.permission_role_eligibility` plus a composite foreign key), the API (`422 identity.role.permission_not_delegable_to_role`), the startup check and the Roles page. Existing forbidden grants make the migration fail and stop. Details: [security-zone.md](../modules/security-zone.md) §7.
   - **OB-60 (open):** how background jobs appear as the actor in audit events (system actor type and job id).
-- **OB-61 (open, recorded 2026-11-28):** the file-storage approach and provider for content assets, outside video;
-  [content-governance.md](../modules/content-governance.md) §6. No provider is selected; it is decided before L2.
+- **OB-61 (decided by the owner 2026-12-05; part 1 implemented, not committed):** S3-compatible object storage with
+  Cloudflare R2 as the target, behind one storage interface with a private local-disk backend for development and
+  tests; downloads only through the API (authorized per request, streamed); PDF, PNG, JPEG and WebP up to 25 MB, type
+  detected from the file's bytes. [content-governance.md](../modules/content-governance.md) §6.
 
 Each module document lists its own decisions with options and a recommendation.

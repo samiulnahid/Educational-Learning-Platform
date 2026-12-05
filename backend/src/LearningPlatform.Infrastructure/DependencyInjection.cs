@@ -93,6 +93,10 @@ public static class DependencyInjection
         services.AddScoped<Application.Content.IContentReadQueries, Content.ContentReadQueries>();
         services.AddScoped<IAcademicReferenceCheck, Content.ContentAcademicReferenceCheck>();
 
+        // OB-61: content assets and their private file storage (section FileStorage; unconfigured means unavailable).
+        services.AddScoped<Application.Content.Assets.IContentAssetRepository, Content.ContentAssetRepository>();
+        Storage.FileStorageOptions.Register(services, configuration);
+
         // G1 Email Outbox, S1: outbox persistence and the purpose-bound token payload protection (no flow uses it yet).
         // The recipient row lock is Identity's (module boundary): Notification never queries identity.users itself.
         services.AddScoped<Application.Identity.Accounts.IAccountRowLock, Identity.Users.AccountRowLock>();

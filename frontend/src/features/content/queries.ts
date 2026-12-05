@@ -6,7 +6,9 @@ import {
   type AnchorKind,
   archiveItem,
   createTextNote,
+  assetDownloadPath,
   createVersion,
+  deleteAsset,
   getItem,
   listItems,
   requestRevision,
@@ -14,11 +16,12 @@ import {
   runVersionOperation,
   saveDraft,
   type TranslationInput,
+  uploadAsset,
   type VersionOperation,
   type WithdrawalCategory,
   withdrawVersion,
 } from "@/features/content/api";
-import { apiClient } from "@/lib/api/client";
+import { apiClient, apiUploader, apiUrl, type UploadProgress } from "@/lib/api/client";
 
 /**
  * Content data in the browser (C0). Mutations are never retried automatically. After every write,
@@ -150,3 +153,66 @@ export const useArchiveItem = () =>
   useContentMutation((variables: { itemId: string; version: string }) =>
     archiveItem(apiClient, variables.itemId, variables.version),
   );
+
+// ---------------------------------------------------------------- files of a version (OB-61)
+
+/**
+ * A file change does not change any token or list, so only the item is reloaded afterwards (whatever the outcome:
+ * a refused upload may mean the version changed elsewhere).
+ */
+function useItemMutation<TVariables extends { itemId: string }, TResult>(
+  mutationFn: (variables: TVariables) => Promise<TResult>,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSettled: (_result, _error, variables) =>
+      queryClient.invalidateQueries({ queryKey: contentKeys.item(variables.itemId) }),
+  });
+}
+
+export const useUploadAsset = () =>
+  useItemMutation(
+    (variables: {
+      itemId: string;
+      versionId: string;
+      file: File;
+      onProgress?: (progress: UploadProgress) => void;
+      signal?: AbortSignal;
+    }) =>
+      uploadAsset(apiUploader, variables.itemId, variables.versionId, variables.file, {
+        onProgress: variables.onProgress,
+        signal: variables.signal,
+      }),
+  );
+
+export const useDeleteAsset = () =>
+  useItemMutation((variables: { itemId: string; versionId: string; assetId: string }) =>
+    deleteAsset(apiClient, variables.itemId, variables.versionId, variables.assetId),
+  );
+
+/**
+ * Downloads a file: first the item is read again (metadata only; this also renews an expired session and confirms the
+ * caller may still see the version and the file is still there), then the browser follows the file's URL itself and
+ * saves the attachment, so the bytes never pass through page memory. Resolves to `false` when the file is gone.
+ */
+export function useDownloadAsset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (variables: { itemId: string; versionId: string; assetId: string }) => {
+      const detail = await getItem(apiClient, variables.itemId);
+      queryClient.setQueryData(contentKeys.item(variables.itemId), detail);
+      const present = detail.versions.some(
+        (version) =>
+          version.id === variables.versionId &&
+          version.assets.some((asset) => asset.id === variables.assetId),
+      );
+      if (present) {
+        window.location.assign(
+          apiUrl(assetDownloadPath(variables.itemId, variables.versionId, variables.assetId)),
+        );
+      }
+      return present;
+    },
+  });
+}

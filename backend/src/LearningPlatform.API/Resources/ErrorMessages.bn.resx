@@ -457,4 +457,40 @@
   <data name="content.translation.required_language.detail" xml:space="preserve">
     <value>জমা দেওয়ার আগে সংস্করণটিতে প্ল্যাটফর্মের ডিফল্ট ভাষায় শিরোনাম ও মূল লেখা থাকতে হবে।</value>
   </data>
+  <data name="content.asset.not_found.title" xml:space="preserve">
+    <value>ফাইল পাওয়া যায়নি</value>
+  </data>
+  <data name="content.asset.not_found.detail" xml:space="preserve">
+    <value>ফাইলটি পাওয়া যায়নি।</value>
+  </data>
+  <data name="content.asset.invalid_upload.title" xml:space="preserve">
+    <value>অবৈধ আপলোড</value>
+  </data>
+  <data name="content.asset.invalid_upload.detail" xml:space="preserve">
+    <value>"file" নামের একটি multipart ফর্ম ফিল্ডে ঠিক একটি খালি নয় এমন ফাইল পাঠান।</value>
+  </data>
+  <data name="content.asset.unsupported_type.title" xml:space="preserve">
+    <value>অসমর্থিত ফাইল</value>
+  </data>
+  <data name="content.asset.unsupported_type.detail" xml:space="preserve">
+    <value>শুধু PDF, PNG, JPEG ও WebP ফাইল গ্রহণ করা হয়, এবং ফাইলের বিষয়বস্তু তার এক্সটেনশনের সঙ্গে মিলতে হবে।</value>
+  </data>
+  <data name="content.asset.too_large.title" xml:space="preserve">
+    <value>ফাইল অনেক বড়</value>
+  </data>
+  <data name="content.asset.too_large.detail" xml:space="preserve">
+    <value>ফাইলটি 25 MB-এর চেয়ে বড়।</value>
+  </data>
+  <data name="content.asset.storage_unavailable.title" xml:space="preserve">
+    <value>ফাইল সংরক্ষণ অনুপলব্ধ</value>
+  </data>
+  <data name="content.asset.storage_unavailable.detail" xml:space="preserve">
+    <value>ফাইল সংরক্ষণ এখন উপলব্ধ নয়। পরে আবার চেষ্টা করুন।</value>
+  </data>
+  <data name="content.asset.limit_reached.title" xml:space="preserve">
+    <value>অনেক বেশি ফাইল</value>
+  </data>
+  <data name="content.asset.limit_reached.detail" xml:space="preserve">
+    <value>একটি সংস্করণে সর্বোচ্চ 20টি ফাইল রাখা যায়। নতুন ফাইল যোগ করার আগে একটি ফাইল সরান।</value>
+  </data>
 </root>

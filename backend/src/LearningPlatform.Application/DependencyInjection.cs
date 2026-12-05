@@ -119,6 +119,8 @@ public static class DependencyInjection
         services.AddScoped<Content.Items.ContentItemReads>();
         services.AddScoped<Content.Items.ContentItemHandlers>();
         services.AddScoped<Content.Versions.ContentVersionHandlers>();
+        // OB-61: files attached to content versions (private storage, streamed through the API).
+        services.AddScoped<Content.Assets.ContentAssetHandlers>();
 
         // G1 Email Outbox, S1: the transactional outbox (no email flow uses it yet; moving the flows is slice S5).
         services.AddScoped<Notification.INotificationOutbox, Notification.NotificationOutbox>();

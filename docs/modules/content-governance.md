@@ -126,7 +126,7 @@ is audited with the item and version ids, the actor and the reason, in the same 
 | OB-42 | Exam randomization rules, and re-grading after corrected answer keys |
 | OB-43 | The watermarking approach (visible or forensic, depending on provider capability) |
 | OB-44 | Concurrent playback limits |
-| OB-61 | **Open (recorded 2026-11-28).** The file-storage approach and provider for content assets (lesson attachments, notes, PDFs, images), outside video, which uses Cloudflare Stream. It covers private storage, short-lived authorized access, lifecycle and backups, and development and test setup. Recording this entry selects no provider and authorizes no implementation; it is decided before L2 |
+| OB-61 | **Decided by the owner 2026-12-05.** S3-compatible object storage, target Cloudflare R2 (its SDK package needs separate approval), behind one `IFileStore` interface with a private local-disk backend outside the web root for development and tests; downloads only through the API, authorized on every request and streamed; PDF, PNG, JPEG and WebP up to 25 MB (owner-chosen limit), at most 20 files per version (owner decision 2026-12-06), type detected from the file signature and matched to the extension, the client MIME type ignored. **Part 1 implemented 2026-12-05 , part 2 (version copy, files in the item detail) and part 3 (the 20-file limit, the frontend file management) 2026-12-06, not committed:** see "OB-61 part 1" in PROJECT_STATUS.md |
 
 - **Permission eligibility (decided 2026-11-28):** `content.author`, `content.review` and `content.withdraw` are
   delegable to AcademicAdmin only. SuperAdmin holds them implicitly and remains subject to the reviewer ≠ author rule.

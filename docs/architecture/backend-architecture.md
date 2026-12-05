@@ -1639,7 +1639,7 @@ The SuperAdmin bootstrap and the two-factor reset command-line tools are exclude
 - SELECT covers every column a statement reads: WHERE, RETURNING, `ON CONFLICT` targets and conditions, SET expressions,
   `EXCLUDED` references, and every column of an entity EF Core loads whole.
 - INSERT and UPDATE are granted only on the columns the API writes.
-- The only table-level privilege is DELETE, on ten tables.
+- The only table-level privilege is DELETE, on eleven tables (ten in M1b; `content.version_assets` added by OB-61 part 1).
 - Nothing else is granted: no TRUNCATE, REFERENCES, TRIGGER or CREATE, no sequence privilege, ownership, grant option,
   default privilege or role membership.
 - There is no access to `hangfire`, `public.__ef_migrations_history`, `identity.user_claims` or `identity.user_logins`.
@@ -1717,7 +1717,7 @@ The 10 table-level DELETE grants: the four academic translation tables, `academi
 - **`Security/ApiGrantsTests`** (own containers; the API host connects as `lp_api`):
   - the exact inventory against an independent list, on every schema and system column, through the catalogues and
     `has_*_privilege`;
-  - the ten DELETE grants are each necessary, and every other table refuses DELETE;
+  - the eleven DELETE grants are each necessary, and every other table refuses DELETE;
   - sequences: none granted, and the IDENTITY insert needs none;
   - `xmin` works and is necessary; the subject-code rename needs UPDATE on `code`;
   - `ON CONFLICT`: each conflict-key, `EXCLUDED`, WHERE and SET column is necessary, and an unused column is not;

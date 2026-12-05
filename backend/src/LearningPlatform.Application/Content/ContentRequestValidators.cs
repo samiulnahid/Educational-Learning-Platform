@@ -104,6 +104,15 @@ internal sealed class RestoreContentRequestValidator : AbstractValidator<Restore
     }
 }
 
+internal sealed class ContentAssetListRequestValidator : AbstractValidator<ContentAssetListRequest>
+{
+    public ContentAssetListRequestValidator()
+    {
+        RuleFor(request => request.Page).InclusiveBetween(1, PagingLimits.MaxPage);
+        RuleFor(request => request.PageSize).InclusiveBetween(1, PagingLimits.MaxPageSize);
+    }
+}
+
 internal sealed class ContentItemListRequestValidator : AbstractValidator<ContentItemListRequest>
 {
     public ContentItemListRequestValidator()

@@ -7,10 +7,10 @@
 // publishability rule are the real API's (integration-tested); the stub treats every anchor as published.
 // Not production code.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const PATH =
-  /^\/api\/v1\/content\/items(?:\/([^/]+)(?:\/(archive|versions)(?:\/([^/]+)(?:\/([a-z-]+))?)?)?)?$/;
+  /^\/api\/v1\/content\/items(?:\/([^/]+)(?:\/(archive|versions)(?:\/([^/]+)(?:\/([a-z-]+)(?:\/([^/]+))?)?)?)?)?$/;
 const KINDS = ["Class", "Subject", "Chapter", "Topic", "Subtopic"];
 const CATEGORIES = ["FactualError", "Inappropriate", "Copyright", "Other"];
 const LANGUAGES = ["bn", "en"];
@@ -18,6 +18,46 @@ const DEFAULT_LANGUAGE = "bn";
 const AUTHOR = "content.author";
 const REVIEW = "content.review";
 const WITHDRAW = "content.withdraw";
+// OB-61 files: the API's own types (by name and signature), size and per-version limits.
+const ASSET_MAX_BYTES = 25 * 1024 * 1024;
+const ASSET_MAX_PER_VERSION = 20;
+const ASSET_TYPES = {
+  pdf: { kind: "Pdf", mime: "application/pdf", signature: [0x25, 0x50, 0x44, 0x46, 0x2d] },
+  png: {
+    kind: "Png",
+    mime: "image/png",
+    signature: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  },
+  jpg: { kind: "Jpeg", mime: "image/jpeg", signature: [0xff, 0xd8, 0xff] },
+  jpeg: { kind: "Jpeg", mime: "image/jpeg", signature: [0xff, 0xd8, 0xff] },
+  webp: { kind: "Webp", mime: "image/webp", signature: [0x52, 0x49, 0x46, 0x46] },
+};
+
+/** The raw request body (the multipart upload; never parsed as JSON). */
+const readBytes = (req) =>
+  new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+
+/** The single `file` part of a multipart body: its (UTF-8) file name and bytes, or undefined. */
+const filePart = (contentType, body) => {
+  const boundary = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType ?? "");
+  if (!boundary) return undefined;
+  const delimiter = Buffer.from(`--${boundary[1] ?? boundary[2]}`);
+  const start = body.indexOf(delimiter);
+  const headerEnd = body.indexOf("\r\n\r\n", start);
+  const end = body.indexOf(Buffer.concat([Buffer.from("\r\n"), delimiter]), headerEnd);
+  if (start < 0 || headerEnd < 0 || end < 0) return undefined;
+  const headers = body.subarray(start + delimiter.length, headerEnd).toString("utf8");
+  const disposition = /content-disposition:[^\r\n]*name="file"[^\r\n]*filename="([^"]*)"/i.exec(
+    headers,
+  );
+  if (!disposition) return undefined;
+  return { fileName: disposition[1], bytes: body.subarray(headerEnd + 4, end) };
+};
 
 let counter = 5000;
 const token = () => String(++counter);
@@ -56,6 +96,10 @@ export function createContentStub({
     return true;
   };
 
+  /** Metadata only: never the bytes or a storage location. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the bytes are dropped on purpose
+  const publicAsset = ({ bytes, ...asset }) => asset;
+
   const detail = (item, viewer) => {
     const versions = item.versions
       .filter((version) => visible(version, viewer))
@@ -79,7 +123,11 @@ export function createContentStub({
         createdAt: item.createdAt,
         version: item.token,
       },
-      versions: versions.map((version) => ({ ...version, version: version.token })),
+      versions: versions.map(({ assets, ...version }) => ({
+        ...version,
+        version: version.token,
+        assets: assets.map(publicAsset),
+      })),
     };
   };
 
@@ -128,6 +176,7 @@ export function createContentStub({
       archivedAt: null,
       translations,
       decisions: [],
+      assets: [],
       token: token(),
     };
     item.versions.push(version);
@@ -146,8 +195,21 @@ export function createContentStub({
       canReview: has(REVIEW),
     };
     const content = state(user.world);
-    const [, itemId, sub, versionId, operation] = PATH.exec(url.pathname);
+    const [, itemId, sub, versionId, operation, assetId] = PATH.exec(url.pathname);
     const now = new Date().toISOString();
+
+    if (operation === "assets")
+      return assets(req, res, cookies, {
+        content,
+        has,
+        viewer,
+        user,
+        itemId,
+        versionId,
+        assetId,
+        now,
+      });
+    if (assetId) return problem(res, 404, "stub.not_found");
 
     if (req.method === "GET") {
       if (![AUTHOR, REVIEW, WITHDRAW].some(has)) return problem(res, 403, "auth.forbidden");
@@ -236,12 +298,21 @@ export function createContentStub({
         item.versions.some((version) => version.state === "Draft" || version.state === "Submitted")
       )
         return problem(res, 409, "content.item.open_version_exists");
-      newVersion(
+      if (source.assets.length > ASSET_MAX_PER_VERSION)
+        return problem(res, 422, "content.asset.limit_reached");
+      const copy = newVersion(
         item,
         user.id,
         source.translations.map((translation) => ({ ...translation })),
         source.id,
       );
+      copy.assets = source.assets.map((asset) => ({
+        ...asset,
+        id: randomUUID(),
+        versionId: copy.id,
+        createdBy: user.id,
+        createdAt: now,
+      }));
       return send(res, 201, detail(item, viewer));
     }
 
@@ -353,6 +424,73 @@ export function createContentStub({
     }
     version.token = token();
     return send(res, 200, detail(item, viewer));
+  }
+
+  /** OB-61: upload (own Draft, 20 at most), download (anyone who may see the version), delete (own Draft). */
+  async function assets(
+    req,
+    res,
+    cookies,
+    { content, has, viewer, user, itemId, versionId, assetId, now },
+  ) {
+    if (![AUTHOR, REVIEW, WITHDRAW].some(has)) return problem(res, 403, "auth.forbidden");
+    const item = content.items.get(itemId);
+    const version = item?.versions.find((candidate) => candidate.id === versionId);
+    if (!item || !version || !visible(version, viewer))
+      return problem(res, 404, "content.version.not_found");
+
+    if (req.method === "GET") {
+      if (!assetId) return problem(res, 404, "stub.not_found");
+      const asset = version.assets.find((candidate) => candidate.id === assetId);
+      if (!asset) return problem(res, 404, "content.asset.not_found");
+      res.writeHead(200, {
+        "Cache-Control": "no-store",
+        "Content-Type": ASSET_TYPES[asset.fileName.split(".").pop().toLowerCase()].mime,
+        "Content-Length": asset.bytes.length,
+        "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(asset.fileName)}`,
+        "X-Content-Type-Options": "nosniff",
+      });
+      return res.end(asset.bytes);
+    }
+
+    if (!verifyStateChange(req, res, cookies)) return;
+    if (!has(AUTHOR)) return problem(res, 403, "auth.forbidden");
+    if (version.authorId !== user.id) return problem(res, 403, "content.version.author_only");
+    if (version.state !== "Draft") return problem(res, 422, "content.version.not_editable");
+
+    if (req.method === "DELETE" && assetId) {
+      const index = version.assets.findIndex((candidate) => candidate.id === assetId);
+      if (index < 0) return problem(res, 404, "content.asset.not_found");
+      version.assets.splice(index, 1);
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
+    if (req.method !== "POST" || assetId) return problem(res, 404, "stub.not_found");
+
+    if (version.assets.length >= ASSET_MAX_PER_VERSION)
+      return problem(res, 422, "content.asset.limit_reached");
+    const part = filePart(req.headers["content-type"], await readBytes(req));
+    if (!part || !part.fileName) return problem(res, 400, "content.asset.invalid_upload");
+    const type = ASSET_TYPES[part.fileName.split(".").pop().toLowerCase()];
+    if (!type || !part.fileName.includes("."))
+      return problem(res, 422, "content.asset.unsupported_type");
+    if (part.bytes.length === 0) return problem(res, 400, "content.asset.invalid_upload");
+    if (part.bytes.length > ASSET_MAX_BYTES) return problem(res, 422, "content.asset.too_large");
+    if (!type.signature.every((byte, index) => part.bytes[index] === byte))
+      return problem(res, 422, "content.asset.unsupported_type");
+    const asset = {
+      id: randomUUID(),
+      versionId: version.id,
+      kind: type.kind,
+      fileName: part.fileName.normalize("NFC"),
+      sizeBytes: part.bytes.length,
+      sha256: createHash("sha256").update(part.bytes).digest("hex"),
+      createdBy: user.id,
+      createdAt: now,
+      bytes: Buffer.from(part.bytes),
+    };
+    version.assets.push(asset);
+    return send(res, 201, publicAsset(asset));
   }
 
   return { isPath, handle };

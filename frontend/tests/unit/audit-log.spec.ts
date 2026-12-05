@@ -51,7 +51,7 @@ import bnNavigation from "../../messages/bn/navigation.json";
 import enNavigation from "../../messages/en/navigation.json";
 import { BASE_URL } from "./support/fake-api";
 
-/** The 43 action codes recorded in PROJECT_STATUS.md (S2.3, L1.2, S4.3, C0; test fixture, not production data). */
+/** The 45 action codes recorded in PROJECT_STATUS.md (S2.3, L1.2, S4.3, C0, OB-61; test fixture, not production data). */
 const BACKEND_ACTIONS = [
   "academic.children_reordered",
   "academic.node_archived",
@@ -74,6 +74,8 @@ const BACKEND_ACTIONS = [
   "auth.sign_in",
   "auth.sign_in_failed",
   "auth.sign_out",
+  "content.asset_deleted",
+  "content.asset_uploaded",
   "content.draft_updated",
   "content.item_archived",
   "content.item_created",
@@ -136,9 +138,9 @@ const invalid = (error: unknown) =>
 // ---- Labels (decision D5) ----------------------------------------------------------------------
 
 test.describe("action, outcome and entity-type labels", () => {
-  test("the frontend knows exactly the 43 backend action codes", () => {
+  test("the frontend knows exactly the 45 backend action codes", () => {
     expect([...AUDIT_ACTIONS]).toEqual(BACKEND_ACTIONS);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(43);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(45);
   });
 
   test("every action has a label in both languages, and nothing else is in the catalog", () => {
@@ -149,8 +151,8 @@ test.describe("action, outcome and entity-type labels", () => {
       for (const value of Object.values(catalog.actions)) expect(value.trim()).not.toBe("");
     }
     // Labels are distinct, so the filter's options and the list never show two equal names.
-    expect(new Set(Object.values(enAudit.actions)).size).toBe(43);
-    expect(new Set(Object.values(bnAudit.actions)).size).toBe(43);
+    expect(new Set(Object.values(enAudit.actions)).size).toBe(45);
+    expect(new Set(Object.values(bnAudit.actions)).size).toBe(45);
     // Bangla labels are in Bangla script; English labels have none.
     for (const value of Object.values(bnAudit.actions)) expect(value).toMatch(/[ঀ-৿]/);
     for (const value of Object.values(enAudit.actions)) expect(value).not.toMatch(/[ঀ-৿]/);

@@ -23,6 +23,12 @@ public static class ContentErrorCodes
     public const string RestoreTargetNotRestorable = "content.restore.target_not_restorable";
     public const string WithdrawalReasonRequired = "content.withdrawal.reason_required";
     public const string TranslationRequiredLanguage = "content.translation.required_language";
+    public const string AssetNotFound = "content.asset.not_found";
+    public const string AssetInvalidUpload = "content.asset.invalid_upload";
+    public const string AssetUnsupportedType = "content.asset.unsupported_type";
+    public const string AssetTooLarge = "content.asset.too_large";
+    public const string AssetStorageUnavailable = "content.asset.storage_unavailable";
+    public const string AssetLimitReached = "content.asset.limit_reached";
     public const string Forbidden = "auth.forbidden";
 }
 
@@ -47,6 +53,12 @@ public static class ContentErrors
     public static readonly Error RestoreTargetNotRestorable = Error.BusinessRule(ContentErrorCodes.RestoreTargetNotRestorable, "Only an earlier approved version that was never withdrawn can be restored.");
     public static readonly Error WithdrawalReasonRequired = Error.Validation(ContentErrorCodes.WithdrawalReasonRequired, "A withdrawal needs a category and a reason.");
     public static readonly Error TranslationRequiredLanguage = Error.BusinessRule(ContentErrorCodes.TranslationRequiredLanguage, "The version needs a title and body in the platform default language.");
+    public static readonly Error AssetNotFound = Error.NotFound(ContentErrorCodes.AssetNotFound, "The file was not found.");
+    public static readonly Error AssetInvalidUpload = Error.Validation(ContentErrorCodes.AssetInvalidUpload, "Send exactly one non-empty file in a multipart form field named \"file\".");
+    public static readonly Error AssetUnsupportedType = Error.Validation(ContentErrorCodes.AssetUnsupportedType, "Only PDF, PNG, JPEG and WebP files are accepted, and the file's contents must match its extension.");
+    public static readonly Error AssetTooLarge = Error.Validation(ContentErrorCodes.AssetTooLarge, "The file is larger than 25 MB.");
+    public static readonly Error AssetLimitReached = Error.BusinessRule(ContentErrorCodes.AssetLimitReached, "A version can hold at most 20 files.");
+    public static readonly Error AssetStorageUnavailable = Error.Unavailable(ContentErrorCodes.AssetStorageUnavailable, "File storage is not available. Try again later.");
     /// <summary>The shared 403 code; its title is the framework default, so the API localizes it like every other 403.</summary>
     public static readonly Error Forbidden = Error.Forbidden(ContentErrorCodes.Forbidden, "Forbidden");
 }
@@ -68,4 +80,6 @@ public static class ContentAuditEvents
     public const string VersionRestored = "content.version_restored";
     public const string VersionArchived = "content.version_archived";
     public const string ItemArchived = "content.item_archived";
+    public const string AssetUploaded = "content.asset_uploaded";
+    public const string AssetDeleted = "content.asset_deleted";
 }

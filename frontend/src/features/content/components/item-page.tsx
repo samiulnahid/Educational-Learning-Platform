@@ -19,6 +19,7 @@ import {
 import { ItemStatusBadge, VersionStateBadge } from "@/features/content/components/badges";
 import { MarkdownPreview } from "@/features/content/components/markdown-preview";
 import { type ActionMessage, TextNoteEditor } from "@/features/content/components/text-note-editor";
+import { VersionFiles } from "@/features/content/components/version-files";
 import { type ContentAbilities, contentErrorMessage } from "@/features/content/labels";
 import {
   useArchiveItem,
@@ -366,6 +367,14 @@ function VersionCard({
           </ul>
         </section>
       ) : null}
+
+      <VersionFiles
+        itemId={itemId}
+        version={version}
+        canManage={state === "Draft" && mine && abilities.canAuthor}
+        onDone={onDone}
+        onError={onError}
+      />
 
       {!editing ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label={t("version.actions")}>

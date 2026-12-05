@@ -1,6 +1,8 @@
 using LearningPlatform.Application.Academic;
 using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Results;
+using LearningPlatform.Application.Common.Storage;
+using LearningPlatform.Application.Content.Assets;
 using LearningPlatform.Application.Content.Items;
 using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Platform.Localization;
@@ -24,43 +26,188 @@ public sealed class ContentVersionHandlers(
     ILocalizationSettingsReader localization,
     IAuditLog auditLog,
     TimeProvider timeProvider,
-    ContentItemReads reads)
+    ContentItemReads reads,
+    IContentAssetRepository assets,
+    IFileStore store)
 {
-    /// <summary>A new Draft version copied from an earlier version of the same item (the item's token).</summary>
+    /// <summary>
+    /// A new Draft version copied from an earlier version of the same item (the item's token): its translations and,
+    /// OB-61, its files. Each file is copied to a new object of its own (one row per object, so deleting a file from the
+    /// Draft never touches the source). Without files this is one transaction. With files:
+    /// <list type="number">
+    /// <item>a locked transaction checks the request and reads the source's files, and writes nothing;</item>
+    /// <item>outside any lock, each file is streamed to a new object and verified against its recorded size and
+    /// SHA-256 (the source is not a Draft, so its files cannot change meanwhile);</item>
+    /// <item>a locked transaction checks everything again (and that the source's files are the same) and inserts the
+    /// version, its translations, the file rows and the audit event.</item>
+    /// </list>
+    /// Any failure after a copy removes every copied object, so a refused or failed creation leaves neither rows nor
+    /// objects.
+    /// </summary>
     public async Task<Result<ContentItemDetailResponse>> CreateVersionAsync(Guid itemId, CreateContentVersionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var result = await commands.RunAsync<Guid>(itemId, async (context, token) =>
+        var first = await commands.RunAsync<IReadOnlyList<ContentAssetRow>>(itemId, async (context, token) =>
         {
-            if (context.Item.Status == ContentItemStatus.Archived)
+            var source = CheckCreateVersion(context, request);
+            if (source.IsFailure)
             {
-                return ContentErrors.ItemArchived;
+                return source.Error!;
             }
 
-            if (!ContentVersionToken.Matches(request.Version, context.Item.Version))
+            var files = await assets.ListForVersionsAsync([source.Value.Id], token);
+            if (files.Count > ContentAssetFiles.MaxPerVersion)
             {
-                return ContentErrors.VersionConflict;
+                // Only possible for data from before the limit; the new Draft would start over it.
+                return ContentErrors.AssetLimitReached;
             }
 
-            if (context.Version(request.SourceVersionId) is not { } source || !CanSee(source))
+            if (files.Count == 0)
             {
-                return ContentErrors.VersionNotFound;
+                await InsertVersionAsync(context, source.Value, Guid.CreateVersion7(), [], token);
             }
 
-            if (context.Locked.Versions.Any(version => ContentWorkflowPolicy.IsOpen(version.State)))
-            {
-                return ContentErrors.OpenVersionExists;
-            }
-
-            var version = new NewContentVersion(
-                Guid.CreateVersion7(), itemId, context.Locked.Versions.Max(existing => existing.Number) + 1, access.UserId, source.Id, context.Now);
-            await items.InsertVersionAsync(version, token);
-            await items.ReplaceTranslationsAsync(version.Id, source.Translations, context.Now, token);
-            auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionCreated, context.Item, version.Id, version.Number, access.Role,
-                new Dictionary<string, object?> { ["sourceVersionId"] = source.Id, ["languages"] = ContentAudit.Languages(source.Translations) }));
-            return version.Id;
+            return Result<IReadOnlyList<ContentAssetRow>>.Success(files);
         }, timeProvider, cancellationToken);
-        return result.IsFailure ? result.Error! : await reads.DetailAsync(itemId, cancellationToken);
+        if (first.IsFailure)
+        {
+            return first.Error!;
+        }
+
+        if (first.Value.Count > 0)
+        {
+            var created = await CopyFilesThenCreateAsync(itemId, request, first.Value, cancellationToken);
+            if (created.IsFailure)
+            {
+                return created.Error!;
+            }
+        }
+
+        return await reads.DetailAsync(itemId, cancellationToken);
+    }
+
+    /// <summary>Phases 2 and 3 of <see cref="CreateVersionAsync"/>; every copied object is removed unless the version commits.</summary>
+    private async Task<Result<bool>> CopyFilesThenCreateAsync(
+        Guid itemId, CreateContentVersionRequest request, IReadOnlyList<ContentAssetRow> sourceFiles, CancellationToken cancellationToken)
+    {
+        var versionId = Guid.CreateVersion7();
+        var copies = new List<NewContentAsset>(sourceFiles.Count);
+        var committed = false;
+        try
+        {
+            foreach (var file in sourceFiles)
+            {
+                var copy = await CopyFileAsync(file, versionId, copies, cancellationToken);
+                if (copy.IsFailure)
+                {
+                    return copy.Error!;
+                }
+            }
+
+            var created = await commands.RunAsync<bool>(itemId, async (context, token) =>
+            {
+                var source = CheckCreateVersion(context, request);
+                if (source.IsFailure)
+                {
+                    return source.Error!;
+                }
+
+                var current = await assets.ListForVersionsAsync([source.Value.Id], token);
+                if (!current.Select(file => file.Id).SequenceEqual(sourceFiles.Select(file => file.Id)))
+                {
+                    return ContentErrors.VersionConflict;
+                }
+
+                await InsertVersionAsync(context, source.Value, versionId, copies, token);
+                return true;
+            }, timeProvider, cancellationToken);
+            committed = created.IsSuccess;
+            return created;
+        }
+        finally
+        {
+            if (!committed)
+            {
+                await ContentAssetCleanup.RemoveQuietlyAsync(store, copies.Select(copy => copy.StorageKey));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Streams one stored file to a new object, verified against its recorded size and digest. The new row is added to
+    /// <paramref name="copies"/> as soon as its object exists, so the caller can remove it.
+    /// </summary>
+    private async Task<Result<bool>> CopyFileAsync(ContentAssetRow file, Guid versionId, List<NewContentAsset> copies, CancellationToken cancellationToken)
+    {
+        var id = Guid.CreateVersion7();
+        var key = StorageKeys.ContentAsset(id);
+        try
+        {
+            await using var input = await store.OpenReadAsync(file.StorageKey, cancellationToken);
+            if (input is null)
+            {
+                // Recorded but missing (the store logs it): the version cannot be copied faithfully.
+                return ContentErrors.AssetStorageUnavailable;
+            }
+
+            await using var verified = new VerifiedCopyStream(input, file.SizeBytes, file.Sha256);
+            await store.WriteAsync(key, verified, cancellationToken);
+        }
+        catch (Exception exception) when (exception is FileStoreUnavailableException or IOException or UnauthorizedAccessException)
+        {
+            return ContentErrors.AssetStorageUnavailable;
+        }
+
+        copies.Add(new NewContentAsset(id, versionId, file.Kind, file.FileName, file.SizeBytes, file.Sha256, key, access.UserId, timeProvider.GetUtcNow()));
+        return true;
+    }
+
+    /// <summary>The checks of a new version, in order; the source version on success.</summary>
+    private Result<ContentVersionRow> CheckCreateVersion(ContentWriteContext context, CreateContentVersionRequest request)
+    {
+        if (context.Item.Status == ContentItemStatus.Archived)
+        {
+            return ContentErrors.ItemArchived;
+        }
+
+        if (!ContentVersionToken.Matches(request.Version, context.Item.Version))
+        {
+            return ContentErrors.VersionConflict;
+        }
+
+        if (context.Version(request.SourceVersionId) is not { } source || !CanSee(source))
+        {
+            return ContentErrors.VersionNotFound;
+        }
+
+        if (context.Locked.Versions.Any(version => ContentWorkflowPolicy.IsOpen(version.State)))
+        {
+            return ContentErrors.OpenVersionExists;
+        }
+
+        return source;
+    }
+
+    /// <summary>The version, its translations, its copied files (inserted after the Draft, as the trigger requires) and one audit event.</summary>
+    private async Task InsertVersionAsync(
+        ContentWriteContext context, ContentVersionRow source, Guid versionId, IReadOnlyList<NewContentAsset> files, CancellationToken token)
+    {
+        var version = new NewContentVersion(
+            versionId, context.Item.Id, context.Locked.Versions.Max(existing => existing.Number) + 1, access.UserId, source.Id, context.Now);
+        await items.InsertVersionAsync(version, token);
+        await items.ReplaceTranslationsAsync(version.Id, source.Translations, context.Now, token);
+        foreach (var file in files)
+        {
+            await assets.InsertAsync(file, token);
+        }
+
+        var changes = new Dictionary<string, object?> { ["sourceVersionId"] = source.Id, ["languages"] = ContentAudit.Languages(source.Translations) };
+        if (files.Count > 0)
+        {
+            changes["assetCount"] = files.Count;
+        }
+
+        auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionCreated, context.Item, version.Id, version.Number, access.Role, changes));
     }
 
     /// <summary>Replaces the translations of the caller's own Draft.</summary>

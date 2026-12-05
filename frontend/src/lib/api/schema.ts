@@ -2811,6 +2811,262 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/items/{itemId}/versions/{versionId}/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The files of a version the caller may see, oldest first. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description 1-based page number. */
+                    Page?: number;
+                    /** @description Items per page (1–100). */
+                    PageSize?: number;
+                };
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Content.ContentAssetResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Uploads one file to the caller's own Draft: `multipart/form-data` with exactly one file part named
+         *     `file`. The body is streamed to storage and checked on the way; nothing is buffered whole.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentAssetResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/items/{itemId}/versions/{versionId}/assets/{assetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Streams one file as an attachment (its stored type; never inline, never cached). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                    assetId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /** Removes a file from the caller's own Draft. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                    assetId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/content/items": {
         parameters: {
             query?: never;
@@ -7265,6 +7521,31 @@ export interface components {
             readonly totalPages: number;
         };
         /** @description Standard envelope for paginated list responses. */
+        "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Content.ContentAssetResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            /** @description Items on the current page. */
+            items: components["schemas"]["LearningPlatform.Contracts.Content.ContentAssetResponse"][];
+            /**
+             * Format: int32
+             * @description 1-based page number.
+             */
+            page: number;
+            /**
+             * Format: int32
+             * @description Requested page size.
+             */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Total number of items across all pages.
+             */
+            totalCount: number;
+            /**
+             * Format: int32
+             * @description Total number of pages.
+             */
+            readonly totalPages: number;
+        };
+        /** @description Standard envelope for paginated list responses. */
         "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Content.ContentItemSummaryResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             /** @description Items on the current page. */
             items: components["schemas"]["LearningPlatform.Contracts.Content.ContentItemSummaryResponse"][];
@@ -7318,6 +7599,22 @@ export interface components {
         "LearningPlatform.Contracts.Content.ArchiveContentItemRequest": {
             version: string;
         };
+        /** @description A file attached to a content version. `Sha256` is the lowercase hex digest of the stored bytes. */
+        "LearningPlatform.Contracts.Content.ContentAssetResponse": {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            versionId: string;
+            kind: string;
+            fileName: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            sha256: string;
+            /** Format: uuid */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         "LearningPlatform.Contracts.Content.ContentDecisionResponse": {
             /** Format: uuid */
             id: string;
@@ -7356,7 +7653,7 @@ export interface components {
         "LearningPlatform.Contracts.Content.ContentVersionActionRequest": {
             version: string;
         };
-        /** @description A version with its translations and review history. */
+        /** @description A version with its translations, review history and file metadata (OB-61; never bytes, paths or storage keys). */
         "LearningPlatform.Contracts.Content.ContentVersionResponse": {
             /** Format: uuid */
             id: string;
@@ -7389,6 +7686,7 @@ export interface components {
             translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationResponse"][];
             decisions: components["schemas"]["LearningPlatform.Contracts.Content.ContentDecisionResponse"][];
             version: string;
+            assets: components["schemas"]["LearningPlatform.Contracts.Content.ContentAssetResponse"][];
         };
         /** @description A new Draft version copied from an existing version of the same item. `Version` is the item's. */
         "LearningPlatform.Contracts.Content.CreateContentVersionRequest": {

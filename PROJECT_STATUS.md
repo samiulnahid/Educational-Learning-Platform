@@ -417,6 +417,80 @@ Binding design: the corrected L1-B report with the owner decisions B1–B4 (acce
     - Afterwards the API was stopped, both containers removed, and the throwaway secrets, certificate, accounts file and API log deleted.
 - **Not applied** to the local `learning_platform` database, which was never connected to. The four project containers and three volumes were not changed (checked against a saved baseline). No commit, push or merge.
 
+### OB-61 part 1: secure file storage for content versions (implemented and verified 2026-12-05/06; not committed; migration not applied to any real database)
+
+Branch `feature/ob61-file-storage` (worktree `Educational-Learning-Platform-ob61`, base `main` `a030594`). Owner
+decisions of 2026-12-05 in content-governance.md (OB-61 row).
+
+- **Scope:** files on a content **version**, under the C0 rules. Upload and delete only by the version's author, only
+  while it is a Draft (`content.author`); list and download for anyone with a content permission who may see the
+  version (C0 read rule). Outside the class scope, a missing item and an existing one both answer 404
+  `content.item.not_found`. Student access is not included (OB-7).
+- **API:** `POST|GET /api/v1/content/items/{itemId}/versions/{versionId}/assets` and
+  `GET|DELETE .../assets/{assetId}`. Upload is `multipart/form-data` with one `file` part, streamed (the form value
+  providers are removed, so nothing is buffered). Download is always an attachment with `nosniff`, a sandbox CSP and
+  `no-store`. Errors: `content.asset.not_found`, `invalid_upload`, `unsupported_type`, `too_large` (400) and
+  `storage_unavailable` (503), and since part 3 `limit_reached` (422), in Bangla and English.
+- **File checks:** the extension and the leading bytes must name the same accepted type. The size is checked as bytes
+  arrive (cut off at 25 MB + 1 byte), empty files are refused, SHA-256 is computed on the way, and the display name is
+  sanitized (last path segment, NFC, control, format and bidi characters replaced, 200 characters). The storage key is
+  server-generated (`content-assets/<32 hex>`) and never derived from the name.
+- **Storage:** `IFileStore` (Application) with `LocalFileStore` and a fail-closed `UnavailableFileStore`
+  (Infrastructure). Configuration `FileStorage:Provider` is empty by default, so every file operation returns 503; set it
+  to `Local` with an absolute `FileStorage:Local:RootPath` outside the app and content directories. Bad values stop the
+  host. Writes go to a temporary file, then an atomic move with no overwrite; a refused or failed upload leaves no row,
+  object or temporary file.
+- **Database:** migration `20261205174603_Content_Assets` creates `content.version_assets` with CHECKs on kind, size
+  (1..26214400), digest length, key format and file name. A trigger refuses INSERT and DELETE unless the version is a
+  Draft, and every UPDATE. The proposed `lp_api` grants are SELECT and INSERT on its columns plus DELETE; the
+  `ApiGrantsTests` inventory is updated.
+- **Hardening found on the way:**
+  - `CsrfValidationMiddleware` now refuses a missing `X-CSRF-TOKEN` header before antiforgery can fall back to
+    reading (buffering) a form body.
+  - `FileStorageOptions.IsSafeRoot` no longer accepts a drive root that contains the application.
+- **Audit:** `content.asset_uploaded` and `content.asset_deleted`, in the same transaction. Frontend audit labels are
+  added in bn and en (45 actions).
+- **Tests:** unit `ContentAssetFilesTests`; integration `ContentAssetApiTests`, `ContentAssetStorageUnavailableTests`
+  and `LocalFileStoreTests`; `ContentApiTests` covers all 17 content endpoints for Student and Marketing (403);
+  `ApiGrantsTests` covers eleven DELETEs. Results are in the session report.
+- **Part 2 (2026-12-06, not committed):**
+  - **Version copy:** a new version copies its source's files to new objects of its own, so each row still owns
+    exactly one object and deleting a file from the Draft never touches the source. The copy runs in three phases:
+    1. A locked check reads the source's files and writes nothing.
+    2. The files are streamed to new objects outside any lock, each verified against its recorded size and SHA-256
+       (`VerifiedCopyStream`).
+    3. A locked recheck (the source's files must be unchanged) inserts the version, translations, file rows and the
+       `content.version_created` event with `assetCount`.
+  - **Copy failures** remove every copied object:
+    - a storage failure or a recorded-but-missing source object returns 503;
+    - an integrity mismatch returns a generic 500;
+    - a conflict in the final transaction returns its usual 409 or 404.
+  - A source without files keeps the single-transaction path.
+  - **Item detail:** each version in `ContentItemDetailResponse` now carries `assets` (metadata only: id, kind, name,
+    size, SHA-256, creator, time; never storage keys or paths). They come from the visible versions only, in one
+    query. The frontend schema mirrors this (`assets` defaults to empty).
+  - **Tests:** `ContentAssetCopyTests` (8) and `VerifiedCopyStreamTests` (5).
+- **Part 3 (2026-12-06, not committed):**
+  - **Limit:** at most 20 files per version (owner decision; `ContentAssetFiles.MaxPerVersion`). It is checked under
+    the item lock in both upload transactions and in the copy's locked check, so concurrent uploads cannot exceed
+    it. Over the limit returns 422 `content.asset.limit_reached`, in bn and en.
+  - **Frontend:** a `VersionFiles` section on each version card on the item page. It lists name, type, size and
+    upload time from the item's `assets`, and offers Download to every viewer. Download re-checks the item, then the
+    browser fetches the file from the API straight to disk. Add (with progress and cancel) and Remove (after
+    confirmation) appear only for the author's own Draft with `content.author`. The client-side checks (type by name
+    and signature, 25 MB, empty, limit) only explain problems early; the API decides. Uploads use XHR for progress,
+    with the same CSRF header and refresh retry as `apiClient`. `schema.ts` was regenerated.
+  - **Tests:**
+    - backend: limit (exactly 20, the 21st refused, room after a delete, Bangla message), concurrent uploads (never
+      more than 20, no orphan object) and copy (20 copied, over 20 refused);
+    - frontend: unit `content-assets.spec.ts`;
+    - E2E: `content-files.spec.ts` against the TEST-ONLY stub, which now mirrors the asset routes.
+- **Remaining OB-61 work:**
+  - the S3/R2 backend (needs SDK package approval; it can use a server-side copy with checksum);
+  - Student access (OB-7);
+  - orphan-object cleanup job;
+  - backup and lifecycle.
+
 ### M1b: the API's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-05; not committed)
 
 The full record is [backend-architecture.md](docs/architecture/backend-architecture.md) §8.1.15.
@@ -426,7 +500,7 @@ The full record is [backend-architecture.md](docs/architecture/backend-architect
   `760f309360c42af6bfcf27635cbd3f908ef91528`.
 - **Created:**
   - `database/scripts/roles/grant-m1-api.PROPOSED.sql`: column-level grants for `lp_api`, table-level DELETE on
-    exactly ten tables, `USAGE` on six schemas, and `CONNECT`; fail-closed checks before and after granting; one
+    exactly ten tables (eleven since OB-61 part 1 added `content.version_assets`), `USAGE` on six schemas, and `CONNECT`; fail-closed checks before and after granting; one
     transaction; idempotent; no revokes, no PUBLIC changes, no deployment instructions;
   - `Infrastructure/Persistence/AdvisoryLocks.cs` (D2);
   - `Security/ApiGrantsTests.cs` and `Security/AdvisoryLockTests.cs`, plus the test helper `TestAdvisoryLocks.cs`.

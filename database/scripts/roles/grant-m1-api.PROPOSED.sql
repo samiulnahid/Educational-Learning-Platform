@@ -25,7 +25,7 @@
 -- Every privilege below is one the API's code was shown to use (backend-architecture.md section 8.1.15 names the code
 -- paths). Grants are COLUMN-LEVEL: SELECT for every column a statement reads (including WHERE, RETURNING, ON CONFLICT
 -- and SET expressions, EXCLUDED references included, and every column of an entity EF Core loads whole), INSERT and
--- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly ten tables whose
+-- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly eleven tables whose
 -- rows the API really deletes. No TRUNCATE, REFERENCES, TRIGGER, CREATE, sequence privilege, ownership, grant option
 -- or default privilege anywhere: a new table or column is never reachable by the API until it is granted explicitly.
 --
@@ -45,7 +45,7 @@
 --     functions, types and large objects are checked only in the target database (the one the script runs in);
 --   * one of the six schemas or the granted tables missing, or not owned by lp_schema_owner; a granted column missing;
 --   * any privilege of lp_api beyond the set below, in any schema including hangfire and public (table-level grants
---     other than the ten DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
+--     other than the eleven DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
 --   * any SECURITY DEFINER function outside pg_catalog and information_schema (PUBLIC can EXECUTE functions);
@@ -265,6 +265,11 @@ LANGUAGE sql IMMUTABLE AS $expected$
             'updated_at']),
         ('content', 'text_note_translations', 'INSERT', ARRAY['version_id', 'language_code', 'title', 'body', 'created_at']),
         ('content', 'text_note_translations', 'UPDATE', ARRAY['title', 'body', 'updated_at']),
+        -- A Draft's files (OB-61): inserted, read and deleted, never updated (a trigger also refuses UPDATE).
+        ('content', 'version_assets', 'SELECT', ARRAY['id', 'version_id', 'kind', 'file_name', 'size_bytes', 'sha256',
+            'storage_key', 'created_by', 'created_at']),
+        ('content', 'version_assets', 'INSERT', ARRAY['id', 'version_id', 'kind', 'file_name', 'size_bytes', 'sha256',
+            'storage_key', 'created_by', 'created_at']),
 
         -- The outbox: the API enqueues account-token emails and cancels superseded ones. It never reads a payload or the
         -- delivery columns (the Worker delivers); SELECT covers only what the cancel statement reads.
@@ -281,7 +286,7 @@ LANGUAGE sql IMMUTABLE AS $expanded$
       FROM pg_temp.lp_api_expected_groups() g CROSS JOIN LATERAL unnest(g.columns) AS c(column_name)
 $expanded$;
 
--- The only table-level privileges: DELETE on the ten tables whose rows the API really deletes.
+-- The only table-level privileges: DELETE on the eleven tables whose rows the API really deletes.
 CREATE FUNCTION pg_temp.lp_api_expected_tables() RETURNS TABLE (schema_name text, table_name text, privilege text)
 LANGUAGE sql IMMUTABLE AS $tables$
     VALUES
@@ -291,6 +296,7 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('academic', 'subtopic_translations', 'DELETE'),
         ('academic', 'subject_groups', 'DELETE'),         -- a subject's group assignments replaced
         ('content', 'text_note_translations', 'DELETE'),  -- a Draft's removed languages (the trigger allows Drafts only)
+        ('content', 'version_assets', 'DELETE'),          -- a Draft's removed file (the trigger allows Drafts only)
         ('identity', 'user_class_access', 'DELETE'),      -- a staff class assignment removed
         ('identity', 'role_permissions', 'DELETE'),       -- a permission removed from a role
         ('identity', 'recovery_codes', 'DELETE'),         -- recovery codes regenerated or two-factor disabled

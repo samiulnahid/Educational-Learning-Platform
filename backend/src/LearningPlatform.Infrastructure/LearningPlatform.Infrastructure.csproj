@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- OB-61: the file-store tests exercise the internal LocalFileStore and FileStorageOptions directly. -->
+    <InternalsVisibleTo Include="LearningPlatform.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Email\Templates\*.template" LogicalName="EmailTemplates.%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
 

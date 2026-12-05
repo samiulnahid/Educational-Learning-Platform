@@ -243,7 +243,7 @@ public sealed class ContentRulesTests
         Assert.Equal(codes.Length, codes.Distinct().Count());
 
         var actions = typeof(ContentAuditEvents).GetFields().Select(field => (string)field.GetValue(null)!).Where(value => value.StartsWith("content.", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(11, actions.Length);
+        Assert.Equal(13, actions.Length); // 11 C0 actions + 2 OB-61 asset actions
         Assert.All(actions, action => Assert.True(AuditEvent.IsValidAction(action), action));
     }
 

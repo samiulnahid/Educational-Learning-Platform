@@ -158,6 +158,40 @@
     "defaultLanguageRequired": "প্ল্যাটফর্মের ডিফল্ট ভাষা আবশ্যক।",
     "categoryRequired": "একটি বিভাগ বেছে নিন।"
   },
+  "files": {
+    "heading": "ফাইল ({max}টির মধ্যে {count}টি)",
+    "empty": "এখনও কোনো ফাইল নেই।",
+    "add": "ফাইল যোগ করুন",
+    "hint": "PDF, PNG, JPEG বা WebP, প্রতিটি সর্বোচ্চ {maxMb} MB; প্রতি সংস্করণে সর্বোচ্চ {max}টি ফাইল। ফাইলের বিষয়বস্তু তার ধরনের সাথে মিলতে হবে।",
+    "full": "এই সংস্করণে সর্বোচ্চ সংখ্যক ফাইল আছে। নতুন ফাইল যোগ করতে একটি সরান।",
+    "uploading": "{name} আপলোড হচ্ছে",
+    "progress": "{percent}% আপলোড হয়েছে",
+    "cancel": "আপলোড বাতিল করুন",
+    "cancelled": "{name}-এর আপলোড বাতিল করা হয়েছে।",
+    "uploaded": "{name} যোগ করা হয়েছে।",
+    "deleted": "{name} সরানো হয়েছে।",
+    "download": "ডাউনলোড",
+    "downloadNamed": "{name} ডাউনলোড করুন",
+    "delete": "সরান",
+    "confirmDeleteTitle": "ফাইলটি সরাবেন?",
+    "confirmDeleteDescription": "{name} এই খসড়া থেকে সরানো হবে। আগের সংস্করণগুলোতে তাদের নিজস্ব কপি থাকবে।",
+    "uploadedAt": "যোগ করা হয়েছে {date}",
+    "sizeKb": "{size} KB",
+    "sizeMb": "{size} MB",
+    "kinds": {
+      "Pdf": "PDF",
+      "Png": "PNG",
+      "Jpeg": "JPEG",
+      "Webp": "WebP"
+    },
+    "problems": {
+      "limitReached": "এই সংস্করণে ইতিমধ্যে সর্বোচ্চ সংখ্যক ফাইল আছে। আগে একটি সরান।",
+      "unsupportedType": "{name} যোগ করা যাবে না: শুধু PDF, PNG, JPEG ও WebP ফাইল গ্রহণযোগ্য।",
+      "empty": "{name} ফাঁকা।",
+      "tooLarge": "{name} 25 MB-এর চেয়ে বড়।",
+      "typeMismatch": "{name}-এর বিষয়বস্তু তার ফাইলের ধরনের সাথে মেলে না।"
+    }
+  },
   "errors": {
     "content_item_not_found": "এই কনটেন্ট আইটেমটি নেই অথবা আপনার শ্রেণিগুলোর বাইরে।",
     "content_version_not_found": "এই সংস্করণটি নেই অথবা আপনি এটি দেখতে পারবেন না।",
@@ -176,6 +210,12 @@
     "content_restore_published_version_exists": "এই আইটেমের ইতিমধ্যে একটি প্রকাশিত সংস্করণ আছে। আগের সংস্করণ পুনরুদ্ধারের আগে সেটি প্রত্যাহার করুন।",
     "content_restore_target_not_restorable": "শুধু আগের এমন একটি অনুমোদিত সংস্করণ পুনরুদ্ধার করা যায় যা কখনও প্রত্যাহার করা হয়নি।",
     "content_withdrawal_reason_required": "প্রত্যাহারের জন্য একটি বিভাগ বেছে নিন এবং কারণ লিখুন।",
-    "content_translation_required_language": "জমা দেওয়ার আগে প্ল্যাটফর্মের ডিফল্ট ভাষায় শিরোনাম ও লেখা যোগ করুন।"
+    "content_translation_required_language": "জমা দেওয়ার আগে প্ল্যাটফর্মের ডিফল্ট ভাষায় শিরোনাম ও লেখা যোগ করুন।",
+    "content_asset_not_found": "ফাইলটি আর নেই, অথবা আপনি এটি দেখতে পারবেন না।",
+    "content_asset_invalid_upload": "আপলোডটি পড়া যায়নি। ফাইলটি আবার বেছে নিয়ে চেষ্টা করুন।",
+    "content_asset_unsupported_type": "শুধু PDF, PNG, JPEG ও WebP ফাইল গ্রহণযোগ্য, এবং বিষয়বস্তু ফাইলের ধরনের সাথে মিলতে হবে।",
+    "content_asset_too_large": "ফাইলটি 25 MB-এর চেয়ে বড়।",
+    "content_asset_limit_reached": "একটি সংস্করণে সর্বোচ্চ 20টি ফাইল রাখা যায়। নতুন ফাইল যোগ করার আগে একটি ফাইল সরান।",
+    "content_asset_storage_unavailable": "ফাইল সংরক্ষণ এখন উপলব্ধ নয়। পরে আবার চেষ্টা করুন।"
   }
 }

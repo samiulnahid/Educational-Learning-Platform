@@ -36,6 +36,18 @@ const itemSummarySchema = z.object({
   version: z.string().min(1),
 });
 
+/** OB-61: one file of a version, as metadata (unknown fields such as storage details are dropped). */
+const assetSchema = z.object({
+  id: z.string().min(1),
+  versionId: z.string().min(1),
+  kind: z.enum(["Pdf", "Png", "Jpeg", "Webp"]),
+  fileName: z.string().min(1),
+  sizeBytes: z.number().int().min(1),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  createdBy: z.string().min(1),
+  createdAt: z.string(),
+});
+
 const versionSchema = z.object({
   id: z.string().min(1),
   number: z.number().int().min(1),
@@ -69,6 +81,8 @@ const versionSchema = z.object({
     }),
   ),
   version: z.string().min(1),
+  // OB-61: file metadata only (never bytes or storage locations). Absent in answers from an older API.
+  assets: z.array(assetSchema).default([]),
 });
 
 const itemDetailSchema = z.object({ item: itemSummarySchema, versions: z.array(versionSchema) });
@@ -86,7 +100,10 @@ export type ContentVersion = z.infer<typeof versionSchema>;
 export type ContentItemDetail = z.infer<typeof itemDetailSchema>;
 export type ContentItemPage = z.infer<typeof itemPageSchema>;
 
+export type ContentAsset = z.infer<typeof assetSchema>;
+
 export const parseItemDetail = (data: unknown) => parseOrThrow(itemDetailSchema, data);
+export const parseAsset = (data: unknown) => parseOrThrow(assetSchema, data);
 export const parseItemPage = (data: unknown) => parseOrThrow(itemPageSchema, data);
 
 // ---- Forms (the API's limits: TextNoteText) ----------------------------------------------------------

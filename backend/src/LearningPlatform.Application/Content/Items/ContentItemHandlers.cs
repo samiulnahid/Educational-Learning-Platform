@@ -2,6 +2,7 @@ using LearningPlatform.Application.Academic;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Results;
+using LearningPlatform.Application.Content.Assets;
 using LearningPlatform.Application.Content.Versions;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Contracts.Common;
@@ -142,7 +143,7 @@ public sealed class ContentItemHandlers(
 }
 
 /// <summary>Maps the content rows to responses, applying the read-access rules for the caller (C0 §6).</summary>
-public sealed class ContentItemReads(IContentReadQueries queries, ContentAccess access, ILocalizationSettingsReader localization)
+public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetRepository assets, ContentAccess access, ILocalizationSettingsReader localization)
 {
     public async Task<Result<ContentItemDetailResponse>> DetailAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
@@ -162,6 +163,10 @@ public sealed class ContentItemReads(IContentReadQueries queries, ContentAccess 
         }
 
         var languages = await LanguagesAsync(cancellationToken);
+
+        // OB-61: the file metadata of the visible versions only, in one query (never bytes or storage keys).
+        var files = (await assets.ListForVersionsAsync(visible.Select(version => version.Id).ToArray(), cancellationToken))
+            .ToLookup(asset => asset.VersionId);
         var versions = visible.Select(version => new ContentVersionResponse(
             version.Id,
             version.Number,
@@ -187,7 +192,8 @@ public sealed class ContentItemReads(IContentReadQueries queries, ContentAccess 
                 .OrderBy(decision => decision.CreatedAt)
                 .Select(decision => new ContentDecisionResponse(decision.Id, decision.Kind.ToString(), decision.ActorId, decision.Text, decision.CreatedAt))
                 .ToArray(),
-            ContentVersionToken.Format(version.Version))).ToArray();
+            ContentVersionToken.Format(version.Version),
+            files[version.Id].Select(ContentAssetHandlers.ToResponse).ToArray())).ToArray();
         var titled = Title(visible.Select(version => (version.Id, version.State,
             detail.Translations.Where(translation => translation.VersionId == version.Id)
                 .Select(translation => new TextNoteContent(translation.LanguageCode, translation.Title, translation.Body)).ToArray() as IReadOnlyList<TextNoteContent>)), detail.Item.PublishedVersionId, languages);

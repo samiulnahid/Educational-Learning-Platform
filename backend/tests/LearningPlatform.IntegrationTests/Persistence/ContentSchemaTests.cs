@@ -45,7 +45,8 @@ public sealed class ContentSchemaTests(ContentSchemaApiFactory factory) : IClass
         Assert.Equal(
             ["trg_items_consistency|true", "trg_versions_consistency|true"],
             Db.Column("SELECT tgname || '|' || tginitdeferred::text FROM pg_trigger WHERE tgname LIKE 'trg_%_consistency' ORDER BY tgname"));
-        Assert.Equal(["4"], Db.Column("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'"));
+        Assert.Equal(["5"], Db.Column("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'")); // + version_assets (OB-61)
+        Assert.Equal(["trg_version_assets_require_draft"], Db.Column("SELECT tgname FROM pg_trigger WHERE tgrelid = 'content.version_assets'::regclass AND NOT tgisinternal"));
     }
 
     // ---------------------------------------------------------------- the whole workflow, statement by statement
