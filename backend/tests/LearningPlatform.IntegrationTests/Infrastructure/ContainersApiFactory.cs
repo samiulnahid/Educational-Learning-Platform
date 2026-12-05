@@ -73,10 +73,29 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         await Services.GetRequiredService<LocalizationSettingsStore>().RefreshAsync();
     }
 
+    /// <summary>
+    /// M1: the environment variable that runs the WHOLE suite with the API connected as the least-privilege role
+    /// <c>lp_api</c> (value <c>lp_api</c>): every <see cref="ContainersApiFactory"/> that keeps the default migration then
+    /// provisions the roles, migrates as <c>lp_migrator</c> with <c>SET ROLE lp_schema_owner</c>, installs Hangfire, applies
+    /// database/scripts/roles/grant-m1-api.PROPOSED.sql and points the API host at <c>lp_api</c>. Test code that seeds or
+    /// inspects the database directly keeps the superuser connection (<see cref="PostgresConnectionString"/>). Off by
+    /// default; the <c>ApiGrantsTests</c> fixture always uses this model.
+    /// </summary>
+    public const string ApiRoleVariable = "LP_TESTS_API_DATABASE_ROLE";
+
+    private string? _apiConnectionString;
+
+    /// <summary>Whether this factory's API host connects as <c>lp_api</c> (see <see cref="ApiRoleVariable"/>).</summary>
+    protected virtual bool ApiConnectsAsLpApi =>
+        string.Equals(Environment.GetEnvironmentVariable(ApiRoleVariable), "lp_api", StringComparison.Ordinal);
+
+    /// <summary>The connection string of the API host: <c>lp_api</c>'s in the least-privilege model, else the superuser's.</summary>
+    public string ApiConnectionString => _apiConnectionString ?? _postgres.GetConnectionString();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:Postgres", _postgres.GetConnectionString());
+        builder.UseSetting("ConnectionStrings:Postgres", ApiConnectionString);
         builder.UseSetting("ConnectionStrings:Redis", _redis?.GetConnectionString() ?? ApiFactory.UnreachableRedis);
         ApiFactory.UseTestDataProtectionCertificate(builder);
         ApiFactory.UseTestJwtSigningKey(builder);
@@ -93,7 +112,18 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     /// Applies the migrations before the host starts: by default as the container's superuser. The G1-6a Worker fixtures
     /// override it to migrate as <c>lp_migrator</c> with <c>SET ROLE lp_schema_owner</c> (the proposed migration model).
     /// </summary>
-    protected virtual Task MigrateDatabaseAsync() => MigrateAsync(_postgres.GetConnectionString());
+    protected virtual Task MigrateDatabaseAsync() =>
+        ApiConnectsAsLpApi ? MigrateForLpApiAsync() : MigrateAsync(_postgres.GetConnectionString());
+
+    /// <summary>M1: the proposed migration model plus the PROPOSED API grants; the API host then connects as <c>lp_api</c>.</summary>
+    private async Task MigrateForLpApiAsync()
+    {
+        var superuser = _postgres.GetConnectionString();
+        var database = new Npgsql.NpgsqlConnectionStringBuilder(superuser).Database!;
+        await HangfireScripts.MigrateAsSchemaOwnerAndInstallAsync(_postgres, superuser, database);
+        await HangfireScripts.ApplyProposedApiGrantsAsync(_postgres, database, new Npgsql.NpgsqlConnectionStringBuilder(superuser).Username!);
+        _apiConnectionString = HangfireScripts.ApiConnectionString(superuser, database);
+    }
 
     /// <summary>The PostgreSQL container, for tests that run the reviewed SQL scripts with its own <c>psql</c>.</summary>
     public PostgreSqlContainer PostgresContainer => _postgres;

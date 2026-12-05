@@ -9,7 +9,8 @@
 -- Scope (D-4): the four identities and the Hangfire schema's permissions only. The application-schema grants of
 -- lp_api and lp_worker (G1-6) are NOT here. The Worker's are PROPOSED (not approved for deployment) in
 -- database/scripts/roles/grant-g1-6-worker.PROPOSED.sql (G1-6a), which supersedes the earlier test-only
--- NON-FINAL file; lp_api's (M1) are not designed yet. Final grants belong to Deployment Readiness.
+-- NON-FINAL file; lp_api's are PROPOSED (not approved for deployment) in grant-m1-api.PROPOSED.sql (M1). Final
+-- grants belong to Deployment Readiness.
 --
 -- Run as a SUPERUSER, connected to the target database, before the Hangfire installer. A non-superuser is refused:
 -- creating the schema with AUTHORIZATION lp_schema_owner needs SET membership in it, and a CREATEROLE administrator

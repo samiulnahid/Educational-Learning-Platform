@@ -9,11 +9,11 @@ using LearningPlatform.Domain.Identity;
 namespace LearningPlatform.Application.Identity.Bootstrap.BootstrapSuperAdmin;
 
 /// <summary>
-/// Creates the first SuperAdmin, once (decision D9). In one transaction it locks the SuperAdmin
-/// role row, refuses when any SuperAdmin exists, creates the account through Identity (password
-/// policy, hashing, confirmed email) and records the audit event. The account and its success
-/// event are committed together. A refused attempt creates no account; its failure event is still
-/// committed. Credentials never reach the audit record.
+/// Creates the first SuperAdmin, once (decision D9). In one transaction it takes the SuperAdmin role's advisory lock
+/// (backend-architecture.md section 8.1.15), refuses when any SuperAdmin exists, creates the account through Identity
+/// (password policy, hashing, confirmed email) and records the audit event. The account and its success event are
+/// committed together. A refused attempt creates no account; its failure event is still committed. Credentials never
+/// reach the audit record.
 /// </summary>
 public sealed class BootstrapSuperAdminHandler(
     IValidator<BootstrapSuperAdminCommand> validator,

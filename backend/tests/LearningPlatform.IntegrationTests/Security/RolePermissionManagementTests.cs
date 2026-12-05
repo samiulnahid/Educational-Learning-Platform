@@ -395,7 +395,7 @@ public sealed class RolePermissionManagementTests(RolePermissionManagementApiFac
         await using var blocker = new NpgsqlConnection(factory.PostgresConnectionString);
         await blocker.OpenAsync();
         await using var transaction = await blocker.BeginTransactionAsync();
-        await using (var lockRole = new NpgsqlCommand($"SELECT id FROM identity.roles WHERE id = '{SystemRoles.AcademicAdminId}' FOR UPDATE", blocker, transaction))
+        await using (var lockRole = new NpgsqlCommand(TestAdvisoryLocks.Role(SystemRoles.AcademicAdminId), blocker, transaction))
         {
             await lockRole.ExecuteScalarAsync();
         }

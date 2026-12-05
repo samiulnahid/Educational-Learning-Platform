@@ -11,8 +11,9 @@ namespace LearningPlatform.Application.Identity.Roles;
 public interface IRolePermissionRepository
 {
     /// <summary>
-    /// Locks the role's row (<c>SELECT … FOR UPDATE</c>) until the transaction ends, so concurrent updates of one
-    /// role run one after another (N3). <c>false</c> when the role does not exist.
+    /// Takes the role's transaction-scoped advisory lock until the transaction ends (backend-architecture.md section
+    /// 8.1.15: no row lock on <c>identity.roles</c>), so concurrent updates of one role run one after another (N3).
+    /// <c>false</c> when the role does not exist.
     /// </summary>
     Task<bool> LockRoleAsync(Guid roleId, CancellationToken cancellationToken = default);
 

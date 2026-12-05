@@ -8,7 +8,8 @@
 -- approval (M2 / Deployment Readiness). Passing tests do not make it final.
 --
 -- Scope: lp_worker's privileges OUTSIDE schema hangfire. The Hangfire privileges are unchanged and stay in
--- provision-g1-s4b-roles.sql (reviewed in G1 S4b-1). lp_api's grants (M1) are not here.
+-- provision-g1-s4b-roles.sql (reviewed in G1 S4b-1). lp_api's grants (M1) are not here; they are proposed in
+-- grant-m1-api.PROPOSED.sql.
 --
 -- Prerequisites (each is checked; the script refuses, changing nothing, when one is not met):
 --   * PostgreSQL 16 or later; run as a SUPERUSER connected to the target database, after the EF Core migrations,
