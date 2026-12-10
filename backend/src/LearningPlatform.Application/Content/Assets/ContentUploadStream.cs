@@ -95,6 +95,14 @@ public sealed class ContentUploadStream(Stream inner, ContentAssetKind expected)
         return read;
     }
 
+    /// <summary>
+    /// Reads and checks the leading bytes now (OB-61), before the stream is handed to storage: an empty body or a
+    /// signature that does not match throws <see cref="ContentUploadRejectedException"/>, and a failed or abandoned read
+    /// throws as usual. The bytes are kept and returned by the first reads afterwards. Does nothing once checked.
+    /// </summary>
+    public Task CheckSignatureAsync(CancellationToken cancellationToken = default) =>
+        _headerChecked ? Task.CompletedTask : CheckHeaderAsync(cancellationToken);
+
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
         ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 

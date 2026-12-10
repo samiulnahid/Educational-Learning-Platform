@@ -220,6 +220,15 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         ORDER BY 1
         """;
 
+    /// <summary>OB-61: lp_api's function privileges (reserve, quarantine, retire an unwritten key, complete a release); never grantable.</summary>
+    private static readonly string[] ApiFunctionPrivileges =
+    [
+        "content.complete_asset_object_release(text) EXECUTE",
+        "content.quarantine_asset_object(text) EXECUTE",
+        "content.reserve_asset_object(text,interval) EXECUTE",
+        "content.retire_unwritten_asset_object(text) EXECUTE",
+    ];
+
     // ------------------------------------------------------------------ the exact inventory
 
     [Fact]
@@ -232,6 +241,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
             DeleteTables.Select(table => $"rel {table} r DELETE")
                 .Concat(["db CONNECT", "schema academic USAGE", "schema audit USAGE", "schema content USAGE", "schema identity USAGE",
                          "schema notification USAGE", "schema platform USAGE"])
+                .Concat(ApiFunctionPrivileges.Select(function => $"fn {function}"))
                 .Order(StringComparer.Ordinal),
             _db.Column(LpApiOtherPrivileges).Order(StringComparer.Ordinal));
 
@@ -722,6 +732,15 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "a default privilege", "ALTER DEFAULT PRIVILEGES FOR ROLE lp_schema_owner IN SCHEMA identity GRANT SELECT ON TABLES TO lp_api", null, "default privileges of lp_schema_owner in identity" },
         { "a function privilege", "GRANT EXECUTE ON FUNCTION content.reject_change() TO lp_api", null, "lp_api has EXECUTE" },
         { "a security definer function", "CREATE FUNCTION platform.m1_probe() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'", null, "platform.m1_probe() is SECURITY DEFINER" },
+        { "an unapproved definer function in content", "CREATE FUNCTION content.ob61_probe() RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 'SELECT 1'", null, "content.ob61_probe() is SECURITY DEFINER and not approved" },
+        { "PUBLIC EXECUTE on an approved definer function", "GRANT EXECUTE ON FUNCTION content.claim_asset_objects(integer) TO PUBLIC", null, "approved function content.claim_asset_objects(integer): PUBLIC has EXECUTE" },
+        { "a weakened search_path", "ALTER FUNCTION content.reserve_asset_object(text, interval) SET search_path = content, pg_temp", null, "approved function content.reserve_asset_object(text,interval) is not SECURITY DEFINER, not owned by lp_schema_owner or not hardened" },
+        { "an approved function made invoker", "ALTER FUNCTION content.complete_asset_object_purge(text, uuid) SECURITY INVOKER", null, "approved function content.complete_asset_object_purge(text,uuid) is not SECURITY DEFINER" },
+        { "an approved function of another owner", "ALTER FUNCTION content.quarantine_asset_object(text) OWNER TO lp_migrator", null, "approved function content.quarantine_asset_object(text) is not SECURITY DEFINER, not owned by lp_schema_owner" },
+        { "an approved function missing", "DROP TRIGGER trg_version_assets_track_object_delete ON content.version_assets; DROP FUNCTION content.version_assets_release_object()", null, "approved function content.version_assets_release_object() is missing" },
+        { "the tracking table", "GRANT SELECT ON content.asset_objects TO lp_api", null, "content.asset_objects: lp_api has SELECT (table level)" },
+        { "a Worker cleanup function for lp_api", "GRANT EXECUTE ON FUNCTION content.claim_asset_objects(integer) TO lp_api", null, "function content.claim_asset_objects(integer): lp_api has EXECUTE" },
+        { "a grantable EXECUTE", "GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval) TO lp_api WITH GRANT OPTION", null, "function content.reserve_asset_object(text,interval): lp_api has EXECUTE WITH GRANT OPTION" },
         { "PUBLIC EXECUTE revoked (D7)", "REVOKE EXECUTE ON FUNCTION content.anchor_class_id(text, uuid, uuid, uuid, uuid, uuid) FROM PUBLIC", null, "lp_api cannot EXECUTE content.anchor_class_id" },
         { "an object owned by lp_api", "CREATE TABLE platform.m1_owned (id int); ALTER TABLE platform.m1_owned OWNER TO lp_api", null, "lp_api owns relation platform.m1_owned" },
         { "a table of another owner", "ALTER TABLE platform.settings OWNER TO lp_migrator", null, "table platform.settings is owned by lp_migrator, not lp_schema_owner" },

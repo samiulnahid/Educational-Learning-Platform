@@ -21,6 +21,8 @@
     <PackageReference Include="Hangfire.PostgreSql" />
     <!-- Lifts Hangfire.Core's Newtonsoft.Json floor (11.0.1, GHSA-5crp-9r3c-p9vr). -->
     <PackageReference Include="Newtonsoft.Json" />
+    <!-- OB-61 part 4: the R2 file store (Storage/R2FileStore.cs). -->
+    <PackageReference Include="AWSSDK.S3" />
   </ItemGroup>
 
   <ItemGroup>

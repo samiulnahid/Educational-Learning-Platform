@@ -192,9 +192,12 @@ public sealed class ContentAssetCopyTests(ContentAssetCopyApiFactory factory) : 
         {
             for (var i = 0; i < ContentAssetFiles.MaxPerVersion; i++)
             {
+                // OB-61: every inserted key needs a live reservation (the attach trigger stays enabled).
+                var key = $"content-assets/{Guid.NewGuid():N}";
+                _api.Db.Execute($"SELECT content.reserve_asset_object('{key}', interval '1 hour')");
                 _api.Db.Execute(
                     "INSERT INTO content.version_assets (id, version_id, kind, file_name, size_bytes, sha256, storage_key, created_by, created_at) " +
-                    $"VALUES ('{Guid.NewGuid()}', '{source}', 'Pdf', 'old{i}.pdf', 1, decode(repeat('00', 32), 'hex'), 'content-assets/{Guid.NewGuid():N}', '{author.UserId}', now())");
+                    $"VALUES ('{Guid.NewGuid()}', '{source}', 'Pdf', 'old{i}.pdf', 1, decode(repeat('00', 32), 'hex'), '{key}', '{author.UserId}', now())");
             }
         }
         finally

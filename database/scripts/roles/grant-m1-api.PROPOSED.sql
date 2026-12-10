@@ -22,6 +22,11 @@
 --     table below. lp_api owns nothing. Schema changes are made by a separate one-shot deployment identity
 --     (lp_migrator, SET ROLE lp_schema_owner), never by the API at runtime.
 --
+-- OB-61 object tracking: lp_api has NO privilege on content.asset_objects. It calls four SECURITY DEFINER functions
+-- (EXECUTE granted explicitly; PUBLIC's EXECUTE on them is revoked by the migration): content.reserve_asset_object,
+-- content.quarantine_asset_object, content.retire_unwritten_asset_object and content.complete_asset_object_release. Attaching and releasing happen in the
+-- SECURITY DEFINER triggers on content.version_assets, which need no privilege of the caller.
+--
 -- Every privilege below is one the API's code was shown to use (backend-architecture.md section 8.1.15 names the code
 -- paths). Grants are COLUMN-LEVEL: SELECT for every column a statement reads (including WHERE, RETURNING, ON CONFLICT
 -- and SET expressions, EXCLUDED references included, and every column of an entity EF Core loads whole), INSERT and
@@ -48,7 +53,11 @@
 --     other than the eleven DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
---   * any SECURITY DEFINER function outside pg_catalog and information_schema (PUBLIC can EXECUTE functions);
+--   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the eleven approved OB-61 object
+--     tracking functions (PUBLIC can EXECUTE functions by default); one of those eleven missing, not SECURITY DEFINER, not
+--     owned by lp_schema_owner, without the exact hardened setting search_path=pg_catalog, pg_temp, or executable by
+--     PUBLIC;
+--   * any function privilege of lp_api other than EXECUTE (not grantable) on its four OB-61 functions;
 --   * lp_api unable to EXECUTE content.anchor_class_id (see the known limits).
 -- After granting it runs the same checks again and verifies that every privilege below is present.
 -- It is idempotent: a second run on a correct state changes nothing.
@@ -303,6 +312,28 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('identity', 'user_tokens', 'DELETE')             -- the two-factor secret removed
 $tables$;
 
+-- OB-61: the only SECURITY DEFINER functions allowed (the same list in the Worker script), and the ones lp_api executes.
+CREATE FUNCTION pg_temp.lp_api_definer_functions() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $definers$
+    VALUES ('content.reserve_asset_object(text, interval)'),
+           ('content.version_assets_attach_object()'),
+           ('content.version_assets_release_object()'),
+           ('content.quarantine_asset_object(text)'),
+           ('content.retire_unwritten_asset_object(text)'),
+           ('content.complete_asset_object_release(text)'),
+           ('content.quarantine_inconsistent_asset_objects()'),
+           ('content.claim_asset_objects(integer)'),
+           ('content.complete_asset_object_delete(text, uuid)'),
+           ('content.complete_asset_object_purge(text, uuid)'),
+           ('content.record_asset_object_failure(text, uuid, text)')
+$definers$;
+
+CREATE FUNCTION pg_temp.lp_api_executes() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $executes$
+    VALUES ('content.reserve_asset_object(text, interval)'),
+           ('content.quarantine_asset_object(text)'),
+           ('content.retire_unwritten_asset_object(text)'),
+           ('content.complete_asset_object_release(text)')
+$executes$;
+
 -- Every deviation from the proposed model, one line each (empty when the state is correct). With complete = false the
 -- expected privileges may still be missing (before granting); with complete = true they must all be present.
 CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text LANGUAGE sql STABLE AS $violations$
@@ -318,6 +349,8 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
     expected AS (SELECT * FROM pg_temp.lp_api_expected()),
     expected_table AS (SELECT * FROM pg_temp.lp_api_expected_tables()),
     granted_schema(name) AS (VALUES ('platform'), ('identity'), ('audit'), ('academic'), ('content'), ('notification')),
+    definer AS (SELECT d.signature, pg_catalog.to_regprocedure(d.signature) AS oid FROM pg_temp.lp_api_definer_functions() d),
+    executes AS (SELECT e.signature, pg_catalog.to_regprocedure(e.signature) AS oid FROM pg_temp.lp_api_executes() e),
     granted_table AS (SELECT DISTINCT schema_name, table_name FROM expected
                       UNION SELECT schema_name, table_name FROM expected_table),
     -- System columns too (xmin is granted; any other system-column grant is a deviation).
@@ -421,9 +454,12 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
                                                  WHERE e.schema_name = ca.nspname AND e.table_name = ca.relname
                                                    AND e.column_name = ca.attname AND e.privilege = ca.privilege_type)))
     UNION ALL
-    -- Functions, types, large objects, languages and foreign objects: no explicit privilege for lp_api.
-    SELECT format('function %s: lp_api has %s', p.oid::regprocedure, x.privilege_type)
-      FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) x WHERE x.grantee = (SELECT oid FROM api)
+    -- Functions: lp_api only EXECUTE, never grantable, on its four OB-61 functions. Types, large objects, languages
+    -- and foreign objects: no explicit privilege for lp_api.
+    SELECT format('function %s: lp_api has %s%s', p.oid::regprocedure, x.privilege_type, CASE WHEN x.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
+      FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) x
+     WHERE x.grantee = (SELECT oid FROM api)
+       AND NOT (x.privilege_type = 'EXECUTE' AND NOT x.is_grantable AND p.oid IN (SELECT oid FROM executes WHERE oid IS NOT NULL))
     UNION ALL
     SELECT format('type %s: lp_api has %s', t.oid::regtype, x.privilege_type)
       FROM pg_catalog.pg_type t CROSS JOIN LATERAL pg_catalog.aclexplode(t.typacl) x WHERE x.grantee = (SELECT oid FROM api)
@@ -449,10 +485,25 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
       CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) x
      WHERE d.defaclrole = (SELECT oid FROM api) OR x.grantee = (SELECT oid FROM api)
     UNION ALL
-    -- No SECURITY DEFINER function (PUBLIC may EXECUTE functions by default).
-    SELECT format('function %s is SECURITY DEFINER', p.oid::regprocedure)
+    -- SECURITY DEFINER: only the eleven approved OB-61 functions (PUBLIC may EXECUTE functions by default) ...
+    SELECT format('function %s is SECURITY DEFINER and not approved', p.oid::regprocedure)
       FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
      WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND p.oid NOT IN (SELECT oid FROM definer WHERE oid IS NOT NULL)
+    UNION ALL
+    -- ... each present, SECURITY DEFINER, owned by lp_schema_owner, with exactly the hardened search_path ...
+    SELECT format('approved function %s is missing', d.signature) FROM definer d WHERE d.oid IS NULL
+    UNION ALL
+    SELECT format('approved function %s is not SECURITY DEFINER, not owned by lp_schema_owner or not hardened', p.oid::regprocedure)
+      FROM definer d JOIN pg_catalog.pg_proc p ON p.oid = d.oid
+     WHERE NOT p.prosecdef OR pg_catalog.pg_get_userbyid(p.proowner) <> 'lp_schema_owner'
+        OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']::text[]
+    UNION ALL
+    -- ... and never executable by PUBLIC (a NULL ACL means the default, which includes PUBLIC EXECUTE).
+    SELECT format('approved function %s: PUBLIC has EXECUTE', p.oid::regprocedure)
+      FROM definer d JOIN pg_catalog.pg_proc p ON p.oid = d.oid
+      CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) x
+     WHERE x.grantee = 0
     UNION ALL
     -- D7: the content insert trigger calls content.anchor_class_id with the caller's rights, through PUBLIC's EXECUTE.
     SELECT 'lp_api cannot EXECUTE content.anchor_class_id (PUBLIC EXECUTE was revoked; an explicit grant needs a decision)'
@@ -482,6 +533,12 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
     SELECT format('missing: USAGE on schema %s', g.name) FROM granted_schema g
      WHERE complete AND NOT pg_catalog.has_schema_privilege('lp_api', g.name, 'USAGE')
     UNION ALL
+    SELECT format('missing: EXECUTE on function %s', e.signature)
+      FROM executes e
+     WHERE complete AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) x
+                                     WHERE p.oid = e.oid AND x.grantee = (SELECT oid FROM api)
+                                       AND x.privilege_type = 'EXECUTE' AND NOT x.is_grantable)
+    UNION ALL
     SELECT format('missing: CONNECT on database %s', current_database())
      WHERE complete AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database d CROSS JOIN LATERAL pg_catalog.aclexplode(d.datacl) x
                                      WHERE d.datname = current_database() AND x.grantee = (SELECT oid FROM api)
@@ -508,6 +565,10 @@ END
 $connect$;
 
 GRANT USAGE ON SCHEMA platform, identity, audit, academic, content, notification TO lp_api;
+
+-- OB-61 object tracking: the API's four SECURITY DEFINER functions (no privilege on content.asset_objects itself).
+GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval), content.quarantine_asset_object(text),
+    content.retire_unwritten_asset_object(text), content.complete_asset_object_release(text) TO lp_api;
 
 -- Column privileges, generated from the single list above (one GRANT per table and privilege; identifiers quoted).
 DO $columns$
@@ -538,6 +599,8 @@ END
 $postcheck$;
 
 DROP FUNCTION pg_temp.lp_api_violations(boolean);
+DROP FUNCTION pg_temp.lp_api_executes();
+DROP FUNCTION pg_temp.lp_api_definer_functions();
 DROP FUNCTION pg_temp.lp_api_expected_tables();
 DROP FUNCTION pg_temp.lp_api_expected();
 DROP FUNCTION pg_temp.lp_api_expected_groups();

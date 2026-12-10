@@ -25,8 +25,10 @@ namespace LearningPlatform.Infrastructure.Hosting;
 /// </item>
 /// <item>Storage: PostgreSQL schema <c>hangfire</c>, <c>PrepareSchemaIfNecessary = false</c>: the Worker never creates or
 /// changes it. Other storage options keep the package defaults (among them the 30-minute invisibility timeout, D-9).</item>
-/// <item>One recurring job, <see cref="OutboxDispatchJobId"/>, every minute (UTC), no automatic retry; overlapping runs
-/// are made safe by the outbox's database claims and leases, not by <c>DisableConcurrentExecution</c>.</item>
+/// <item>Two recurring jobs (UTC), neither retried automatically; overlapping runs are made safe by database claims and
+/// leases, not by <c>DisableConcurrentExecution</c>: <see cref="OutboxDispatchJobId"/> every minute, and (OB-61)
+/// <see cref="AssetObjectCleanupJobId"/> every hour, which deletes untracked-for content objects within fixed limits
+/// (<see cref="AssetObjectCleanupJob"/>).</item>
 /// <item>Server: one worker (D-5) and a 120-second <c>ShutdownTimeout</c>; the host's own limit stays 150 seconds.</item>
 /// <item>No dashboard, no client in the API, no job arguments beyond a cancellation token.</item>
 /// <item>Diagnostics (D-6, review finding L5): Hangfire logs through <see cref="SanitizingHangfireLogProvider"/> and every
@@ -37,6 +39,9 @@ namespace LearningPlatform.Infrastructure.Hosting;
 public static class WorkerHangfire
 {
     public const string OutboxDispatchJobId = "notification-outbox-dispatch";
+
+    /// <summary>OB-61: the hourly cleanup of tracked content objects nothing references.</summary>
+    public const string AssetObjectCleanupJobId = "content-asset-object-cleanup";
 
     /// <summary>The Hangfire server's shutdown timeout (owner decision): within the host's <see cref="WorkerHost.ShutdownTimeout"/>.</summary>
     public static readonly TimeSpan ServerShutdownTimeout = TimeSpan.FromSeconds(120);
@@ -82,6 +87,7 @@ public static class WorkerHangfire
                 provider.GetRequiredService<IJobFilterProvider>(), provider.GetRequiredService<JobActivator>(), TaskScheduler.Default))));
 
         services.AddScoped<OutboxDispatchJob>();
+        services.AddScoped<AssetObjectCleanupJob>();
 
         // Registered before the server: the recurring job exists before the server's schedulers start.
         services.AddHostedService<RecurringJobRegistration>();
@@ -93,7 +99,7 @@ public static class WorkerHangfire
         return services;
     }
 
-    /// <summary>Adds or updates the one recurring job; a database failure stops startup with a detail-free exception.</summary>
+    /// <summary>Adds or updates the recurring jobs; a database failure stops startup with a detail-free exception.</summary>
     private sealed class RecurringJobRegistration(IRecurringJobManager recurringJobs, ILogger<RecurringJobRegistration> logger)
         : IHostedService
     {
@@ -106,13 +112,18 @@ public static class WorkerHangfire
                     job => job.RunAsync(CancellationToken.None),
                     Cron.Minutely(),
                     new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+                recurringJobs.AddOrUpdate<AssetObjectCleanupJob>(
+                    AssetObjectCleanupJobId,
+                    job => job.RunAsync(CancellationToken.None),
+                    Cron.Hourly(),
+                    new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
             }
             catch (Exception exception)
             {
                 logger.LogCritical(
-                    "Worker startup refused: the recurring outbox dispatch job could not be registered ({ExceptionType}).",
+                    "Worker startup refused: the recurring jobs could not be registered ({ExceptionType}).",
                     exception.GetType().FullName);
-                throw new WorkerStartupRefusedException("The recurring outbox dispatch job could not be registered.");
+                throw new WorkerStartupRefusedException("The recurring jobs could not be registered.");
             }
 
             return Task.CompletedTask;

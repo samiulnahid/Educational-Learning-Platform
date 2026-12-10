@@ -109,6 +109,16 @@ public sealed class WorkerHangfireTests(WorkerHangfireApiFactory factory) : ICla
             Assert.Equal("UTC", recurring["TimeZoneId"]);
             Assert.Equal("default", recurring["Queue"]);
             Assert.Contains("OutboxDispatchJob", recurring["Job"], StringComparison.Ordinal);
+
+            // OB-61: the second recurring job, hourly (UTC).
+            var cleanup = Hash($"recurring-job:{WorkerHangfire.AssetObjectCleanupJobId}");
+            Assert.Equal("0 * * * *", cleanup["Cron"]);
+            Assert.Equal("UTC", cleanup["TimeZoneId"]);
+            Assert.Equal("default", cleanup["Queue"]);
+            Assert.Contains("AssetObjectCleanupJob", cleanup["Job"], StringComparison.Ordinal);
+            Assert.Equal(
+                [$"recurring-job:{WorkerHangfire.AssetObjectCleanupJobId}", $"recurring-job:{WorkerHangfire.OutboxDispatchJobId}"],
+                _db.Column("SELECT DISTINCT key FROM hangfire.hash WHERE key LIKE 'recurring-job:%' ORDER BY key"));
             var server = _db.Single("SELECT data::text FROM hangfire.server");
             Assert.Contains("\"WorkerCount\": 1", server, StringComparison.Ordinal);
 
@@ -138,6 +148,42 @@ public sealed class WorkerHangfireTests(WorkerHangfireApiFactory factory) : ICla
         Assert.All(
             logs.Entries.Where(entry => entry.Level >= LogLevel.Information),
             entry => AssertNoSecret(entry.Text, WorkerHangfireApiFactory.Database, "Host:", "DB:", "tcp://"));
+    }
+
+    // ------------------------------------------------------------------ OB-61: the hourly object cleanup
+
+    [Fact]
+    public async Task TheCleanupJob_AsLpWorker_ClaimsADueObject_RecordsAFailedDeleteWithAFixedCode_AndSucceeds()
+    {
+        Reset();
+        // A reservation that expired long ago (nothing references it). The Worker has no file storage configured, so its
+        // delete fails: the failure is recorded with a fixed code, the row stays claimed, and the run itself succeeds.
+        var key = "content-assets/" + Guid.NewGuid().ToString("N");
+        _db.Execute($"""
+            INSERT INTO content.asset_objects (storage_key, state, expires_at, state_changed_at, created_at)
+            VALUES ('{key}', 'Pending', now() - interval '2 hours', now() - interval '3 hours', now() - interval '3 hours')
+            """);
+        var logs = new CapturingLogs();
+        using var host = BuildWorker(_ => { }, logs);
+        await StartAsync(host);
+        try
+        {
+            var jobId = ((IRecurringJobManagerV2)host.Services.GetRequiredService<IRecurringJobManager>()).TriggerJob(WorkerHangfire.AssetObjectCleanupJobId)
+                ?? throw new InvalidOperationException("The cleanup job was not triggered.");
+            await Until(() => State(jobId) == "Succeeded");
+
+            Assert.Equal("Deleting|1|storage_unavailable|true", _db.Single(
+                $"SELECT state || '|' || attempts || '|' || last_error_code || '|' || (claim_id IS NOT NULL) FROM content.asset_objects WHERE storage_key = '{key}'"));
+            Assert.Equal("[null]", _db.Single($"SELECT arguments::text FROM hangfire.job WHERE id = {jobId}")); // only the token
+        }
+        finally
+        {
+            await StopAsync(host);
+        }
+
+        // Counts only: the key is never logged by the job.
+        Assert.Contains(logs.Entries, entry => entry.Text.Contains("Asset object cleanup ended", StringComparison.Ordinal) && entry.Text.Contains("failed 1", StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Entries, entry => entry.Category.EndsWith("AssetObjectCleanupJob", StringComparison.Ordinal) && entry.Text.Contains(key, StringComparison.Ordinal));
     }
 
     // ------------------------------------------------------------------ failures: sanitized, not retried, kept
@@ -693,6 +739,7 @@ public sealed class WorkerHangfireTests(WorkerHangfireApiFactory factory) : ICla
         {
             await Until(() => _db.Single("SELECT count(*) FROM hangfire.server") == "2");
             hostA.Services.GetRequiredService<IRecurringJobManager>().RemoveIfExists(WorkerHangfire.OutboxDispatchJobId);
+            hostA.Services.GetRequiredService<IRecurringJobManager>().RemoveIfExists(WorkerHangfire.AssetObjectCleanupJobId); // OB-61: hourly
             Assert.Equal("0", _db.Single("SELECT count(*) FROM hangfire.job")); // no occurrence fired before the removal
             var client = hostA.Services.GetRequiredService<IBackgroundJobClient>();
             // Cycle 1 holds the first message in flight (its provider call is blocked). Cycle 2 overlaps it: the server

@@ -9,8 +9,10 @@ public interface IFileStore
 {
     /// <summary>
     /// Stores <paramref name="content"/> under a new <paramref name="key"/>. The object becomes visible only when the
-    /// whole stream was written: if the stream throws (for example a rejected upload) or the write fails, nothing is
-    /// left behind and the exception propagates. An existing key is never overwritten.
+    /// whole stream was written: if the stream throws (for example a rejected upload), nothing is left behind and the
+    /// exception propagates. An existing key is never overwritten. A failed write of remote storage can still have been
+    /// stored (a lost response), so callers reserve every key before writing (OB-61 object tracking) and never assume a
+    /// failed write left nothing.
     /// </summary>
     Task WriteAsync(string key, Stream content, CancellationToken cancellationToken = default);
 
@@ -22,7 +24,14 @@ public interface IFileStore
 }
 
 /// <summary>Thrown by an <see cref="IFileStore"/> that is not configured, or whose storage cannot be reached.</summary>
-public sealed class FileStoreUnavailableException(string message, Exception? innerException = null) : Exception(message, innerException);
+public class FileStoreUnavailableException(string message, Exception? innerException = null) : Exception(message, innerException);
+
+/// <summary>
+/// A write found an object with DIFFERENT content already under its new key (OB-61): never overwritten, never deleted;
+/// the caller quarantines the key for investigation. A <see cref="FileStoreUnavailableException"/>, so callers that do not
+/// distinguish it still fail closed.
+/// </summary>
+public sealed class FileStoreConflictException(string message, Exception? innerException = null) : FileStoreUnavailableException(message, innerException);
 
 /// <summary>The only storage keys the application creates: <c>&lt;area&gt;/&lt;32 lowercase hex digits&gt;</c>.</summary>
 public static class StorageKeys

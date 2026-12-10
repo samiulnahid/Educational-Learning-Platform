@@ -3,6 +3,7 @@ using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Results;
 using LearningPlatform.Application.Common.Storage;
 using LearningPlatform.Application.Content.Assets;
+using LearningPlatform.Application.Content.Assets.Objects;
 using LearningPlatform.Application.Content.Items;
 using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Platform.Localization;
@@ -28,7 +29,8 @@ public sealed class ContentVersionHandlers(
     TimeProvider timeProvider,
     ContentItemReads reads,
     IContentAssetRepository assets,
-    IFileStore store)
+    IFileStore store,
+    IContentAssetObjects objects)
 {
     /// <summary>
     /// A new Draft version copied from an earlier version of the same item (the item's token): its translations and,
@@ -41,12 +43,29 @@ public sealed class ContentVersionHandlers(
     /// <item>a locked transaction checks everything again (and that the source's files are the same) and inserts the
     /// version, its translations, the file rows and the audit event.</item>
     /// </list>
-    /// Any failure after a copy removes every copied object, so a refused or failed creation leaves neither rows nor
-    /// objects.
+    /// The whole creation runs within the copy deadline (OB-61, <see cref="ContentOperationBudget.Copy"/>; a stage or
+    /// deadline timeout answers 503). Each new key is reserved in the database before its object is written. A refused
+    /// or failed creation removes every copied object; when that fails, or the outcome of the final commit is unknown,
+    /// the tracked objects are cleaned up by the Worker.
     /// </summary>
     public async Task<Result<ContentItemDetailResponse>> CreateVersionAsync(Guid itemId, CreateContentVersionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        using var operation = new ContentOperationDeadline(ContentOperationBudget.Copy, timeProvider, cancellationToken);
+        try
+        {
+            return await CreateVersionWithinAsync(itemId, request, operation);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // A stage limit or the deadline, never the caller.
+            return ContentErrors.AssetStorageUnavailable;
+        }
+    }
+
+    private async Task<Result<ContentItemDetailResponse>> CreateVersionWithinAsync(Guid itemId, CreateContentVersionRequest request, ContentOperationDeadline operation)
+    {
+        using var check = operation.Stage(ContentOperationBudget.CopyCheck);
         var first = await commands.RunAsync<IReadOnlyList<ContentAssetRow>>(itemId, async (context, token) =>
         {
             var source = CheckCreateVersion(context, request);
@@ -68,7 +87,7 @@ public sealed class ContentVersionHandlers(
             }
 
             return Result<IReadOnlyList<ContentAssetRow>>.Success(files);
-        }, timeProvider, cancellationToken);
+        }, timeProvider, check.Token);
         if (first.IsFailure)
         {
             return first.Error!;
@@ -76,85 +95,120 @@ public sealed class ContentVersionHandlers(
 
         if (first.Value.Count > 0)
         {
-            var created = await CopyFilesThenCreateAsync(itemId, request, first.Value, cancellationToken);
+            var created = await CopyFilesThenCreateAsync(itemId, request, first.Value, operation);
             if (created.IsFailure)
             {
                 return created.Error!;
             }
         }
 
-        return await reads.DetailAsync(itemId, cancellationToken);
+        // The version exists: its detail is read with the caller's token only.
+        return await reads.DetailAsync(itemId, operation.CallerToken);
     }
 
-    /// <summary>Phases 2 and 3 of <see cref="CreateVersionAsync"/>; every copied object is removed unless the version commits.</summary>
+    /// <summary>
+    /// Phases 2 and 3 of <see cref="CreateVersionAsync"/>. Every copied object is removed when the creation is known not
+    /// to have committed (a failed copy, a refused or expired commit); when the commit throws otherwise its outcome may be
+    /// unknown, so nothing is removed here: each object is then attached (kept) or still reserved (cleaned up later).
+    /// </summary>
     private async Task<Result<bool>> CopyFilesThenCreateAsync(
-        Guid itemId, CreateContentVersionRequest request, IReadOnlyList<ContentAssetRow> sourceFiles, CancellationToken cancellationToken)
+        Guid itemId, CreateContentVersionRequest request, IReadOnlyList<ContentAssetRow> sourceFiles, ContentOperationDeadline operation)
     {
         var versionId = Guid.CreateVersion7();
         var copies = new List<NewContentAsset>(sourceFiles.Count);
-        var committed = false;
+        var removeCopies = true;
         try
         {
             foreach (var file in sourceFiles)
             {
-                var copy = await CopyFileAsync(file, versionId, copies, cancellationToken);
+                var copy = await CopyFileAsync(file, versionId, copies, operation);
                 if (copy.IsFailure)
                 {
                     return copy.Error!;
                 }
             }
 
-            var created = await commands.RunAsync<bool>(itemId, async (context, token) =>
+            Result<bool> created;
+            removeCopies = false;
+            try
             {
-                var source = CheckCreateVersion(context, request);
-                if (source.IsFailure)
+                using var attach = operation.Stage(ContentOperationBudget.Attach);
+                created = await commands.RunAsync<bool>(itemId, async (context, token) =>
                 {
-                    return source.Error!;
-                }
+                    var source = CheckCreateVersion(context, request);
+                    if (source.IsFailure)
+                    {
+                        return source.Error!;
+                    }
 
-                var current = await assets.ListForVersionsAsync([source.Value.Id], token);
-                if (!current.Select(file => file.Id).SequenceEqual(sourceFiles.Select(file => file.Id)))
-                {
-                    return ContentErrors.VersionConflict;
-                }
+                    var current = await assets.ListForVersionsAsync([source.Value.Id], token);
+                    if (!current.Select(file => file.Id).SequenceEqual(sourceFiles.Select(file => file.Id)))
+                    {
+                        return ContentErrors.VersionConflict;
+                    }
 
-                await InsertVersionAsync(context, source.Value, versionId, copies, token);
-                return true;
-            }, timeProvider, cancellationToken);
-            committed = created.IsSuccess;
+                    await InsertVersionAsync(context, source.Value, versionId, copies, token);
+                    return true;
+                }, timeProvider, attach.Token);
+            }
+            catch (ContentAssetReservationExpiredException)
+            {
+                // Refused before the commit.
+                removeCopies = true;
+                return ContentErrors.AssetStorageUnavailable;
+            }
+
+            removeCopies = created.IsFailure;
             return created;
         }
         finally
         {
-            if (!committed)
+            if (removeCopies)
             {
-                await ContentAssetCleanup.RemoveQuietlyAsync(store, copies.Select(copy => copy.StorageKey));
+                await ContentAssetCleanup.RemoveQuietlyAsync(store, copies.Select(copy => copy.StorageKey), timeProvider);
             }
         }
     }
 
     /// <summary>
-    /// Streams one stored file to a new object, verified against its recorded size and digest. The new row is added to
+    /// Streams one stored file to a new object, verified against its recorded size and digest: the new key is reserved
+    /// after the source opened and before anything is written; opening and reading the source have one stage limit
+    /// (<see cref="ContentOperationBudget.CopySource"/>; a stalled read is abandoned). The new row is added to
     /// <paramref name="copies"/> as soon as its object exists, so the caller can remove it.
     /// </summary>
-    private async Task<Result<bool>> CopyFileAsync(ContentAssetRow file, Guid versionId, List<NewContentAsset> copies, CancellationToken cancellationToken)
+    private async Task<Result<bool>> CopyFileAsync(ContentAssetRow file, Guid versionId, List<NewContentAsset> copies, ContentOperationDeadline operation)
     {
         var id = Guid.CreateVersion7();
         var key = StorageKeys.ContentAsset(id);
         try
         {
-            await using var input = await store.OpenReadAsync(file.StorageKey, cancellationToken);
+            using var source = operation.Stage(ContentOperationBudget.CopySource);
+            await using var input = await store.OpenReadAsync(file.StorageKey, source.Token);
             if (input is null)
             {
                 // Recorded but missing (the store logs it): the version cannot be copied faithfully.
                 return ContentErrors.AssetStorageUnavailable;
             }
 
-            await using var verified = new VerifiedCopyStream(input, file.SizeBytes, file.Sha256);
-            await store.WriteAsync(key, verified, cancellationToken);
+            await objects.ReserveWithinAsync(key, operation);
+            await using var timed = new DeadlineReadStream(input, source.Token);
+            await using var verified = new VerifiedCopyStream(timed, file.SizeBytes, file.Sha256);
+            await store.WriteAsync(key, verified, operation.Token);
+        }
+        catch (ContentStageTimeoutException)
+        {
+            // The source did not arrive within its stage limit.
+            return ContentErrors.AssetStorageUnavailable;
+        }
+        catch (FileStoreConflictException)
+        {
+            // Different content under the new key: never deleted automatically.
+            await objects.TryQuarantineAsync(key);
+            return ContentErrors.AssetStorageUnavailable;
         }
         catch (Exception exception) when (exception is FileStoreUnavailableException or IOException or UnauthorizedAccessException)
         {
+            // The new object may still have been stored: it stays tracked and is cleaned up after the reservation expires.
             return ContentErrors.AssetStorageUnavailable;
         }
 

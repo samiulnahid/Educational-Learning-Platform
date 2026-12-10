@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using LearningPlatform.Application.Common.Storage;
+using LearningPlatform.Application.Content.Assets.Objects;
 
 namespace LearningPlatform.Application.Content.Assets;
 
@@ -97,27 +98,42 @@ public sealed class VerifiedCopyStream(Stream inner, long expectedSize, byte[] e
     }
 }
 
-/// <summary>Removal of objects nothing references any more (a refused or failed write; a deleted or uncommitted row).</summary>
+/// <summary>
+/// Removal of objects nothing references any more (a refused or failed write; a deleted or uncommitted row). Each delete
+/// has its own short limit (<see cref="ContentOperationBudget.QuietDelete"/>), not the request's token: a cancelled or
+/// timed-out request still cleans up what it stored. A failed delete is harmless (OB-61): the object stays tracked in
+/// the database and the Worker's cleanup deletes it later.
+/// </summary>
 public static class ContentAssetCleanup
 {
-    /// <summary>
-    /// Deletes each object, ignoring failures (the store logs them; the only consequence is an unreferenced object,
-    /// never served). Not the request's token: a cancelled request must still clean up what it stored.
-    /// </summary>
-    public static async Task RemoveQuietlyAsync(IFileStore store, IEnumerable<string> keys)
+    /// <summary>Deletes one object within the limit; <c>false</c> when it failed or timed out (the store logs failures).</summary>
+    public static async Task<bool> TryRemoveAsync(IFileStore store, string key, TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        using var limit = new CancellationTokenSource(ContentOperationBudget.QuietDelete, timeProvider);
+        try
+        {
+            await store.DeleteAsync(key, limit.Token);
+            return true;
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FileStoreUnavailableException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Deletes each object, one after another, each within its own limit, ignoring failures.</summary>
+    public static async Task RemoveQuietlyAsync(IFileStore store, IEnumerable<string> keys, TimeProvider timeProvider)
+    {
         ArgumentNullException.ThrowIfNull(keys);
         foreach (var key in keys)
         {
-            try
-            {
-                await store.DeleteAsync(key, CancellationToken.None);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FileStoreUnavailableException)
-            {
-                // Logged by the store.
-            }
+            await TryRemoveAsync(store, key, timeProvider);
         }
     }
 }

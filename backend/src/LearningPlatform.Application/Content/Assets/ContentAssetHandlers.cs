@@ -1,6 +1,7 @@
 using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Results;
 using LearningPlatform.Application.Common.Storage;
+using LearningPlatform.Application.Content.Assets.Objects;
 using LearningPlatform.Contracts.Common;
 using LearningPlatform.Contracts.Content;
 using LearningPlatform.Domain.Content;
@@ -18,27 +19,53 @@ namespace LearningPlatform.Application.Content.Assets;
 /// <item><b>Reads</b> need any content permission (403 otherwise).</item>
 /// <item><b>Files</b> are streamed: the upload is checked while it is written to private storage (signature, size,
 /// empty) under a new server-generated key, and only then recorded. The authorization is checked before any byte is
-/// read and again, under the locks, before the row is inserted. A refused or failed upload leaves no row and its stored
-/// object is removed.</item>
+/// read and again, under the locks, before the row is inserted. A refused or failed upload leaves no row; its stored
+/// object is removed, or, when that fails or the outcome is unknown, cleaned up by the Worker (OB-61 object
+/// tracking: every key is reserved in the database before its object is written).</item>
 /// </list>
 /// </summary>
 public sealed class ContentAssetHandlers(
     ContentCommands commands,
     IContentAssetRepository assets,
     IFileStore store,
+    IContentAssetObjects objects,
     ContentAccess access,
     IAuditLog auditLog,
     TimeProvider timeProvider)
 {
-    /// <summary>Stores <paramref name="content"/> as a new asset of the caller's own Draft.</summary>
+    /// <summary>
+    /// Stores <paramref name="content"/> as a new asset of the caller's own Draft, within the upload deadline (OB-61,
+    /// <see cref="ContentOperationBudget.Upload"/>; a stage or deadline timeout answers 503, a body that arrives too
+    /// slowly answers 400). The new key is reserved before its object is written; the object is attached when its row
+    /// is inserted, and the database refuses that after the reservation expired.
+    /// </summary>
     public async Task<Result<ContentAssetResponse>> UploadAsync(
         Guid itemId, Guid versionId, string? fileName, Stream content, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(content);
+        using var operation = new ContentOperationDeadline(ContentOperationBudget.Upload, timeProvider, cancellationToken);
+        try
+        {
+            return await UploadWithinAsync(itemId, versionId, fileName, content, operation);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // A stage limit or the deadline, never the caller: whatever was stored stays tracked and is cleaned up.
+            return ContentErrors.AssetStorageUnavailable;
+        }
+    }
 
+    private async Task<Result<ContentAssetResponse>> UploadWithinAsync(
+        Guid itemId, Guid versionId, string? fileName, Stream content, ContentOperationDeadline operation)
+    {
         // Authorization and state first, before any byte of the file is read (a short transaction: the locks are not
         // held while the file streams).
-        var allowed = await commands.RunAsync<bool>(itemId, (context, token) => CheckCanAddAsync(context, versionId, token), timeProvider, cancellationToken);
+        Result<bool> allowed;
+        using (var check = operation.Stage(ContentOperationBudget.UploadCheck))
+        {
+            allowed = await commands.RunAsync<bool>(itemId, (context, token) => CheckCanAddAsync(context, versionId, token), timeProvider, check.Token);
+        }
+
         if (allowed.IsFailure)
         {
             return allowed.Error!;
@@ -52,35 +79,25 @@ public sealed class ContentAssetHandlers(
 
         var assetId = Guid.CreateVersion7();
         var key = StorageKeys.ContentAsset(assetId);
-        await using var upload = new ContentUploadStream(content, kind);
-        try
+
+        // Tracked before any byte is stored: whatever happens next, the object can be found and cleaned up.
+        await objects.ReserveWithinAsync(key, operation);
+        using var body = operation.Stage(ContentOperationBudget.UploadBody);
+        await using var timed = new DeadlineReadStream(content, body.Token);
+        await using var upload = new ContentUploadStream(timed, kind);
+
+        // The signature is checked before the store is called; a refusal there retires the reservation (nothing was
+        // stored). Once the store is called, nothing is ever retired (ContentUploadWrite).
+        if (await ContentUploadWrite.WriteAsync(store, objects, key, upload, operation.Token) is { } refused)
         {
-            await store.WriteAsync(key, upload, cancellationToken);
-        }
-        catch (ContentUploadRejectedException rejected)
-        {
-            return rejected.Reason switch
-            {
-                ContentUploadRejection.TooLarge => ContentErrors.AssetTooLarge,
-                ContentUploadRejection.Empty => ContentErrors.AssetInvalidUpload,
-                _ => ContentErrors.AssetUnsupportedType,
-            };
-        }
-        catch (FileStoreUnavailableException)
-        {
-            return ContentErrors.AssetStorageUnavailable;
-        }
-        catch (IOException)
-        {
-            // The request body could not be read to its end (a truncated multipart body, a client that went away).
-            // Storage-side failures never get here: the store reports them as FileStoreUnavailableException.
-            return ContentErrors.AssetInvalidUpload;
+            return refused;
         }
 
         var asset = new NewContentAsset(assetId, versionId, kind, name, upload.Length64, upload.Sha256, key, access.UserId, timeProvider.GetUtcNow());
         Result<bool> recorded;
         try
         {
+            using var attach = operation.Stage(ContentOperationBudget.Attach);
             recorded = await commands.RunAsync<bool>(itemId, async (context, token) =>
             {
                 // Again under the item lock: concurrent uploads to the same item are serialized here, so the
@@ -102,17 +119,20 @@ public sealed class ContentAssetHandlers(
                         ["sha256"] = Convert.ToHexStringLower(asset.Sha256),
                     }));
                 return true;
-            }, timeProvider, cancellationToken);
+            }, timeProvider, attach.Token);
         }
-        catch
+        catch (ContentAssetReservationExpiredException)
         {
-            await RemoveQuietlyAsync(key);
-            throw;
+            // Refused before the commit: nothing references the object.
+            await ContentAssetCleanup.TryRemoveAsync(store, key, timeProvider);
+            return ContentErrors.AssetStorageUnavailable;
         }
 
+        // Any other exception propagates WITHOUT deleting: the commit's outcome may be unknown, and the object is either
+        // attached (kept) or still reserved (cleaned up after it expires).
         if (recorded.IsFailure)
         {
-            await RemoveQuietlyAsync(key);
+            await ContentAssetCleanup.TryRemoveAsync(store, key, timeProvider);
             return recorded.Error!;
         }
 
@@ -185,9 +205,12 @@ public sealed class ContentAssetHandlers(
 
         if (result.IsSuccess && key is not null)
         {
-            // The row is gone (committed), so nothing references the object; a failed delete leaves an unreferenced
-            // object, never a reference to a missing one.
-            await RemoveQuietlyAsync(key);
+            // The row is gone (committed), so nothing references the object; the database released it in the same
+            // transaction (OB-61). A delete that failed or could not be recorded is repeated by the Worker's cleanup.
+            if (await ContentAssetCleanup.TryRemoveAsync(store, key, timeProvider))
+            {
+                await objects.TryCompleteReleaseAsync(key);
+            }
         }
 
         return result;
@@ -250,8 +273,6 @@ public sealed class ContentAssetHandlers(
 
         return assetId is null || row.Asset is not null ? row : ContentErrors.AssetNotFound;
     }
-
-    private Task RemoveQuietlyAsync(string key) => ContentAssetCleanup.RemoveQuietlyAsync(store, [key]);
 }
 
 /// <summary>An asset and its open content stream (the caller disposes it).</summary>

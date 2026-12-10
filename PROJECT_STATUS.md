@@ -485,11 +485,73 @@ decisions of 2026-12-05 in content-governance.md (OB-61 row).
       more than 20, no orphan object) and copy (20 copied, over 20 refused);
     - frontend: unit `content-assets.spec.ts`;
     - E2E: `content-files.spec.ts` against the TEST-ONLY stub, which now mirrors the asset routes.
+- **Part 4 (2026-12-06, not committed): the R2 store. Implemented; R2 compatibility NOT yet verified live.**
+  - `AWSSDK.S3` 4.1.4 (owner-approved; Infrastructure only; licences in dependency-licences.md §1a).
+  - `R2FileStore` behind the unchanged `IFileStore`. `FileStorage:Provider = R2` with `R2:AccountId`, `Bucket`,
+    `AccessKeyId`, `SecretAccessKey` and optional `TemporaryPath`. The endpoint is derived from the account id only.
+    Credentials that come from an `appsettings` file stop the host.
+  - A write spools to a private temporary file (owner-only, deleted on close), then sends ONE unchunked PUT with
+    `Content-Length`, `Content-MD5` and `If-None-Match: *`, with payload signing and SDK checksums off. Reads stream.
+    Failures become 503 and are logged without endpoint, bucket or credentials. The version copy stays streamed and
+    SHA-256 verified.
+  - **Ambiguous failures (2026-12-07/10):** a failed PUT may still have been stored (a lost response; an SDK retry
+    then meets its own object with 412). After any storage failure the store reads the object back, streamed, and
+    compares exact length and SHA-256: identical means success; absent keeps the original failure; different content
+    fails closed and is never deleted or overwritten. The read-back has its own 60 s deadline linked to the caller's
+    token, which also releases a stalled response; a failed or timed-out check keeps the original failure, and the
+    caller's cancellation stays a cancellation.
+  - **Known limits (addressed by part 5's object tracking):** an attempt stored after the read-back found nothing, or a
+    PUT the caller cancelled, leaves an unreferenced private object (never served). R2's 409 answer to concurrent conditional
+    writes and real lost-response behaviour are untested live. A duplicate write of identical bytes succeeds on R2
+    but fails on the local store (today's callers always use a new key).
+  - Tests: `R2FileStoreTests` and `R2ContentAssetFlowTests` against an in-memory fake R2 (`FakeR2`).
+    `R2LiveSmokeTests` (L1–L6) is skipped unless the owner runs `Storage/Run-R2LiveSmoke.ps1` against a dedicated test
+    bucket.
+- **Part 5 (2026-12-10, not committed; migration not applied to any real database): object tracking and the hourly
+  cleanup.** Owner decisions of 2026-12-10. Full record: backend-architecture.md §8.1.16.
+  - **Tracking:** migration `20261209192503_Content_AssetObjects` adds `content.asset_objects` (outside the EF model)
+    and backfills every existing file as `Attached`, under `LOCK TABLE content.version_assets IN SHARE ROW
+    EXCLUSIVE MODE` held for the whole migration transaction (review fix M2). Every new key is reserved (`Pending`, with an expiry) in its own
+    committed statement BEFORE its object is written. Inserting an asset row attaches the key, but only while the
+    reservation is live; otherwise the transaction fails with `LPA01` (503). Deleting an asset row releases it. A
+    store reporting different content quarantines the key. A quarantined row is permanent and never deleted
+    automatically. An upload refused before `IFileStore.WriteAsync` is called (empty body, wrong signature, or a
+    failed, timed-out or cancelled read of the leading 12 bytes) retires its reservation at once (`Pending` →
+    `Deleted` tombstone, review fix M1); from that call on, nothing is ever retired.
+  - **Deployment order (M2):** stop every old API instance, apply the migration, then deploy and start the API that
+    reserves keys. Not zero-downtime.
+  - **Deadlines:** upload 45 minutes, version copy 3 h 30 min, each with enforced per-stage limits
+    (`ContentOperationBudget`); a reservation expires at its operation's deadline. The R2 PUT has a 360 s deadline
+    (Standard retry mode, pinned) and the read-back 60 s. A timeout answers 503, except a body that arrives too
+    slowly (400). Cleanup deletes after a refused or failed operation are bounded to 10 s each. When a commit's outcome
+    is unknown, nothing is deleted inline.
+  - **Cleanup:** the Worker's second recurring job `content-asset-object-cleanup` runs hourly (UTC) with no automatic
+    retry. Each run: a consistency check (at most 10 s), then at most ONE batch of at most 10 rows, started only when
+    the worst-case batch (160 s) still fits the 180 s run deadline; each delete is limited to 10 s, each completion to
+    5 s. Claims use `FOR UPDATE SKIP LOCKED`, claim ids and a 15-minute lease. Every object is deleted twice (the
+    second time 24 hours later, from a tombstone) before its row is removed. Throughput: at most 10 rows an hour, 240
+    a day, so about 120 orphans a day are fully removed. There is no bucket listing. `WorkerCount` stays 1, and the
+    outbox job is unchanged.
+  - **Privileges (PROPOSED / NOT APPROVED FOR DEPLOYMENT):** eleven SECURITY DEFINER functions owned by
+    `lp_schema_owner`, with `search_path=pg_catalog, pg_temp`, schema-qualified references and no PUBLIC EXECUTE.
+    `lp_api` may EXECUTE four of them and `lp_worker` five (plus `USAGE` on `content`). Neither role has any
+    privilege on the tracking table. Both grant scripts now accept exactly this allowlist and refuse any other
+    SECURITY DEFINER function.
+  - **Remaining limits:** A1 (unverified Cloudflare behaviour: R2 stores an aborted upload within 30 minutes or never;
+    if not, the tombstone's second delete covers 24 hours, and beyond that only a stray private object remains);
+    A6 (a Cloudflare proxy's origin timeout may cut long copies; a separate production-readiness decision).
+  - **Docker verification (2026-12-10, disposable Testcontainers databases only):** the full backend integration
+    suite passed, 1877 passed, 0 failed, 6 skipped (1883). The six skips are the live R2 smoke tests L1–L6
+    (`LP_R2_LIVE` not set). Four stale test expectations were corrected first: migration history count 14 → 15,
+    `content` table count 5 → 6, SQL boolean text `t` → `true`, and the Worker schema check now expects the intended
+    `USAGE` on `content` (no `CREATE`; every `content` table stays refused). No Docker end-to-end test covers the M1
+    retirement through the API or the M2 lock against a concurrent writer: those rest on unit tests, the migration
+    SQL test and a throwaway local PostgreSQL 18 cluster. The migration has not been applied to any real database.
 - **Remaining OB-61 work:**
-  - the S3/R2 backend (needs SDK package approval; it can use a server-side copy with checksum);
+  - the live R2 smoke test (owner-run; postponed until a Cloudflare account exists), then enabling R2 in an
+    environment (separate approval);
   - Student access (OB-7);
-  - orphan-object cleanup job;
-  - backup and lifecycle.
+  - backup and lifecycle; the deferred, report-only bucket-listing reconciliation (A1 backstop; not approved).
 
 ### M1b: the API's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-05; not committed)
 

@@ -1,7 +1,9 @@
 using LearningPlatform.Application.Content.Assets;
+using LearningPlatform.Application.Content.Assets.Objects;
 using LearningPlatform.Domain.Content;
 using LearningPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace LearningPlatform.Infrastructure.Content;
 
@@ -12,16 +14,29 @@ namespace LearningPlatform.Infrastructure.Content;
 /// </summary>
 internal sealed class ContentAssetRepository(AppDbContext db) : IContentAssetRepository
 {
+    /// <summary>Raised by <c>content.version_assets_attach_object</c> when the key has no live reservation (OB-61).</summary>
+    internal const string ReservationExpired = "LPA01";
+
     public async Task InsertAsync(NewContentAsset asset, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(asset);
         RequireTransaction();
-        var inserted = await db.Database.ExecuteSqlAsync(
-            $"""
-            INSERT INTO content.version_assets (id, version_id, kind, file_name, size_bytes, sha256, storage_key, created_by, created_at)
-            VALUES ({asset.Id}, {asset.VersionId}, {asset.Kind.ToString()}, {asset.FileName}, {asset.SizeBytes}, {asset.Sha256},
-                    {asset.StorageKey}, {asset.CreatedBy}, {asset.CreatedAt})
-            """, cancellationToken);
+        int inserted;
+        try
+        {
+            inserted = await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO content.version_assets (id, version_id, kind, file_name, size_bytes, sha256, storage_key, created_by, created_at)
+                VALUES ({asset.Id}, {asset.VersionId}, {asset.Kind.ToString()}, {asset.FileName}, {asset.SizeBytes}, {asset.Sha256},
+                        {asset.StorageKey}, {asset.CreatedBy}, {asset.CreatedAt})
+                """, cancellationToken);
+        }
+        catch (PostgresException exception) when (exception.SqlState == ReservationExpired)
+        {
+            // OB-61: the trigger refused to attach the object (no live reservation); the transaction rolls back.
+            throw new ContentAssetReservationExpiredException();
+        }
+
         Expect(inserted, "insert asset");
     }
 

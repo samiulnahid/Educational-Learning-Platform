@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Email;
+using LearningPlatform.Application.Content.Assets.Objects;
 using LearningPlatform.Application.Identity.Accounts;
 using LearningPlatform.Application.Identity.AccountTokens;
 using LearningPlatform.Application.Notification;
@@ -175,15 +176,15 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
              WHERE n.nspname NOT IN ('hangfire', 'pg_catalog', 'information_schema') AND (x.grantee = 'lp_worker'::regrole OR x.grantee = 0)
             """));
 
-        // Schemas: USAGE on the three application schemas and hangfire, nothing else (no CREATE anywhere).
+        // Schemas: USAGE on the four application schemas and hangfire, nothing else (no CREATE anywhere).
         Assert.Equal(
-            ["hangfire USAGE", "identity USAGE", "notification USAGE", "platform USAGE"],
+            ["content USAGE", "hangfire USAGE", "identity USAGE", "notification USAGE", "platform USAGE"],
             _db.Column("SELECT n.nspname || ' ' || x.privilege_type FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) x WHERE x.grantee = 'lp_worker'::regrole ORDER BY 1"));
         Assert.Empty(_db.Column("SELECT nspname FROM pg_namespace WHERE has_schema_privilege('lp_worker', oid, 'CREATE')"));
         Assert.Empty(_db.Column("""
             SELECT nspname FROM pg_namespace
              WHERE has_schema_privilege('lp_worker', oid, 'USAGE')
-               AND nspname NOT IN ('hangfire', 'identity', 'notification', 'platform', 'public', 'pg_catalog', 'information_schema')
+               AND nspname NOT IN ('content', 'hangfire', 'identity', 'notification', 'platform', 'public', 'pg_catalog', 'information_schema')
                AND nspname NOT LIKE 'pg\_%'
             """));
 
@@ -192,7 +193,8 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             "SELECT x.privilege_type FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) x WHERE d.datname = current_database() AND x.grantee = 'lp_worker'::regrole"));
         Assert.Equal("False", _db.Single("SELECT has_database_privilege('lp_worker', current_database(), 'CREATE')"));
 
-        // No attribute, membership, ownership, explicit function privilege or default privilege outside hangfire.
+        // No attribute, membership, ownership or default privilege outside hangfire; function privileges: EXECUTE on the
+        // five OB-61 object tracking functions only (never grantable).
         Assert.Equal("false|false|false|false|false|true", _db.Single(
             "SELECT rolsuper || '|' || rolcreatedb || '|' || rolcreaterole || '|' || rolreplication || '|' || rolbypassrls || '|' || rolcanlogin FROM pg_roles WHERE rolname = 'lp_worker'"));
         Assert.Equal("0", _db.Single("SELECT count(*) FROM pg_auth_members WHERE member = 'lp_worker'::regrole OR roleid = 'lp_worker'::regrole"));
@@ -203,7 +205,9 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
                  + (SELECT count(*) FROM pg_type WHERE typowner = 'lp_worker'::regrole)
                  + (SELECT count(*) FROM pg_database WHERE datdba = 'lp_worker'::regrole)
             """));
-        Assert.Empty(_db.Column("SELECT p.oid::regprocedure::text FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) x WHERE x.grantee = 'lp_worker'::regrole"));
+        Assert.Equal(
+            WorkerFunctionPrivileges,
+            _db.Column("SELECT p.oid::regprocedure::text || ' ' || x.privilege_type || CASE WHEN x.is_grantable THEN ' GRANTABLE' ELSE '' END FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) x WHERE x.grantee = 'lp_worker'::regrole ORDER BY 1"));
         Assert.Empty(_db.Column("""
             SELECT coalesce(n.nspname, '*') FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
              CROSS JOIN LATERAL aclexplode(d.defaclacl) x
@@ -258,9 +262,46 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             SELECT admin_option || '|' || set_option || '|' || inherit_option FROM pg_auth_members
              WHERE roleid = 'lp_schema_owner'::regrole AND member = 'lp_migrator'::regrole
             """));
-        Assert.Empty(_db.Column(
-            "SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')"));
+        // OB-61: exactly the eleven approved SECURITY DEFINER functions, owned by the schema owner, hardened, not PUBLIC.
+        Assert.Equal(
+            ApprovedDefinerFunctions,
+            _db.Column("""
+                SELECT p.oid::regprocedure::text || ' ' || pg_get_userbyid(p.proowner) || ' ' || array_to_string(p.proconfig, ';')
+                       || CASE WHEN EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x WHERE x.grantee = 0)
+                               THEN ' PUBLIC' ELSE '' END
+                  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                 WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1
+                """));
     }
+
+    /// <summary>OB-61: the approved SECURITY DEFINER functions (signature, owner, settings; never PUBLIC).</summary>
+    internal static readonly string[] ApprovedDefinerFunctions =
+    [
+        .. new[]
+        {
+            "content.claim_asset_objects(integer)",
+            "content.complete_asset_object_delete(text,uuid)",
+            "content.complete_asset_object_purge(text,uuid)",
+            "content.complete_asset_object_release(text)",
+            "content.quarantine_asset_object(text)",
+            "content.quarantine_inconsistent_asset_objects()",
+            "content.record_asset_object_failure(text,uuid,text)",
+            "content.reserve_asset_object(text,interval)",
+            "content.retire_unwritten_asset_object(text)",
+            "content.version_assets_attach_object()",
+            "content.version_assets_release_object()",
+        }.Select(signature => $"{signature} lp_schema_owner search_path=pg_catalog, pg_temp"),
+    ];
+
+    /// <summary>OB-61: the Worker's function privileges (the five cleanup functions).</summary>
+    private static readonly string[] WorkerFunctionPrivileges =
+    [
+        "content.claim_asset_objects(integer) EXECUTE",
+        "content.complete_asset_object_delete(text,uuid) EXECUTE",
+        "content.complete_asset_object_purge(text,uuid) EXECUTE",
+        "content.quarantine_inconsistent_asset_objects() EXECUTE",
+        "content.record_asset_object_failure(text,uuid,text) EXECUTE",
+    ];
 
     public static TheoryData<string> Ddl => new()
     {
@@ -532,9 +573,14 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             data.Add(entry, $"{privilege} ({name}) ON {table}");
         }
 
-        foreach (var schema in new[] { "identity", "notification", "platform" })
+        foreach (var schema in new[] { "content", "identity", "notification", "platform" })
         {
             data.Add($"{schema} USAGE", $"USAGE ON SCHEMA {schema}");
+        }
+
+        foreach (var function in WorkerFunctionPrivileges)
+        {
+            data.Add(function, $"EXECUTE ON FUNCTION {function[..function.LastIndexOf(' ')]}");
         }
 
         return data;
@@ -765,10 +811,15 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             }
         }
 
-        foreach (var schema in new[] { "academic", "audit", "content" })
+        foreach (var schema in new[] { "academic", "audit" })
         {
             Assert.Equal("False", _db.Single($"SELECT has_schema_privilege('lp_worker', '{schema}', 'USAGE')"));
         }
+
+        // OB-61: USAGE on content is granted on purpose (it only lets lp_worker call its five cleanup functions); every
+        // content relation is still refused above, and the schema gives nothing more.
+        Assert.Equal("True", _db.Single("SELECT has_schema_privilege('lp_worker', 'content', 'USAGE')"));
+        Assert.Equal("False", _db.Single("SELECT has_schema_privilege('lp_worker', 'content', 'CREATE')"));
     }
 
     [Fact]
@@ -798,6 +849,14 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
         { "a default privilege", "ALTER DEFAULT PRIVILEGES FOR ROLE lp_schema_owner IN SCHEMA platform GRANT SELECT ON TABLES TO lp_worker", null, "default privileges of lp_schema_owner in platform" },
         { "a function privilege", "GRANT EXECUTE ON FUNCTION content.reject_change() TO lp_worker", null, "lp_worker has EXECUTE" },
         { "a security definer function", "CREATE FUNCTION platform.g16_probe() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'", null, "platform.g16_probe() is SECURITY DEFINER" },
+        { "an unapproved definer function in content", "CREATE FUNCTION content.ob61_probe() RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 'SELECT 1'", null, "content.ob61_probe() is SECURITY DEFINER and not approved" },
+        { "PUBLIC EXECUTE on an approved definer function", "GRANT EXECUTE ON FUNCTION content.claim_asset_objects(integer) TO PUBLIC", null, "approved function content.claim_asset_objects(integer): PUBLIC has EXECUTE" },
+        { "a weakened search_path", "ALTER FUNCTION content.reserve_asset_object(text, interval) SET search_path = content, pg_temp", null, "approved function content.reserve_asset_object(text,interval) is not SECURITY DEFINER, not owned by lp_schema_owner or not hardened" },
+        { "an approved function made invoker", "ALTER FUNCTION content.complete_asset_object_purge(text, uuid) SECURITY INVOKER", null, "approved function content.complete_asset_object_purge(text,uuid) is not SECURITY DEFINER" },
+        { "an approved function of another owner", "ALTER FUNCTION content.quarantine_asset_object(text) OWNER TO lp_migrator", null, "approved function content.quarantine_asset_object(text) is not SECURITY DEFINER, not owned by lp_schema_owner" },
+        { "an approved function missing", "DROP TRIGGER trg_version_assets_track_object_delete ON content.version_assets; DROP FUNCTION content.version_assets_release_object()", null, "approved function content.version_assets_release_object() is missing" },
+        { "the tracking table", "GRANT SELECT ON content.asset_objects TO lp_worker", null, "content.asset_objects: lp_worker has SELECT (table level)" },
+        { "an API function for lp_worker", "GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval) TO lp_worker", null, "function content.reserve_asset_object(text,interval): lp_worker has EXECUTE" },
         { "an object owned by lp_worker", "CREATE TABLE platform.g16_owned (id int); ALTER TABLE platform.g16_owned OWNER TO lp_worker", null, "lp_worker owns relation platform.g16_owned" },
         { "a table of another owner", "ALTER TABLE platform.settings OWNER TO lp_api", null, "table platform.settings is owned by lp_api, not lp_schema_owner" },
         { "a schema of another owner", "ALTER SCHEMA identity OWNER TO lp_api", null, "schema identity is owned by lp_api, not lp_schema_owner" },
@@ -903,7 +962,8 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
                 hangfireBefore.Where(IsHangfireEntry).ToList(),
                 afterFirst.Where(IsHangfireEntry).ToList());
             Assert.Equal(
-                ["db CONNECT", "schema identity USAGE", "schema notification USAGE", "schema platform USAGE"],
+                ["db CONNECT", .. WorkerFunctionPrivileges.Select(function => $"fn {function}"), "schema content USAGE", "schema identity USAGE",
+                 "schema notification USAGE", "schema platform USAGE"],
                 afterFirst.Where(entry => !IsHangfireEntry(entry) && !entry.StartsWith("col ", StringComparison.Ordinal)).ToList());
         }
         finally
@@ -973,7 +1033,8 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             Assert.Equal(ExpectedColumnPrivileges.Order(StringComparer.Ordinal), copy.Column(LpWorkerColumnPrivileges).Order(StringComparer.Ordinal));
             var after = copy.Column(LpWorkerAclSnapshot);
             Assert.Equal(
-                ["db CONNECT", "schema identity USAGE", "schema notification USAGE", "schema platform USAGE"],
+                ["db CONNECT", .. WorkerFunctionPrivileges.Select(function => $"fn {function}"), "schema content USAGE", "schema identity USAGE",
+                 "schema notification USAGE", "schema platform USAGE"],
                 after.Except(before).Where(entry => !entry.StartsWith("col ", StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList());
             Assert.Empty(before.Except(after)); // nothing removed
             Assert.Equal("false", copy.Single("SELECT has_schema_privilege('lp_worker', 'hostile', 'USAGE')::text"));
@@ -997,7 +1058,8 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
     [
         "localization refresh", "key ring read", "token check and recipient lookup", "outbox backlog", "outbox expiry sweep",
         "outbox attempt limit", "outbox claim", "outbox mark sent", "outbox close", "outbox dead letter",
-        "outbox release with retry time", "outbox release",
+        "outbox release with retry time", "outbox release", "asset object consistency check", "asset object claim",
+        "asset object complete delete", "asset object complete purge", "asset object failure record",
     ];
 
     /// <summary>
@@ -1069,6 +1131,16 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
         await Outbox("outbox dead letter", (repository, ct) => repository.DeadLetterAsync(unknown, true, now, ct));
         await Outbox("outbox release with retry time", (repository, ct) => repository.ReleaseAsync(unknown, true, now.AddMinutes(1), now, ct));
         await Outbox("outbox release", (repository, ct) => repository.ReleaseAsync(unknown, true, null, now, ct));
+
+        // OB-61: the cleanup's function calls (nothing is due and the claim is unknown, so nothing changes).
+        var unknownObject = new ClaimedAssetObject("content-assets/" + Guid.NewGuid().ToString("N"), Guid.NewGuid(), false);
+        Task Objects<T>(string name, Func<IAssetObjectCleanupStore, Task<T>> call) =>
+            Run(name, services => call(services.GetRequiredService<IAssetObjectCleanupStore>()));
+        await Objects("asset object consistency check", store => store.QuarantineInconsistentAsync());
+        await Objects("asset object claim", store => store.ClaimAsync(AssetObjectCleanupSettings.MaxClaim));
+        await Objects("asset object complete delete", store => store.CompleteDeleteAsync(unknownObject));
+        await Objects("asset object complete purge", store => store.CompletePurgeAsync(unknownObject));
+        await Objects("asset object failure record", store => store.RecordFailureAsync(unknownObject, "timeout"));
         return results;
     }
 

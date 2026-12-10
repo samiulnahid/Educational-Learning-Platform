@@ -44,6 +44,21 @@ It is LGPL-licensed material from the package, so the same notice obligations ap
 3. Hangfire.Core's `NOTICES` lists embedded third-party components. Their notices travel with the package. They have
    not been reviewed one by one.
 
+## 1a. File storage (OB-61 part 4, recorded 2026-12-06): PARTIAL inventory, four packages only
+
+The owner approved `AWSSDK.S3` 4.1.4 on 2026-12-06 for the R2 file store (`Infrastructure/Storage/R2FileStore.cs`).
+Values come from the package `.nuspec` files in the local NuGet cache.
+
+| Package | Version | How referenced | Licence (from the package) | Licence files in the package | Ships in |
+|---|---|---|---|---|---|
+| AWSSDK.S3 | 4.1.4 | Direct, `LearningPlatform.Infrastructure` | `Apache-2.0` (SPDX expression) | none | API, Worker (unused there) |
+| AWSSDK.Core | 4.1.1.3 | Transitive, through AWSSDK.S3 | `Apache-2.0` (SPDX expression) | none | API, Worker |
+| AWSSDK.Extensions.Numerics | 4.1.0 | Transitive, through AWSSDK.Core | `Apache-2.0` (SPDX expression) | none | API, Worker |
+| System.IO.Hashing | 11.0.0 | Transitive, through AWSSDK.Core | `MIT` (SPDX expression) | `THIRD-PARTY-NOTICES.TXT` | API, Worker |
+
+`dotnet list package --vulnerable --include-transitive` on 2026-12-06: none in any of the 8 projects. AWS SDK for
+.NET v3 reached end of support on 2026-06-01 (AWS version support matrix), so v3 is not used.
+
 ## 2. Upstream maintenance review (owner decision, 2026-12-04)
 
 The pinned versions are reviewed:
