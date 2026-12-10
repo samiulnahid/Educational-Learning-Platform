@@ -158,6 +158,40 @@
     "defaultLanguageRequired": "The platform default language is required.",
     "categoryRequired": "Choose a category."
   },
+  "files": {
+    "heading": "Files ({count} of {max})",
+    "empty": "No files yet.",
+    "add": "Add a file",
+    "hint": "PDF, PNG, JPEG or WebP, up to {maxMb} MB each; at most {max} files per version. The file’s contents must match its type.",
+    "full": "This version has the maximum number of files. Remove one to add another.",
+    "uploading": "Uploading {name}",
+    "progress": "{percent}% uploaded",
+    "cancel": "Cancel upload",
+    "cancelled": "The upload of {name} was cancelled.",
+    "uploaded": "{name} was added.",
+    "deleted": "{name} was removed.",
+    "download": "Download",
+    "downloadNamed": "Download {name}",
+    "delete": "Remove",
+    "confirmDeleteTitle": "Remove this file?",
+    "confirmDeleteDescription": "{name} will be removed from this draft. Earlier versions keep their own copies.",
+    "uploadedAt": "added {date}",
+    "sizeKb": "{size} KB",
+    "sizeMb": "{size} MB",
+    "kinds": {
+      "Pdf": "PDF",
+      "Png": "PNG",
+      "Jpeg": "JPEG",
+      "Webp": "WebP"
+    },
+    "problems": {
+      "limitReached": "This version already has the maximum number of files. Remove one first.",
+      "unsupportedType": "{name} can’t be added: only PDF, PNG, JPEG and WebP files are accepted.",
+      "empty": "{name} is empty.",
+      "tooLarge": "{name} is larger than 25 MB.",
+      "typeMismatch": "The contents of {name} don’t match its file type."
+    }
+  },
   "errors": {
     "content_item_not_found": "This content item does not exist or is outside your classes.",
     "content_version_not_found": "This version does not exist or you can’t see it.",
@@ -176,6 +210,12 @@
     "content_restore_published_version_exists": "This item already has a published version. Withdraw it before restoring an earlier one.",
     "content_restore_target_not_restorable": "Only an earlier approved version that was never withdrawn can be restored.",
     "content_withdrawal_reason_required": "Choose a category and write a reason for the withdrawal.",
-    "content_translation_required_language": "Add a title and text in the platform default language before submitting."
+    "content_translation_required_language": "Add a title and text in the platform default language before submitting.",
+    "content_asset_not_found": "This file no longer exists or you can’t see it.",
+    "content_asset_invalid_upload": "The upload could not be read. Choose the file again and retry.",
+    "content_asset_unsupported_type": "Only PDF, PNG, JPEG and WebP files are accepted, and the contents must match the file type.",
+    "content_asset_too_large": "The file is larger than 25 MB.",
+    "content_asset_limit_reached": "A version can hold at most 20 files. Remove a file before adding another.",
+    "content_asset_storage_unavailable": "File storage is not available right now. Try again later."
   }
 }

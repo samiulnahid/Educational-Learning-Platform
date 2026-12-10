@@ -45,6 +45,13 @@
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
 
+  <!-- OB-61 part 4 (owner-approved 2026-12-06): Cloudflare R2 through its S3-compatible API, Infrastructure only.
+       Apache-2.0; brings AWSSDK.Core, AWSSDK.Extensions.Numerics and System.IO.Hashing. Licences:
+       docs/architecture/dependency-licences.md. -->
+  <ItemGroup Label="File storage">
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.4" />
+  </ItemGroup>
+
   <ItemGroup Label="Logging">
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />

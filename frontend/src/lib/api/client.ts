@@ -190,6 +190,138 @@ export const browserAuth = createBrowserAuth({
  */
 export const apiClient = createApiClient({ ...browserClientOptions, policy: browserAuth.policy });
 
+/** Upload progress: bytes sent so far of the whole request body. */
+export type UploadProgress = { loaded: number; total: number };
+
+/** The part of `XMLHttpRequest` an upload uses (tests inject a fake). */
+export type UploadXhr = {
+  open(method: string, url: string): void;
+  setRequestHeader(name: string, value: string): void;
+  getResponseHeader(name: string): string | null;
+  send(body: FormData): void;
+  abort(): void;
+  withCredentials: boolean;
+  readonly status: number;
+  readonly responseText: string;
+  readonly upload: { onprogress: ((event: ProgressEvent) => void) | null };
+  onload: (() => void) | null;
+  onerror: (() => void) | null;
+  onabort: (() => void) | null;
+};
+
+export type Uploader = <T>(
+  path: string,
+  form: FormData,
+  options?: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal },
+) => Promise<T>;
+
+/**
+ * A multipart `POST` with upload progress (OB-61). `fetch` cannot report upload progress, so this uses
+ * `XMLHttpRequest`, with exactly the client's rules: the same base URL, cookies, default headers, correlation id and
+ * request policy (the anti-forgery header, one retry after a refreshed session or a renewed CSRF token), and the same
+ * error handling (`ApiError`, problem details). The body is the browser's `FormData`, streamed by the browser; it is
+ * never read into memory here.
+ */
+export function createUploader(
+  clientOptions: ApiClientOptions & { xhr?: () => UploadXhr },
+): Uploader {
+  return async function upload<T>(
+    path: string,
+    form: FormData,
+    options: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal } = {},
+  ): Promise<T> {
+    const { policy } = clientOptions;
+    const policyRequest: PolicyRequest = { method: "POST", path: policyPath(path) };
+    const url = buildUrl(clientOptions.baseUrl(), path);
+    const correlationId = createCorrelationId();
+    const { signal, onProgress } = options;
+
+    async function send(): Promise<T> {
+      const headers = new Headers(await clientOptions.defaultHeaders?.());
+      headers.set("Accept", "application/json, application/problem+json");
+      headers.set(CORRELATION_ID_HEADER, correlationId);
+      new Headers(await policy?.headers?.(policyRequest)).forEach((value, key) =>
+        headers.set(key, value),
+      );
+
+      const answer = await new Promise<{
+        status: number;
+        text: string;
+        contentType: string | null;
+      }>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(createApiErrorFromFailure(abortError(), correlationId));
+          return;
+        }
+        const xhr = clientOptions.xhr?.() ?? (new XMLHttpRequest() as unknown as UploadXhr);
+        xhr.open("POST", url);
+        xhr.withCredentials = clientOptions.credentials === "include";
+        headers.forEach((value, key) => xhr.setRequestHeader(key, value));
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) onProgress?.({ loaded: event.loaded, total: event.total });
+        };
+        const onAbort = () => xhr.abort();
+        signal?.addEventListener("abort", onAbort, { once: true });
+        const done = () => signal?.removeEventListener("abort", onAbort);
+        xhr.onload = () => {
+          done();
+          resolve({
+            status: xhr.status,
+            text: xhr.responseText,
+            contentType: xhr.getResponseHeader("Content-Type"),
+          });
+        };
+        xhr.onerror = () => {
+          done();
+          reject(createApiErrorFromFailure(new TypeError("Network error"), correlationId));
+        };
+        xhr.onabort = () => {
+          done();
+          reject(createApiErrorFromFailure(abortError(), correlationId));
+        };
+        xhr.send(form);
+      });
+
+      const empty = answer.status === 204 || answer.status === 205;
+      const response = new Response(empty ? null : answer.text, {
+        status: answer.status,
+        headers: answer.contentType ? { "Content-Type": answer.contentType } : {},
+      });
+      const body = await readBody(response, correlationId);
+      if (!response.ok) {
+        throw createApiErrorFromResponse(response, body, correlationId);
+      }
+      policy?.succeeded?.(policyRequest);
+      return body as T;
+    }
+
+    try {
+      return await send();
+    } catch (error) {
+      if (!policy?.shouldRetry || !isApiError(error) || signal?.aborted) throw error;
+      if (!(await policy.shouldRetry(error, policyRequest))) throw error;
+    }
+    return send();
+  };
+}
+
+/** Uploads from the browser: the same options and policy as {@link apiClient}. */
+export const apiUploader: Uploader = createUploader({
+  ...browserClientOptions,
+  policy: browserAuth.policy,
+});
+
+/** The absolute API URL of a path (for links the browser follows itself, such as file downloads). */
+export function apiUrl(path: string): string {
+  return buildUrl(browserClientOptions.baseUrl(), path);
+}
+
+function abortError(): Error {
+  const error = new Error("The upload was cancelled");
+  error.name = "AbortError";
+  return error;
+}
+
 export function buildUrl(
   baseUrl: string,
   path: string,

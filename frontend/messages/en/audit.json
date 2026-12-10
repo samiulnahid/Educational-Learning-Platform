@@ -112,6 +112,8 @@
     "auth_sign_in": "Signed in",
     "auth_sign_in_failed": "Sign-in failed",
     "auth_sign_out": "Signed out",
+    "content_asset_deleted": "File removed from a content draft",
+    "content_asset_uploaded": "File added to a content draft",
     "content_draft_updated": "Content draft saved",
     "content_item_archived": "Content item archived",
     "content_item_created": "Content item created",

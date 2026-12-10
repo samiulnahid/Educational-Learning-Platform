@@ -1194,7 +1194,7 @@ real deployment, Docker Compose changes, secrets, OB-3, OB-17, S5–S7, a dashbo
 | Schema (G1-14) | Upstream embedded scripts v3…v23, verbatim except BOM/CRLF normalization, with provenance and hashes (D-1), in `database/scripts/hangfire/install-hangfire-schema-v23.sql`, run with psql as `lp_migrator` (D-2). The Worker runs with `PrepareSchemaIfNecessary = false`. |
 | Identities | `lp_schema_owner` (NOLOGIN, owns `hangfire`), `lp_migrator` (`SET` membership only, `INHERIT FALSE`), `lp_api` (no access to `hangfire`), `lp_worker` (`USAGE` plus table DML, `SELECT` only on the version table `schema`, and sequence `USAGE`; no DDL). Reviewed script `database/scripts/roles/provision-g1-s4b-roles.sql` (superuser only; refuses any state outside the role model), run only in Testcontainers (D-3). Outbox grants for tests are in a file labelled NON-FINAL; the final G1-6 grants stay with Deployment Readiness (D-4). Since G1-6a (§8.1.14) the tests use the PROPOSED least-privilege script instead; the NON-FINAL file is superseded. |
 | Server | `WorkerCount = 1` (D-5); `ShutdownTimeout = 120 s`, inside the existing 150 s host limit. Replica count is a deployment decision. |
-| Job | Recurring `notification-outbox-dispatch`, `Cron.Minutely()`, UTC, queue `default`, no arguments beyond the cancellation token. `[AutomaticRetry(Attempts = 0)]`: the outbox decides retries (G1-3). No `DisableConcurrentExecution`: overlap is safe through the outbox's claims. |
+| Job | Recurring `notification-outbox-dispatch`, `Cron.Minutely()`, UTC, queue `default`, no arguments beyond the cancellation token. `[AutomaticRetry(Attempts = 0)]`: the outbox decides retries (G1-3). No `DisableConcurrentExecution`: overlap is safe through the outbox's claims. **OB-61 (2026-12-10):** a second recurring job, `content-asset-object-cleanup`, `Cron.Hourly()`, UTC, `Attempts = 0`, safe under overlap through its own database claims (§8.1.16). |
 | Failures | Hangfire job state stores only a fixed, sanitized exception (`OutboxDispatchCycleFailedException`, or `WorkerJobFailedException` for anything else that fails a job); logs carry exception types only, Hangfire's own logs included (D-6; remediation L5 below). Failed jobs are never purged automatically (D-7); alerting is OB-55. |
 | Startup | Two gates: the startup gate refuses to start unless the schema is exactly version 23 with 12 tables, 58 columns and 29 indexes; the readiness check `hangfire_schema` reports the same. A refusal or an unreachable database exits with code 1 (D-8). Hosted services start one after the other in registration order, pinned in `WorkerHost` (remediation I2). |
 | Leases | Default 30-minute invisibility timeout, with abandoned-job recovery proved by test (D-9). |
@@ -1458,7 +1458,9 @@ anything it refuses (with "nothing was changed" and each finding listed) when:
   NON-FINAL grants are refused), a grant option, a function privilege or a default privilege;
 - PUBLIC has a privilege on an application schema (other than `USAGE` on `public`), table or column, or `CREATE` on
   schema `public` or the database;
-- any `SECURITY DEFINER` function exists outside `pg_catalog` and `information_schema`.
+- any `SECURITY DEFINER` function exists outside `pg_catalog` and `information_schema` (since OB-61 part 5: any
+  other than the eleven approved object tracking functions, each of which must be owned by `lp_schema_owner`, hardened
+  and not executable by PUBLIC; §8.1.16).
 
 After granting it re-runs the checks and verifies every proposed privilege. A second run changes nothing.
 
@@ -1620,6 +1622,11 @@ was applied to the Development or Production database. Compose still connects as
 **Scope.** Only the API host's runtime. Migrations stay with `lp_migrator` (`SET ROLE lp_schema_owner`), and the
 Worker keeps its own script.
 
+**OB-61 part 5 (2026-12-10).** `lp_api` also gets EXECUTE (never grantable) on `content.reserve_asset_object`,
+`content.quarantine_asset_object`, `content.retire_unwritten_asset_object` and `content.complete_asset_object_release`,
+and no privilege on `content.asset_objects`. The script's former "no `SECURITY DEFINER` function" refusal is now an
+exact allowlist of the eleven object tracking functions (owner `lp_schema_owner`, hardened `search_path`, no PUBLIC EXECUTE); see §8.1.16.
+
 The SuperAdmin bootstrap and the two-factor reset command-line tools are excluded from the `lp_api` contract (D6), but
 **only by operating procedure; the database does not enforce it:**
 - **Same executable, same connection:** both tools run inside the API executable (`Program.cs`, the
@@ -1639,7 +1646,7 @@ The SuperAdmin bootstrap and the two-factor reset command-line tools are exclude
 - SELECT covers every column a statement reads: WHERE, RETURNING, `ON CONFLICT` targets and conditions, SET expressions,
   `EXCLUDED` references, and every column of an entity EF Core loads whole.
 - INSERT and UPDATE are granted only on the columns the API writes.
-- The only table-level privilege is DELETE, on ten tables.
+- The only table-level privilege is DELETE, on eleven tables (ten in M1b; `content.version_assets` added by OB-61 part 1).
 - Nothing else is granted: no TRUNCATE, REFERENCES, TRIGGER or CREATE, no sequence privilege, ownership, grant option,
   default privilege or role membership.
 - There is no access to `hangfire`, `public.__ef_migrations_history`, `identity.user_claims` or `identity.user_logins`.
@@ -1717,7 +1724,7 @@ The 10 table-level DELETE grants: the four academic translation tables, `academi
 - **`Security/ApiGrantsTests`** (own containers; the API host connects as `lp_api`):
   - the exact inventory against an independent list, on every schema and system column, through the catalogues and
     `has_*_privilege`;
-  - the ten DELETE grants are each necessary, and every other table refuses DELETE;
+  - the eleven DELETE grants are each necessary, and every other table refuses DELETE;
   - sequences: none granted, and the IDENTITY insert needs none;
   - `xmin` works and is necessary; the subject-code rename needs UPDATE on `code`;
   - `ON CONFLICT`: each conflict-key, `EXCLUDED`, WHERE and SET column is necessary, and an unused column is not;
@@ -1824,6 +1831,86 @@ The 10 table-level DELETE grants: the four academic translation tables, `academi
    (EF Core turns it into an UPDATE of `created_at`/`created_by`, which no API handler does: delete-translation
    endpoints remove one language per request), and a test that deletes a setting. These fail with 42501 by design and
    are listed in the results above. No grant was added for them.
+
+#### 8.1.16 OB-61 part 5: content object tracking and the hourly cleanup (implemented and verified 2026-12-10 in the worktree on `feature/ob61-file-storage`; not committed; grants PROPOSED / NOT APPROVED FOR DEPLOYMENT)
+
+**Problem.** A stored object and its `content.version_assets` row are written by two systems. A failed, cancelled,
+ambiguous (§ PROJECT_STATUS "OB-61 part 4") or uncommitted operation can leave a private object that no row
+references. It is never served, but it is never removed either.
+
+**Database (migration `20261209192503_Content_AssetObjects`, SQL in `…_Content_AssetObjects.Sql.cs`).**
+`content.asset_objects` (one row per storage key, outside the EF model; Decision I3 holds because Application sees only
+purpose-built interfaces) has the states `Pending` → `Attached` → `Released` → `Deleting` → `Deleted` → `Purging`, plus
+`Quarantined`. Existing files are backfilled as `Attached`. The migration first takes `LOCK TABLE
+content.version_assets IN SHARE ROW EXCLUSIVE MODE` (review fix M2), held until its transaction commits, so no asset row
+can be written between the backfill and the triggers.
+- A guard trigger refuses key changes, every change of a `Quarantined` row (permanent; never deleted automatically),
+  any transition outside the state machine, and any DELETE except of a `Purging` row.
+- **Reservation** (`reserve_asset_object`, its own committed statement, BEFORE the object is written): `Pending`, expiry
+  = database clock + the operation's remaining time (more than 0, at most 4 h).
+- **Attach** (AFTER INSERT trigger on `version_assets`): `Pending` → `Attached` only while `expires_at >
+  clock_timestamp()`; otherwise SQLSTATE `LPA01`, so the transaction rolls back (`ContentAssetReservationExpiredException`, 503).
+  **Release** (AFTER DELETE trigger): `Attached` → `Released`, otherwise `LPA02`. Both run in the caller's transaction.
+- **Cleanup claim** (`claim_asset_objects`, 1–10 rows, `FOR UPDATE OF o SKIP LOCKED`, fresh claim id, 15-minute
+  lease): expired reservations (30 minutes after `expires_at`), releases older than 10 minutes, ended leases, and
+  tombstones past `purge_after`. Each row must have no asset row. Completions are fenced by the claim id. After the
+  first delete a tombstone (`Deleted`, `purge_after` = +24 h) stays. The second delete then removes the row.
+  `quarantine_inconsistent_asset_objects` quarantines a `Pending` or `Released` key that has an asset row.
+- **Retire before the write** (review fix M1, owner decision 2026-12-10; `retire_unwritten_asset_object`):
+  `Pending` → `Deleted` (a tombstone, `purge_after` = +24 h) only for a `Pending` key without an asset row, so a
+  claimed, attached or quarantined row is never touched. The storage-write boundary is the call of
+  `IFileStore.WriteAsync` (`ContentUploadWrite`): the API retires the reservation only when the upload is refused
+  before that call, while the leading 12 bytes are read (empty body, wrong signature, a failed, timed-out or
+  cancelled read). From the call on it never retires, whatever happens (an oversized body, a later read failure, a
+  storage failure or cancellation); the normal expiry and two-pass cleanup apply.
+- **Security:** all eleven functions (reserve, attach, release, quarantine, retire unwritten, complete release,
+  consistency check, claim, complete delete, complete purge, record failure) are `SECURITY DEFINER`, owned by `lp_schema_owner`, with `SET
+  search_path = pg_catalog, pg_temp`, schema-qualified references and `REVOKE ALL … FROM PUBLIC`. Neither `lp_api` nor
+  `lp_worker` has any privilege on the table. `lp_api` may EXECUTE reserve, quarantine, retire unwritten and complete release; `lp_worker`
+  the other five callable functions, plus `USAGE` on `content`. Error codes recorded by the Worker are fixed
+  (`^[a-z0-9_.-]{1,64}$`), never messages.
+
+**Operation deadlines (owner decision 2026-12-10; `ContentOperationBudget`, checked at start-up).** Each stage has its
+own enforced limit; the deadline is their sum plus slack, and the reservation lifetime is the time left.
+
+| Operation | Deadline | Stages |
+|---|---|---|
+| Upload | 45 min | check 60 s, reservation 15 s, body 30 min (`DeadlineReadStream` abandons a stalled read), R2 PUT 360 s, read-back 60 s, attach 120 s: 40 min 15 s |
+| Version copy (≤ 20 files, sequential) | 3 h 30 min | check 60 s; per file reservation 15 s, source 150 s, PUT 360 s, read-back 60 s; commit 120 s: 198 min |
+
+`R2FileStore` pins `RetryMode.Standard` (3 attempts × 100 s + 2 × 20 s backoff = 340 s ≤ 360 s, a test checks the
+arithmetic) and throws `FileStoreConflictException` (a `FileStoreUnavailableException`) for different content; the
+handlers then quarantine the key. A refused or known-uncommitted operation deletes its objects inline (10 s each). When
+a commit's outcome is unknown, nothing is deleted inline: the object is either attached or cleaned up later.
+
+**Worker (`AssetObjectCleanupJob` → `CleanUpAssetObjectsHandler`; `AssetObjectCleanupSettings`, validated).** The job
+is hourly with no automatic retry, and its failures are sanitized like the outbox job's (`WorkerJobFailedException`).
+A run makes a consistency check (10 s), then at most one batch of at most 10 rows. The batch starts only if the 180 s run
+deadline still covers a worst-case batch: claim 10 s + 10 × (delete 10 s + completion 5 s) = 160 s, so a run takes at
+most 170 s, ≤ lease / 5 and ≤ invisibility timeout / 5. A failed or timed-out delete records `timeout`,
+`storage_unavailable`, `io` or `access_denied`, and the row recovers through its lease. Any database error ends the run
+(fail closed). Logs carry counts only. Throughput: at most 10 rows an hour (240 a day); every orphan takes two passes,
+so about 120 orphans a day are fully removed. There is no bucket listing, `WorkerCount` stays 1, and the outbox job is
+unchanged.
+
+**Deployment order (M2).** The migration is not compatible with API instances that do not reserve keys: after it, their
+uploads are refused (`LPA01`), and while it runs it blocks every write to `content.version_assets`. Therefore: (1) stop
+every old API instance; (2) apply the migration; (3) deploy and start the API version that reserves keys. This is
+not a zero-downtime change.
+
+**Not verified / open.**
+- **A1:** R2 stores an aborted upload within 30 minutes or never. This is Cloudflare behaviour and cannot be verified
+  offline; the 24-hour second delete covers late writes inside that window.
+- **A6:** a Cloudflare proxy's origin timeout may cut long copies; a separate production-readiness decision.
+- **Docker verification (2026-12-10):** the full backend integration suite (database lifecycle, roles, flows, Worker
+  composition) passed in disposable Testcontainers databases: 1877 passed, 0 failed, 6 skipped (1883); the skips are
+  the live R2 smoke tests L1–L6 (`LP_R2_LIVE` not set). Four stale test expectations were corrected first (migration
+  history 14 → 15, `content` tables 5 → 6, boolean text `t` → `true`, and the Worker's intended `USAGE` on
+  `content`, still without table access).
+- **Not covered end to end:** the M1 retirement through the API and the M2 lock against a concurrent writer have no
+  Docker test; they rest on unit tests, the migration SQL test, and a throwaway local PostgreSQL 18 cluster (which
+  also exercised the SQL, the trigger races and both grant scripts). Real R2 compatibility is unverified (the live
+  smoke test is pending), and the migration has not been applied to any real database.
 
 ## 9. C# Coding Conventions
 

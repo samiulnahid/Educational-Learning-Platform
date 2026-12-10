@@ -68,7 +68,7 @@ public sealed record ContentItemDetailResponse(
     ContentItemSummaryResponse Item,
     IReadOnlyList<ContentVersionResponse> Versions);
 
-/// <summary>A version with its translations and review history.</summary>
+/// <summary>A version with its translations, review history and file metadata (OB-61; never bytes, paths or storage keys).</summary>
 public sealed record ContentVersionResponse(
     Guid Id,
     int Number,
@@ -88,7 +88,8 @@ public sealed record ContentVersionResponse(
     DateTimeOffset? ArchivedAt,
     IReadOnlyList<TextNoteTranslationResponse> Translations,
     IReadOnlyList<ContentDecisionResponse> Decisions,
-    string Version);
+    string Version,
+    IReadOnlyList<ContentAssetResponse> Assets);
 
 public sealed record TextNoteTranslationResponse(string LanguageCode, string Title, string Body);
 

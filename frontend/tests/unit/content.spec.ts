@@ -231,6 +231,45 @@ test("An answer of the wrong shape is client.invalid_response", () => {
   }
 });
 
+test("OB-61: a version's file metadata is parsed, defaults to none, and is checked", () => {
+  const item = {
+    id: "i1",
+    contentType: "TextNote",
+    anchorKind: "Class",
+    anchorId: "c1",
+    classId: "c1",
+    status: "Active",
+    createdAt: "2026-12-06T00:00:00Z",
+    version: "AAAA",
+  };
+  const version = {
+    id: "v1",
+    number: 1,
+    state: "Draft",
+    authorId: "u1",
+    createdAt: "2026-12-06T00:00:00Z",
+    translations: [],
+    decisions: [],
+    version: "AAAA",
+  };
+  const asset = {
+    id: "a1",
+    versionId: "v1",
+    kind: "Pdf",
+    fileName: "notes.pdf",
+    sizeBytes: 10,
+    sha256: "a".repeat(64),
+    createdBy: "u1",
+    createdAt: "2026-12-06T00:00:00Z",
+  };
+  expect(parseItemDetail({ item, versions: [version] }).versions[0]?.assets).toEqual([]);
+  const parsed = parseItemDetail({ item, versions: [{ ...version, assets: [{ ...asset, storageKey: "x" }] }] });
+  expect(parsed.versions[0]?.assets).toEqual([asset]);
+  expect(() =>
+    parseItemDetail({ item, versions: [{ ...version, assets: [{ ...asset, kind: "Svg" }] }] }),
+  ).toThrow(ApiError);
+});
+
 // ---------------------------------------------------------------- labels, keys, permissions, messages
 
 test("Hrefs, segments, keys and paths", () => {
@@ -286,6 +325,8 @@ test("Permission and audit labels exist in Bangla and English", () => {
     "content_version_restored",
     "content_version_archived",
     "content_item_archived",
+    "content_asset_uploaded",
+    "content_asset_deleted",
   ];
   for (const audit of [enAudit, bnAudit]) {
     for (const action of actions)

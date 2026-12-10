@@ -45,7 +45,7 @@ public class LeastPrivilegeApiFactory : ContainersApiFactory
 /// M1, the API's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT;
 /// database/scripts/roles/grant-m1-api.PROPOSED.sql), against a real database whose API host connects as <c>lp_api</c>:
 /// <list type="bullet">
-/// <item>the exact privilege inventory (column level, ten table-level DELETEs, six schemas, CONNECT) and nothing else: no
+/// <item>the exact privilege inventory (column level, eleven table-level DELETEs, six schemas, CONNECT) and nothing else: no
 /// sequence, function, default, Hangfire, migration-history, user_claims or user_logins privilege, no grant option;</item>
 /// <item>the non-obvious requirements, measured: xmin as a column privilege, identity-column inserts without a sequence
 /// privilege, INSERT ... ON CONFLICT's conflict-key and WHERE columns, generated-column read-back, the content triggers
@@ -154,16 +154,18 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         ("content.text_note_translations", "SELECT", "version_id language_code body created_at title updated_at"),
         ("content.text_note_translations", "INSERT", "version_id language_code title body created_at"),
         ("content.text_note_translations", "UPDATE", "title body updated_at"),
+        ("content.version_assets", "SELECT", AssetColumns),
+        ("content.version_assets", "INSERT", AssetColumns),
         ("notification.outbox_messages", "SELECT", "recipient_user_id kind status created_at"),
         ("notification.outbox_messages", "INSERT", "id kind recipient_user_id protected_payload status created_at expires_at status_changed_at next_attempt_at attempts lease_until claim_id"),
         ("notification.outbox_messages", "UPDATE", "status protected_payload lease_until claim_id status_changed_at"),
     ];
 
-    /// <summary>The ten tables whose rows the API really deletes (the only table-level privileges).</summary>
+    /// <summary>The eleven tables whose rows the API really deletes (the only table-level privileges).</summary>
     private static readonly string[] DeleteTables =
     [
         "academic.chapter_translations", "academic.subject_groups", "academic.subject_translations", "academic.subtopic_translations",
-        "academic.topic_translations", "content.text_note_translations", "identity.recovery_codes", "identity.role_permissions",
+        "academic.topic_translations", "content.text_note_translations", "content.version_assets", "identity.recovery_codes", "identity.role_permissions",
         "identity.user_class_access", "identity.user_tokens",
     ];
 
@@ -177,6 +179,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
     private const string AuditColumns = "id action actor_role actor_user_id changes correlation_id entity_id entity_type ip_address metadata occurred_at outcome user_agent";
     private const string NodeColumns = "created_at created_by deleted_at deleted_by display_order first_published_at is_deleted published_at status updated_at updated_by";
     private const string NodeUpdateColumns = "deleted_at deleted_by display_order first_published_at is_deleted published_at status updated_at updated_by";
+    private const string AssetColumns = "id version_id kind file_name size_bytes sha256 storage_key created_by created_at";
     private const string TranslationColumns = "language_code created_at created_by description name updated_at updated_by";
 
     private static IEnumerable<string> ExpectedColumnPrivileges => ExpectedGroups.SelectMany(group =>
@@ -217,6 +220,15 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         ORDER BY 1
         """;
 
+    /// <summary>OB-61: lp_api's function privileges (reserve, quarantine, retire an unwritten key, complete a release); never grantable.</summary>
+    private static readonly string[] ApiFunctionPrivileges =
+    [
+        "content.complete_asset_object_release(text) EXECUTE",
+        "content.quarantine_asset_object(text) EXECUTE",
+        "content.reserve_asset_object(text,interval) EXECUTE",
+        "content.retire_unwritten_asset_object(text) EXECUTE",
+    ];
+
     // ------------------------------------------------------------------ the exact inventory
 
     [Fact]
@@ -229,6 +241,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
             DeleteTables.Select(table => $"rel {table} r DELETE")
                 .Concat(["db CONNECT", "schema academic USAGE", "schema audit USAGE", "schema content USAGE", "schema identity USAGE",
                          "schema notification USAGE", "schema platform USAGE"])
+                .Concat(ApiFunctionPrivileges.Select(function => $"fn {function}"))
                 .Order(StringComparer.Ordinal),
             _db.Column(LpApiOtherPrivileges).Order(StringComparer.Ordinal));
 
@@ -246,7 +259,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
     [Fact]
     public void Inventory_EveryDeleteTableIsReallyDeletedFrom_AndNoOtherTableCanBe()
     {
-        Assert.Equal(10, DeleteTables.Length);
+        Assert.Equal(11, DeleteTables.Length);
         foreach (var table in GrantedTables())
         {
             var expected = DeleteTables.Contains(table) ? "True" : "False";
@@ -507,7 +520,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "translation creation update", "UPDATE academic.chapter_translations SET created_at = created_at, created_by = created_by" },
         { "version author update", "UPDATE content.versions SET author_id = author_id" },
         { "class access role update", "UPDATE identity.user_class_access SET role_id = role_id" },
-        // Deletes outside the ten tables.
+        // Deletes outside the eleven tables.
         { "user delete", "DELETE FROM identity.users" },
         { "session delete", "DELETE FROM identity.sessions" },
         { "refresh token delete", "DELETE FROM identity.refresh_tokens" },
@@ -572,7 +585,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         Assert.Null(AsApiConnection("CREATE TEMP TABLE m1_temp_probe (id int)"));
     }
 
-    // ------------------------------------------------------------------ DELETE: each of the ten grants is necessary
+    // ------------------------------------------------------------------ DELETE: each of the eleven grants is necessary
 
     public static TheoryData<string, string> DeleteStatements => new()
     {
@@ -583,6 +596,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "academic.subtopic_translations", $"DELETE FROM academic.subtopic_translations WHERE subtopic_id = '{Guid.NewGuid()}' AND language_code = 'bn' AND xmin = '1'::xid" },
         { "academic.subject_groups", $"DELETE FROM academic.subject_groups WHERE subject_id = '{Guid.NewGuid()}' AND group_code = 'Science'" },
         { "content.text_note_translations", $"DELETE FROM content.text_note_translations WHERE version_id = '{Guid.NewGuid()}' AND NOT (language_code = ANY (ARRAY['bn']))" },
+        { "content.version_assets", $"DELETE FROM content.version_assets WHERE id = '{Guid.NewGuid()}'" },
         { "identity.user_class_access", $"DELETE FROM identity.user_class_access WHERE user_id = '{Guid.NewGuid()}' AND class_id = '{Class6}'" },
         { "identity.role_permissions", $"DELETE FROM identity.role_permissions WHERE role_id = '{Guid.NewGuid()}' AND permission_id = '{Guid.NewGuid()}'" },
         { "identity.recovery_codes", $"DELETE FROM identity.recovery_codes WHERE user_id = '{Guid.NewGuid()}'" },
@@ -591,7 +605,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
 
     [Theory]
     [MemberData(nameof(DeleteStatements))]
-    public void Delete_EachOfTheTenGrantsIsNecessary(string table, string sql)
+    public void Delete_EachOfTheElevenGrantsIsNecessary(string table, string sql)
     {
         Assert.Null(AsApi(sql));
         Assert.Equal("42501", AsApi(sql, revoke: $"REVOKE DELETE ON {table} FROM lp_api"));
@@ -718,6 +732,15 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "a default privilege", "ALTER DEFAULT PRIVILEGES FOR ROLE lp_schema_owner IN SCHEMA identity GRANT SELECT ON TABLES TO lp_api", null, "default privileges of lp_schema_owner in identity" },
         { "a function privilege", "GRANT EXECUTE ON FUNCTION content.reject_change() TO lp_api", null, "lp_api has EXECUTE" },
         { "a security definer function", "CREATE FUNCTION platform.m1_probe() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'", null, "platform.m1_probe() is SECURITY DEFINER" },
+        { "an unapproved definer function in content", "CREATE FUNCTION content.ob61_probe() RETURNS int LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 'SELECT 1'", null, "content.ob61_probe() is SECURITY DEFINER and not approved" },
+        { "PUBLIC EXECUTE on an approved definer function", "GRANT EXECUTE ON FUNCTION content.claim_asset_objects(integer) TO PUBLIC", null, "approved function content.claim_asset_objects(integer): PUBLIC has EXECUTE" },
+        { "a weakened search_path", "ALTER FUNCTION content.reserve_asset_object(text, interval) SET search_path = content, pg_temp", null, "approved function content.reserve_asset_object(text,interval) is not SECURITY DEFINER, not owned by lp_schema_owner or not hardened" },
+        { "an approved function made invoker", "ALTER FUNCTION content.complete_asset_object_purge(text, uuid) SECURITY INVOKER", null, "approved function content.complete_asset_object_purge(text,uuid) is not SECURITY DEFINER" },
+        { "an approved function of another owner", "ALTER FUNCTION content.quarantine_asset_object(text) OWNER TO lp_migrator", null, "approved function content.quarantine_asset_object(text) is not SECURITY DEFINER, not owned by lp_schema_owner" },
+        { "an approved function missing", "DROP TRIGGER trg_version_assets_track_object_delete ON content.version_assets; DROP FUNCTION content.version_assets_release_object()", null, "approved function content.version_assets_release_object() is missing" },
+        { "the tracking table", "GRANT SELECT ON content.asset_objects TO lp_api", null, "content.asset_objects: lp_api has SELECT (table level)" },
+        { "a Worker cleanup function for lp_api", "GRANT EXECUTE ON FUNCTION content.claim_asset_objects(integer) TO lp_api", null, "function content.claim_asset_objects(integer): lp_api has EXECUTE" },
+        { "a grantable EXECUTE", "GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval) TO lp_api WITH GRANT OPTION", null, "function content.reserve_asset_object(text,interval): lp_api has EXECUTE WITH GRANT OPTION" },
         { "PUBLIC EXECUTE revoked (D7)", "REVOKE EXECUTE ON FUNCTION content.anchor_class_id(text, uuid, uuid, uuid, uuid, uuid) FROM PUBLIC", null, "lp_api cannot EXECUTE content.anchor_class_id" },
         { "an object owned by lp_api", "CREATE TABLE platform.m1_owned (id int); ALTER TABLE platform.m1_owned OWNER TO lp_api", null, "lp_api owns relation platform.m1_owned" },
         { "a table of another owner", "ALTER TABLE platform.settings OWNER TO lp_migrator", null, "table platform.settings is owned by lp_migrator, not lp_schema_owner" },

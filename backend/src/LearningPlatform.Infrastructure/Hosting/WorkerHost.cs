@@ -29,6 +29,8 @@ namespace LearningPlatform.Infrastructure.Hosting;
 /// <item><see cref="OutboxDispatchCycleRunner"/>: one DI scope per dispatch cycle.</item>
 /// <item>G1 S4b-1: Hangfire (<see cref="WorkerHangfire"/>): the schema startup gate, the recurring outbox dispatch job
 /// every minute and the Hangfire server, plus a fourth readiness check for the Hangfire schema.</item>
+/// <item>OB-61: the hourly asset object cleanup job (<see cref="AssetObjectCleanupJob"/>), registered with the dispatch job.
+/// It uses the configured file store; with storage unconfigured its deletes fail and are recorded, nothing else.</item>
 /// </list>
 /// </summary>
 public static class WorkerHost

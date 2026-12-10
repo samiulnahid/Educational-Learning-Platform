@@ -457,4 +457,40 @@
   <data name="content.translation.required_language.detail" xml:space="preserve">
     <value>The version needs a title and body in the platform default language before it is submitted.</value>
   </data>
+  <data name="content.asset.not_found.title" xml:space="preserve">
+    <value>File not found</value>
+  </data>
+  <data name="content.asset.not_found.detail" xml:space="preserve">
+    <value>The file was not found.</value>
+  </data>
+  <data name="content.asset.invalid_upload.title" xml:space="preserve">
+    <value>Invalid upload</value>
+  </data>
+  <data name="content.asset.invalid_upload.detail" xml:space="preserve">
+    <value>Send exactly one non-empty file in a multipart form field named "file".</value>
+  </data>
+  <data name="content.asset.unsupported_type.title" xml:space="preserve">
+    <value>Unsupported file</value>
+  </data>
+  <data name="content.asset.unsupported_type.detail" xml:space="preserve">
+    <value>Only PDF, PNG, JPEG and WebP files are accepted, and the file's contents must match its extension.</value>
+  </data>
+  <data name="content.asset.too_large.title" xml:space="preserve">
+    <value>File too large</value>
+  </data>
+  <data name="content.asset.too_large.detail" xml:space="preserve">
+    <value>The file is larger than 25 MB.</value>
+  </data>
+  <data name="content.asset.storage_unavailable.title" xml:space="preserve">
+    <value>File storage unavailable</value>
+  </data>
+  <data name="content.asset.storage_unavailable.detail" xml:space="preserve">
+    <value>File storage is not available right now. Try again later.</value>
+  </data>
+  <data name="content.asset.limit_reached.title" xml:space="preserve">
+    <value>Too many files</value>
+  </data>
+  <data name="content.asset.limit_reached.detail" xml:space="preserve">
+    <value>A version can hold at most 20 files. Remove a file before adding another.</value>
+  </data>
 </root>

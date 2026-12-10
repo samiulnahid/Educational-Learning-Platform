@@ -112,6 +112,8 @@
     "auth_sign_in": "লগ ইন করেছেন",
     "auth_sign_in_failed": "লগ ইন ব্যর্থ হয়েছে",
     "auth_sign_out": "লগ আউট করেছেন",
+    "content_asset_deleted": "কনটেন্টের খসড়া থেকে ফাইল সরানো হয়েছে",
+    "content_asset_uploaded": "কনটেন্টের খসড়ায় ফাইল যোগ করা হয়েছে",
     "content_draft_updated": "কনটেন্টের খসড়া সংরক্ষণ করা হয়েছে",
     "content_item_archived": "কনটেন্ট আইটেম আর্কাইভ করা হয়েছে",
     "content_item_created": "কনটেন্ট আইটেম তৈরি করা হয়েছে",

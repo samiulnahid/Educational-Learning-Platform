@@ -11,6 +11,7 @@ using LearningPlatform.Domain.Content;
 using LearningPlatform.Domain.Identity;
 using LearningPlatform.IntegrationTests.Academic;
 using LearningPlatform.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -18,8 +19,32 @@ using static LearningPlatform.IntegrationTests.Academic.AcademicTestClient;
 
 namespace LearningPlatform.IntegrationTests.Content;
 
-/// <summary>Own container: these tests change the AcademicAdmin role's permissions; content rows are never deleted.</summary>
-public sealed class ContentApiFactory : ContainersApiFactory;
+/// <summary>
+/// Own container: these tests change the AcademicAdmin role's permissions; content rows are never deleted. File storage
+/// (OB-61) is a private local directory of its own under the system temp directory, removed afterwards.
+/// </summary>
+public sealed class ContentApiFactory : ContainersApiFactory
+{
+    public string StorageRoot { get; } = Path.Combine(Path.GetTempPath(), "lp-tests-storage-" + Guid.NewGuid().ToString("N"));
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("FileStorage:Provider", "Local");
+        builder.UseSetting("FileStorage:Local:RootPath", StorageRoot);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        if (Directory.Exists(StorageRoot))
+        {
+            Directory.Delete(StorageRoot, recursive: true);
+        }
+
+        GC.SuppressFinalize(this);
+    }
+}
 
 /// <summary>
 /// C0 end to end through the real API: the TextNote workflow (create, draft, submit, retract, revision, one-step
@@ -195,6 +220,9 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         var restorable = await PublishedTwiceThenWithdrawnAsync(superAdmin, reviewer); // v1 Superseded, nothing published: restorable and archivable
         Assert.Equal(("Draft", "Submitted", "Published", "Superseded"),
             (Version(draft, 1).State, Version(submitted, 1).State, Version(published, 1).State, Version(restorable, 1).State));
+        var assets = $"{Items}/{draft.Item.Id}/versions/{Version(draft, 1).Id}/assets";
+        var asset = await ReadAsync<ContentAssetResponse>(
+            await ContentAssetTestKit.UploadAsync(factory, assets, superAdmin, ContentAssetTestKit.Pdf(64), "notes.pdf"), HttpStatusCode.Created);
 
         // The most each role can legitimately hold: Marketing its own permission (content permissions cannot be granted to it).
         if (role == SystemRoles.Marketing)
@@ -233,10 +261,14 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
                     $"{Items}/{restorable.Item.Id}/versions/{Version(restorable, 1).Id}/restore", caller,
                     new RestoreContentRequest(Version(restorable, 1).Version, "Forbidden."))),
                 ("POST", "/{itemId:guid}/versions/{versionId:guid}/archive", () => ActRawAsync(caller, draft, Version(draft, 1), "archive")),
+                ("POST", "/{itemId:guid}/versions/{versionId:guid}/assets", () => ContentAssetTestKit.UploadAsync(factory, assets, caller, ContentAssetTestKit.Pdf(64), "forbidden.pdf")),
+                ("GET", "/{itemId:guid}/versions/{versionId:guid}/assets", () => _api.SendAsync(HttpMethod.Get, assets, caller)),
+                ("GET", "/{itemId:guid}/versions/{versionId:guid}/assets/{assetId:guid}", () => _api.SendAsync(HttpMethod.Get, $"{assets}/{asset.Id}", caller)),
+                ("DELETE", "/{itemId:guid}/versions/{versionId:guid}/assets/{assetId:guid}", () => _api.SendAsync(HttpMethod.Delete, $"{assets}/{asset.Id}", caller)),
             };
 
-            // Every content endpoint the API maps is exercised, each exactly once.
-            Assert.Equal(13, calls.Length);
+            // Every content endpoint the API maps is exercised, each exactly once (13 C0 endpoints, 4 OB-61 asset endpoints).
+            Assert.Equal(17, calls.Length);
             Assert.Equal(MappedContentEndpoints(), calls.Select(call => $"{call.Method} {ContentRoute}{call.Route}").Order(StringComparer.Ordinal));
 
             var before = ContentSnapshot();
@@ -1011,7 +1043,7 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
             .Order(StringComparer.Ordinal)
             .ToList();
 
-    /// <summary>Every content row that a refused request must leave alone: items, versions, decision counts and translation text.</summary>
+    /// <summary>Every content row that a refused request must leave alone: items, versions, decision counts, translation text and files.</summary>
     private string ContentSnapshot() =>
         _api.Db.Single(
             "SELECT count(*)::text || '#' || coalesce(string_agg(i.id::text || ':' || i.status || ':' || coalesce(i.published_version_id::text, '-'), ',' ORDER BY i.id), '') " +
@@ -1020,7 +1052,10 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
             "SELECT count(*)::text || '#' || coalesce(string_agg(v.id::text || ':' || v.state || ':' || " +
             "(SELECT count(*) FROM content.version_decisions d WHERE d.version_id = v.id)::text || ':' || " +
             "coalesce((SELECT string_agg(t.language_code || '=' || md5(t.title || '|' || t.body), ',' ORDER BY t.language_code) " +
-            "FROM content.text_note_translations t WHERE t.version_id = v.id), ''), ';' ORDER BY v.id), '') FROM content.versions v");
+            "FROM content.text_note_translations t WHERE t.version_id = v.id), ''), ';' ORDER BY v.id), '') FROM content.versions v") + "|" +
+        _api.Db.Single(
+            "SELECT count(*)::text || '#' || coalesce(string_agg(a.id::text || ':' || a.storage_key || ':' || encode(a.sha256, 'hex'), ',' ORDER BY a.id), '') " +
+            "FROM content.version_assets a");
 
     /// <summary>All audit events (any action), so a refused request that wrote any event would show.</summary>
     private string AuditCount() => _api.Db.Single("SELECT count(*)::text FROM audit.audit_logs");

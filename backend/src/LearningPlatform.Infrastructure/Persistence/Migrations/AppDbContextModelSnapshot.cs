@@ -893,6 +893,78 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<byte[]>("Sha256")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("sha256");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<string>("StorageKey")
+                        .IsRequired()
+                        .HasMaxLength(47)
+                        .HasColumnType("character varying(47)")
+                        .HasColumnName("storage_key");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_version_assets");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_version_assets_created_by");
+
+                    b.HasIndex("StorageKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_version_assets_storage_key");
+
+                    b.HasIndex("VersionId", "CreatedAt")
+                        .HasDatabaseName("ix_version_assets_version_id_created_at");
+
+                    b.ToTable("version_assets", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_version_assets_file_name", "file_name ~ '[^[:space:]]' AND file_name !~ '[/\\\\[:cntrl:]]'");
+
+                            t.HasCheckConstraint("ck_version_assets_kind", "kind IN ('Pdf', 'Png', 'Jpeg', 'Webp')");
+
+                            t.HasCheckConstraint("ck_version_assets_sha256", "octet_length(sha256) = 32");
+
+                            t.HasCheckConstraint("ck_version_assets_size_bytes", "size_bytes BETWEEN 1 AND 26214400");
+
+                            t.HasCheckConstraint("ck_version_assets_storage_key", "storage_key ~ '^content-assets/[0-9a-f]{32}$'");
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Content.ContentItem", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2602,6 +2674,23 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_topic_translations_topics_topic_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentAsset", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_version_assets_users_created_by");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_version_assets_versions_version_id");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Content.ContentItem", b =>

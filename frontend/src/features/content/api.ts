@@ -1,8 +1,10 @@
-import type { ApiClient } from "@/lib/api/client";
+import type { ApiClient, Uploader, UploadProgress } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import {
+  type ContentAsset,
   type ContentItemDetail,
   type ContentItemPage,
+  parseAsset,
   parseItemDetail,
   parseItemPage,
 } from "@/features/content/schemas";
@@ -60,6 +62,12 @@ export const CONTENT_ERROR_CODES = [
   "content.restore.target_not_restorable",
   "content.withdrawal.reason_required",
   "content.translation.required_language",
+  "content.asset.not_found",
+  "content.asset.invalid_upload",
+  "content.asset.unsupported_type",
+  "content.asset.too_large",
+  "content.asset.limit_reached",
+  "content.asset.storage_unavailable",
 ] as const;
 
 export const CONTENT_PATHS = {
@@ -68,6 +76,8 @@ export const CONTENT_PATHS = {
   archiveItem: "/api/v1/content/items/{itemId}/archive",
   versions: "/api/v1/content/items/{itemId}/versions",
   version: "/api/v1/content/items/{itemId}/versions/{versionId}",
+  assets: "/api/v1/content/items/{itemId}/versions/{versionId}/assets",
+  asset: "/api/v1/content/items/{itemId}/versions/{versionId}/assets/{assetId}",
 } as const satisfies Record<string, keyof paths>;
 
 /** The version actions that take only the version token. */
@@ -219,3 +229,108 @@ export async function archiveItem(
     }),
   );
 }
+
+// ---------------------------------------------------------------- files of a version (OB-61)
+
+/**
+ * The API's file rules (ContentAssetFiles.cs), mirrored so the interface can explain a problem before uploading.
+ * The API checks every upload again (type from the file's bytes, size, the per-version limit) and stays the authority.
+ */
+export const ASSET_KINDS = ["Pdf", "Png", "Jpeg", "Webp"] as const;
+export type AssetKind = (typeof ASSET_KINDS)[number];
+export const ASSET_MAX_BYTES = 25 * 1024 * 1024;
+export const ASSET_MAX_PER_VERSION = 20;
+/** For the file picker only (a convenience; not a check). */
+export const ASSET_ACCEPT =
+  ".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp";
+
+const EXTENSION_KINDS: Record<string, AssetKind> = {
+  pdf: "Pdf",
+  png: "Png",
+  jpg: "Jpeg",
+  jpeg: "Jpeg",
+  webp: "Webp",
+};
+
+/** The kind a file name's extension names (case-insensitive), or `undefined`. */
+export function assetKindOfName(name: string): AssetKind | undefined {
+  const dot = name.lastIndexOf(".");
+  if (dot < 0) return undefined;
+  const extension = name.slice(dot + 1).toLowerCase();
+  return Object.hasOwn(EXTENSION_KINDS, extension) ? EXTENSION_KINDS[extension] : undefined;
+}
+
+const startsWith = (bytes: Uint8Array, prefix: readonly number[], offset = 0) =>
+  bytes.length >= offset + prefix.length &&
+  prefix.every((value, index) => bytes[offset + index] === value);
+
+/** The kind the first bytes of a file prove (the same signatures as the API), or `undefined`. */
+export function assetKindOfSignature(bytes: Uint8Array): AssetKind | undefined {
+  if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])) return "Pdf"; // %PDF-
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "Png";
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "Jpeg";
+  if (
+    startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+    startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)
+  ) {
+    return "Webp"; // RIFF....WEBP
+  }
+  return undefined;
+}
+
+export type AssetFileProblem =
+  "limitReached" | "unsupportedType" | "empty" | "tooLarge" | "typeMismatch";
+
+/**
+ * What would make the API refuse this file, checked in the API's order where it matters; `undefined` when none.
+ * Reads only the first 12 bytes of the file, never the whole file.
+ */
+export async function checkAssetFile(
+  file: Pick<File, "name" | "size" | "slice">,
+  existingCount: number,
+): Promise<AssetFileProblem | undefined> {
+  if (existingCount >= ASSET_MAX_PER_VERSION) return "limitReached";
+  const kind = assetKindOfName(file.name);
+  if (!kind) return "unsupportedType";
+  if (file.size === 0) return "empty";
+  if (file.size > ASSET_MAX_BYTES) return "tooLarge";
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  return assetKindOfSignature(header) === kind ? undefined : "typeMismatch";
+}
+
+const assetsPath = (itemId: string, versionId: string) =>
+  CONTENT_PATHS.assets.replace("{itemId}", enc(itemId)).replace("{versionId}", enc(versionId));
+const assetPath = (itemId: string, versionId: string, assetId: string) =>
+  CONTENT_PATHS.asset
+    .replace("{itemId}", enc(itemId))
+    .replace("{versionId}", enc(versionId))
+    .replace("{assetId}", enc(assetId));
+
+/** Uploads one file to the caller's own Draft (multipart field `file`), reporting progress. */
+export async function uploadAsset(
+  upload: Uploader,
+  itemId: string,
+  versionId: string,
+  file: File,
+  options?: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal },
+): Promise<ContentAsset> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return parseAsset(await upload<unknown>(assetsPath(itemId, versionId), form, options));
+}
+
+export async function deleteAsset(
+  client: Pick<ApiClient, "delete">,
+  itemId: string,
+  versionId: string,
+  assetId: string,
+): Promise<void> {
+  await client.delete<unknown>(assetPath(itemId, versionId, assetId));
+}
+
+/**
+ * The download path of a file. The browser follows its absolute URL itself (the API answers with an attachment,
+ * authorized by the session cookie on every request), so the file goes straight to disk, never into page memory.
+ */
+export const assetDownloadPath = (itemId: string, versionId: string, assetId: string) =>
+  assetPath(itemId, versionId, assetId);

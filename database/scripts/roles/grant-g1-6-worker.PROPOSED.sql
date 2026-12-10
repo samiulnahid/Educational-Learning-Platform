@@ -15,9 +15,10 @@
 --   * PostgreSQL 16 or later; run as a SUPERUSER connected to the target database, after the EF Core migrations,
 --     provision-g1-s4b-roles.sql and the Hangfire installer:
 --         psql -X -v ON_ERROR_STOP=1 -d <database> -f grant-g1-6-worker.PROPOSED.sql
---   * Ownership model (proposed, M2): the NOLOGIN role lp_schema_owner owns schemas platform, identity and
---     notification and the six tables below. lp_worker owns nothing. Schema changes are made by a separate one-shot
---     deployment identity (lp_migrator, SET ROLE lp_schema_owner), never by the API or the Worker at runtime.
+--   * Ownership model (proposed, M2): the NOLOGIN role lp_schema_owner owns schemas platform, identity,
+--     notification and content, the six tables below and the OB-61 object tracking functions. lp_worker owns nothing.
+--     Schema changes are made by a separate one-shot deployment identity (lp_migrator, SET ROLE lp_schema_owner),
+--     never by the API or the Worker at runtime.
 --
 -- Every privilege below is one the Worker's code was shown to use (backend-architecture.md section 8.1.14 lists the SQL that
 -- needs it). Grants are COLUMN-LEVEL wherever the Worker uses only some columns: SELECT for every column a statement
@@ -25,17 +26,26 @@
 -- DELETE, TRUNCATE, REFERENCES, TRIGGER, CREATE, ownership or grant option anywhere. No default privileges: a new
 -- application table is never readable by the Worker until it is granted explicitly.
 --
+-- OB-61 object tracking: lp_worker has USAGE on schema content and EXECUTE on five SECURITY DEFINER functions only
+-- (content.quarantine_inconsistent_asset_objects, claim_asset_objects, complete_asset_object_delete,
+-- complete_asset_object_purge, record_asset_object_failure); no privilege on any content table. PUBLIC's EXECUTE on
+-- them is revoked by the migration.
+--
 -- FAIL CLOSED. Before changing anything the script refuses (changing nothing) when it finds any of these; nothing is
 -- revoked or repaired automatically:
 --   * lp_worker or lp_schema_owner missing; lp_worker with a privileged attribute; any membership involving lp_worker;
 --   * any object of this database (or any database) owned by lp_worker;
---   * one of the three schemas or six tables missing, or not owned by lp_schema_owner; a granted column missing;
+--   * one of the four schemas or six tables missing, or not owned by lp_schema_owner; a granted column missing;
 --   * any privilege of lp_worker outside schema hangfire beyond the set below (table-level grants included, so the
 --     superseded NON-FINAL test grants are refused), any grant option, any default privilege for lp_worker outside
 --     schema hangfire;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
---   * any SECURITY DEFINER function outside pg_catalog and information_schema (PUBLIC can EXECUTE functions).
+--   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the eleven approved OB-61 object
+--     tracking functions (PUBLIC can EXECUTE functions by default); one of those eleven missing, not SECURITY DEFINER, not
+--     owned by lp_schema_owner, without the exact hardened setting search_path=pg_catalog, pg_temp, or executable by
+--     PUBLIC;
+--   * any function privilege of lp_worker other than EXECUTE (not grantable) on its five OB-61 functions.
 -- After granting it runs the same checks again and verifies that every privilege below is present.
 -- It is idempotent: a second run on a correct state changes nothing.
 --
@@ -127,6 +137,29 @@ LANGUAGE sql IMMUTABLE AS $expected$
         ('notification', 'outbox_messages', 'status_changed_at', 'UPDATE')
 $expected$;
 
+-- OB-61: the only SECURITY DEFINER functions allowed (the same list in the API script), and the ones lp_worker executes.
+CREATE FUNCTION pg_temp.lp_worker_definer_functions() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $definers$
+    VALUES ('content.reserve_asset_object(text, interval)'),
+           ('content.version_assets_attach_object()'),
+           ('content.version_assets_release_object()'),
+           ('content.quarantine_asset_object(text)'),
+           ('content.retire_unwritten_asset_object(text)'),
+           ('content.complete_asset_object_release(text)'),
+           ('content.quarantine_inconsistent_asset_objects()'),
+           ('content.claim_asset_objects(integer)'),
+           ('content.complete_asset_object_delete(text, uuid)'),
+           ('content.complete_asset_object_purge(text, uuid)'),
+           ('content.record_asset_object_failure(text, uuid, text)')
+$definers$;
+
+CREATE FUNCTION pg_temp.lp_worker_executes() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $executes$
+    VALUES ('content.quarantine_inconsistent_asset_objects()'),
+           ('content.claim_asset_objects(integer)'),
+           ('content.complete_asset_object_delete(text, uuid)'),
+           ('content.complete_asset_object_purge(text, uuid)'),
+           ('content.record_asset_object_failure(text, uuid, text)')
+$executes$;
+
 -- Every deviation from the proposed model, one line each (empty when the state is correct). With complete = false the
 -- expected privileges may still be missing (before granting); with complete = true they must all be present.
 CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF text LANGUAGE sql STABLE AS $violations$
@@ -137,7 +170,9 @@ CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF tex
          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast', 'hangfire')
            AND n.nspname NOT LIKE 'pg\_temp\_%' AND n.nspname NOT LIKE 'pg\_toast\_temp\_%'),
     expected AS (SELECT * FROM pg_temp.lp_worker_expected()),
-    granted_schema(name) AS (VALUES ('platform'), ('identity'), ('notification')),
+    granted_schema(name) AS (VALUES ('platform'), ('identity'), ('notification'), ('content')),
+    definer AS (SELECT d.signature, pg_catalog.to_regprocedure(d.signature) AS oid FROM pg_temp.lp_worker_definer_functions() d),
+    executes AS (SELECT e.signature, pg_catalog.to_regprocedure(e.signature) AS oid FROM pg_temp.lp_worker_executes() e),
     granted_table AS (SELECT DISTINCT schema_name, table_name FROM expected),
     column_acl AS (
         SELECT s.nspname, c.relname, a.attname, x.grantee, x.privilege_type, x.is_grantable
@@ -202,7 +237,7 @@ CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF tex
        AND ((x.grantee = (SELECT oid FROM worker) AND (x.privilege_type <> 'CONNECT' OR x.is_grantable))
          OR (x.grantee = 0 AND x.privilege_type = 'CREATE'))
     UNION ALL
-    -- Schemas outside hangfire: lp_worker USAGE on the three only; PUBLIC nothing except USAGE on schema public.
+    -- Schemas outside hangfire: lp_worker USAGE on the four only; PUBLIC nothing except USAGE on schema public.
     SELECT format('schema %s: %s has %s%s', s.nspname, CASE x.grantee WHEN 0 THEN 'PUBLIC' ELSE pg_catalog.pg_get_userbyid(x.grantee) END,
                   x.privilege_type, CASE WHEN x.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
       FROM app_schema s CROSS JOIN LATERAL pg_catalog.aclexplode(s.nspacl) x
@@ -227,9 +262,12 @@ CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF tex
                                                  WHERE e.schema_name = ca.nspname AND e.table_name = ca.relname
                                                    AND e.column_name = ca.attname AND e.privilege = ca.privilege_type)))
     UNION ALL
-    -- Functions, types, large objects and foreign objects: no explicit privilege for lp_worker.
-    SELECT format('function %s: lp_worker has %s', p.oid::regprocedure, x.privilege_type)
-      FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) x WHERE x.grantee = (SELECT oid FROM worker)
+    -- Functions: lp_worker only EXECUTE, never grantable, on its five OB-61 functions. Types, large objects and
+    -- foreign objects: no explicit privilege for lp_worker.
+    SELECT format('function %s: lp_worker has %s%s', p.oid::regprocedure, x.privilege_type, CASE WHEN x.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
+      FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) x
+     WHERE x.grantee = (SELECT oid FROM worker)
+       AND NOT (x.privilege_type = 'EXECUTE' AND NOT x.is_grantable AND p.oid IN (SELECT oid FROM executes WHERE oid IS NOT NULL))
     UNION ALL
     SELECT format('type %s: lp_worker has %s', t.oid::regtype, x.privilege_type)
       FROM pg_catalog.pg_type t CROSS JOIN LATERAL pg_catalog.aclexplode(t.typacl) x WHERE x.grantee = (SELECT oid FROM worker)
@@ -253,10 +291,25 @@ CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF tex
      WHERE d.defaclrole = (SELECT oid FROM worker)
         OR (x.grantee = (SELECT oid FROM worker) AND coalesce(n.nspname, '') <> 'hangfire')
     UNION ALL
-    -- No SECURITY DEFINER function (PUBLIC may EXECUTE functions by default).
-    SELECT format('function %s is SECURITY DEFINER', p.oid::regprocedure)
+    -- SECURITY DEFINER: only the eleven approved OB-61 functions (PUBLIC may EXECUTE functions by default) ...
+    SELECT format('function %s is SECURITY DEFINER and not approved', p.oid::regprocedure)
       FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
      WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+       AND p.oid NOT IN (SELECT oid FROM definer WHERE oid IS NOT NULL)
+    UNION ALL
+    -- ... each present, SECURITY DEFINER, owned by lp_schema_owner, with exactly the hardened search_path ...
+    SELECT format('approved function %s is missing', d.signature) FROM definer d WHERE d.oid IS NULL
+    UNION ALL
+    SELECT format('approved function %s is not SECURITY DEFINER, not owned by lp_schema_owner or not hardened', p.oid::regprocedure)
+      FROM definer d JOIN pg_catalog.pg_proc p ON p.oid = d.oid
+     WHERE NOT p.prosecdef OR pg_catalog.pg_get_userbyid(p.proowner) <> 'lp_schema_owner'
+        OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog, pg_temp']::text[]
+    UNION ALL
+    -- ... and never executable by PUBLIC (a NULL ACL means the default, which includes PUBLIC EXECUTE).
+    SELECT format('approved function %s: PUBLIC has EXECUTE', p.oid::regprocedure)
+      FROM definer d JOIN pg_catalog.pg_proc p ON p.oid = d.oid
+      CROSS JOIN LATERAL pg_catalog.aclexplode(coalesce(p.proacl, pg_catalog.acldefault('f', p.proowner))) x
+     WHERE x.grantee = 0
     UNION ALL
     -- After granting: every expected privilege is present, at column level and not grantable.
     SELECT format('missing: %s on %s.%s.%s', e.privilege, e.schema_name, e.table_name, e.column_name)
@@ -268,6 +321,12 @@ CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF tex
     UNION ALL
     SELECT format('missing: USAGE on schema %s', g.name) FROM granted_schema g
      WHERE complete AND NOT pg_catalog.has_schema_privilege('lp_worker', g.name, 'USAGE')
+    UNION ALL
+    SELECT format('missing: EXECUTE on function %s', e.signature)
+      FROM executes e
+     WHERE complete AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) x
+                                     WHERE p.oid = e.oid AND x.grantee = (SELECT oid FROM worker)
+                                       AND x.privilege_type = 'EXECUTE' AND NOT x.is_grantable)
     UNION ALL
     SELECT format('missing: CONNECT on database %s', current_database())
      WHERE complete AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database d CROSS JOIN LATERAL pg_catalog.aclexplode(d.datacl) x
@@ -294,7 +353,12 @@ BEGIN
 END
 $connect$;
 
-GRANT USAGE ON SCHEMA platform, identity, notification TO lp_worker;
+GRANT USAGE ON SCHEMA platform, identity, notification, content TO lp_worker;
+
+-- OB-61 object tracking: the Worker's five SECURITY DEFINER functions (no privilege on any content table).
+GRANT EXECUTE ON FUNCTION content.quarantine_inconsistent_asset_objects(), content.claim_asset_objects(integer),
+    content.complete_asset_object_delete(text, uuid), content.complete_asset_object_purge(text, uuid),
+    content.record_asset_object_failure(text, uuid, text) TO lp_worker;
 
 GRANT SELECT (id, friendly_name, xml) ON platform.data_protection_keys TO lp_worker;
 GRANT SELECT (code, english_name, native_name, is_enabled, sort_order) ON platform.languages TO lp_worker;
@@ -322,6 +386,8 @@ END
 $postcheck$;
 
 DROP FUNCTION pg_temp.lp_worker_violations(boolean);
+DROP FUNCTION pg_temp.lp_worker_executes();
+DROP FUNCTION pg_temp.lp_worker_definer_functions();
 DROP FUNCTION pg_temp.lp_worker_expected();
 
 COMMIT;
