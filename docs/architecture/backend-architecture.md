@@ -1366,7 +1366,7 @@ transport (§8.1.12); S5–S7. **Git state:** S4b-1 is committed as `1d5c341`; i
 (`docs: sync G1 S4b-1 post-push status`, parent `5e855bd`) was then pushed as a fast-forward (`5e855bd..b89cb65`); N1 was
 then merged via PR #3 (merge commit `65fe8dc1af8de036beeec77fa8e045d268df45a6`), so local `main` and `origin/main` are both at `65fe8dc` and in sync.
 
-#### 8.1.14 G1-6a: the Worker's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-04 in the worktree on `feature/g1-6-worker-grants`, from `main` at `97b7830`; committed as `f9ecdff` and pushed to `origin/feature/g1-6-worker-grants`; PR #5 open and awaiting review, not merged)
+#### 8.1.14 G1-6a: the Worker's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; implemented and verified 2026-12-04 in the worktree on `feature/g1-6-worker-grants`, from `main` at `97b7830`; committed as `f9ecdff` and pushed to `origin/feature/g1-6-worker-grants`; merged into `main` by PR #5 at `760f309`)
 
 **Status.** The owner authorized G1-6a on 2026-12-04: design and test the Worker's minimum application-schema grants.
 The result is a **proposal**. `database/scripts/roles/grant-g1-6-worker.PROPOSED.sql` is labelled
@@ -1378,7 +1378,7 @@ responsibilities stay with M2 / Deployment Readiness. No package, configuration,
 `f9ecdff39042ba99d71eff7729a83af097542f41` (`feat(security): enforce least-privilege worker database access`, parent
 `97b7830`), followed by the status documentation commit `af8c02a56df67472e5caef1aed1c9a4fea4001f3` (parent `f9ecdff`),
 each with the owner's authorization. Both are pushed to `origin/feature/g1-6-worker-grants` (the remote branch was last verified at `af8c02a` before this documentation update). PR #5
-(base `main`, head `feature/g1-6-worker-grants`) is open and awaiting review (as of 2026-12-05); not approved, not merged into `main`, not deployed. The Worker grant script remains PROPOSED / NOT APPROVED FOR
+(base `main`, head `feature/g1-6-worker-grants`) was open for review as of 2026-12-05 and was later merged into `main` at `760f309`; not deployed. The Worker grant script remains PROPOSED / NOT APPROVED FOR
 DEPLOYMENT. The migration
 `Identity_HasPassword` is not applied to the Development database. The `lp_api` grants (M1), a production migration
 runner and the remaining deployment decisions are still open.
@@ -1547,7 +1547,7 @@ After granting it re-runs the checks and verifies every proposed privilege. A se
 - Unit tests: **978 passed, 0 failed, 0 skipped**.
 - Full integration suite: **1552 passed, 0 failed, 0 skipped** (21 m 47 s, exit 0).
 
-**PR #5 security-review follow-up (owner-approved 2026-12-05; implemented and verified; not committed).** Three low
+**PR #5 security-review follow-up (owner-approved 2026-12-05; implemented and verified; later committed as `60f0bc0` and merged with PR #5).** Three low
 findings of the PR #5 review, nothing else:
 
 - **L1, deployment order.** `database/scripts/hangfire/README.md` and `infrastructure/README.md` now list the order the
@@ -1610,7 +1610,7 @@ findings of the PR #5 review, nothing else:
    were corrected to 8.1.14 (2026-12-04).
 10. Per database: privileges are checked in the database the script runs in. Roles are cluster-wide.
 
-#### 8.1.15 M1: the API's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; M1b implemented and verified 2026-12-05 in the worktree on `feature/m1-api-grants`, from `main` at `760f309`; not committed)
+#### 8.1.15 M1: the API's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT; M1b implemented and verified 2026-12-05 in the worktree on `feature/m1-api-grants`, from `main` at `760f309`; committed as `59a9d9b` and `41754ab`, merged into `main` by PR #6 at `a030594`)
 
 The API runtime's database identity, `lp_api`, gets an explicit, column-level privilege set in
 `database/scripts/roles/grant-m1-api.PROPOSED.sql`. The script follows the G1-6a conventions (§8.1.14): it runs as a
@@ -1832,7 +1832,7 @@ The 10 table-level DELETE grants: the four academic translation tables, `academi
    endpoints remove one language per request), and a test that deletes a setting. These fail with 42501 by design and
    are listed in the results above. No grant was added for them.
 
-#### 8.1.16 OB-61 part 5: content object tracking and the hourly cleanup (implemented and verified 2026-12-10 in the worktree on `feature/ob61-file-storage`; not committed; grants PROPOSED / NOT APPROVED FOR DEPLOYMENT)
+#### 8.1.16 OB-61 part 5: content object tracking and the hourly cleanup (implemented and verified 2026-12-10; merged into `main` by PR #7 at `7366b6e`; not deployed; grants PROPOSED / NOT APPROVED FOR DEPLOYMENT)
 
 **Problem.** A stored object and its `content.version_assets` row are written by two systems. A failed, cancelled,
 ambiguous (§ PROJECT_STATUS "OB-61 part 4") or uncommitted operation can leave a private object that no row
@@ -1896,7 +1896,8 @@ unchanged.
 **Deployment order (M2).** The migration is not compatible with API instances that do not reserve keys: after it, their
 uploads are refused (`LPA01`), and while it runs it blocks every write to `content.version_assets`. Therefore: (1) stop
 every old API instance; (2) apply the migration; (3) deploy and start the API version that reserves keys. This is
-not a zero-downtime change.
+not a zero-downtime change. Not done yet: the migration has not been applied to any persistent database; it first
+needs the migration runner (M2), a verified backup and deployment procedure, and owner approval of both grant scripts.
 
 **Not verified / open.**
 - **A1:** R2 stores an aborted upload within 30 minutes or never. This is Cloudflare behaviour and cannot be verified
