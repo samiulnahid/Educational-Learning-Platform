@@ -123,6 +123,10 @@ public static class DependencyInjection
         services.AddScoped<Content.Assets.ContentAssetHandlers>();
         // C.2: Student reads of published content (approved class access; previews or an entitlement).
         services.AddScoped<Content.Student.StudentContentHandlers>();
+        // L4/L5: the question bank (governed content), practice quizzes (admin) and Student attempts.
+        services.AddScoped<Content.Questions.QuestionHandlers>();
+        services.AddScoped<Assessment.Quizzes.QuizHandlers>();
+        services.AddScoped<Assessment.Attempts.StudentQuizHandlers>();
 
         // OB-61 object tracking: the budgets are checked once at start-up; the cleanup run is the Worker's hourly job
         // (its persistence and the file store come from Infrastructure).

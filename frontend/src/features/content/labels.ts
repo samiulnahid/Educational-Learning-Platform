@@ -17,6 +17,10 @@ export type ContentAbilities = {
   canWithdraw: boolean;
   /** C.2: may set or clear the free-preview designation of a published item. */
   canPreview: boolean;
+  /** L5: holds a content permission (the items of an anchor can be listed). */
+  canReadContent: boolean;
+  /** L5: may configure and publish practice quizzes (`quiz.manage`). */
+  canManageQuizzes: boolean;
 };
 
 /** The admin content pages: the items of one anchor, and one item. */

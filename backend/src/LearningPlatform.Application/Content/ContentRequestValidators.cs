@@ -135,6 +135,8 @@ internal sealed class ContentItemListRequestValidator : AbstractValidator<Conten
     public ContentItemListRequestValidator()
     {
         RuleFor(request => request.AnchorKind).Must(kind => ContentWorkflowPolicy.TryParseAnchorKind(kind, out _));
+        RuleFor(request => request.ContentType).Must(type => ContentWorkflowPolicy.TryParseContentType(type, out _))
+            .When(request => request.ContentType is not null);
         RuleFor(request => request.AnchorId).NotNull().NotEqual(Guid.Empty);
         RuleFor(request => request.Page).InclusiveBetween(1, PagingLimits.MaxPage);
         RuleFor(request => request.PageSize).InclusiveBetween(1, PagingLimits.MaxPageSize);

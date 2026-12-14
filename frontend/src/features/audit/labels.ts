@@ -6,8 +6,9 @@
  */
 
 /**
- * The 45 action codes the backend writes today (PROJECT_STATUS.md: S2.3, the 10 academic ones of L1.2, the 2
- * class-access ones of S4.3, the 11 content ones of C0, the 2 content-file ones of OB-61 and the 2 preview ones of C.2), sorted.
+ * The 54 action codes the backend writes today (PROJECT_STATUS.md: S2.3, the 10 academic ones of L1.2, the 2
+ * class-access ones of S4.3, the 11 content ones of C0, the 2 content-file ones of OB-61, the 2 preview ones of C.2 and
+ * the 7 quiz ones of L5), sorted.
  */
 export const AUDIT_ACTIONS = [
   "academic.children_reordered",
@@ -20,6 +21,13 @@ export const AUDIT_ACTIONS = [
   "academic.node_updated",
   "academic.translation_removed",
   "academic.translation_saved",
+  "assessment.quiz_archived",
+  "assessment.quiz_created",
+  "assessment.quiz_preview_cleared",
+  "assessment.quiz_preview_set",
+  "assessment.quiz_published",
+  "assessment.quiz_unpublished",
+  "assessment.quiz_updated",
   "auth.lockout",
   "auth.other_sessions_revoked",
   "auth.password_changed",
@@ -77,6 +85,7 @@ export const AUDIT_ENTITY_TYPES = [
   "class",
   "content_item",
   "content_version",
+  "quiz",
 ] as const;
 
 export type AuditEntityType = (typeof AUDIT_ENTITY_TYPES)[number];

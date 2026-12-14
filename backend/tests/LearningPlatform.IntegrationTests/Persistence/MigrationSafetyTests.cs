@@ -35,6 +35,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string ContentAssetsMigration = "20261205174603_Content_Assets";
     private const string ContentAssetObjectsMigration = "20261209192503_Content_AssetObjects";
     private const string ContentPreviewMigration = "20261214065352_Content_Preview";
+    private const string QuestionBankMigration = "20261214093204_Assessment_QuestionBank";
 
     private const string HasPasswordIsGenerated =
         "SELECT 1 FROM pg_attribute WHERE attrelid = 'identity.users'::regclass AND attname = 'has_password' AND attgenerated = 's' AND attnotnull";
@@ -50,7 +51,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -99,7 +100,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["16"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["17"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
         Assert.True(await ExistsAsync(HasPasswordIsGenerated, target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'notification' AND table_name = 'outbox_messages' AND column_name = 'claim_id' AND is_nullable = 'YES'",
@@ -110,14 +111,15 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'student_profiles' AND column_name = 'declared_class_id' AND is_nullable = 'YES'",
             target));
-        Assert.Equal(["15"], await ListAsync("SELECT count(*)::text FROM identity.permissions", target));
+        Assert.Equal(["16"], await ListAsync("SELECT count(*)::text FROM identity.permissions", target));
         Assert.Equal(["0|0"], await ListAsync(
             "SELECT (SELECT count(*) FROM identity.user_class_access) || '|' || (SELECT count(*) FROM identity.student_class_access)", target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM pg_constraint WHERE conname = 'fk_student_profiles_student_class_access_primary_class' AND condeferrable AND condeferred",
             target));
-        Assert.Equal(["9"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility", target));
-        Assert.Equal(["6"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'", target));
+        Assert.Equal(["10"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility", target));
+        Assert.Equal(["10"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'", target));
+        Assert.Equal(["5"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'assessment'", target));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_trigger WHERE tgname = 'trg_versions_consistency' AND tgdeferrable AND tginitdeferred", target));
         Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'academic'", target));
         Assert.Equal(["8|1"], await ListAsync("SELECT (SELECT count(*) FROM academic.classes) || '|' || (SELECT count(*) FROM academic.curriculum_editions)", target));
@@ -159,6 +161,42 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.True(await ExistsAsync(trigger));
         Assert.True(await ExistsAsync(permission));
         Assert.True(await ExistsAsync(eligibility));
+    }
+
+    [Fact]
+    public async Task QuestionBank_RollsBackWithoutItsTablesTriggersOrPermission_AndCanBeReapplied()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
+        const string schema = "SELECT 1 FROM pg_namespace WHERE nspname = 'assessment'";
+        const string questionTables =
+            "SELECT 1 WHERE to_regclass('content.question_options') IS NOT NULL AND to_regclass('content.question_details') IS NOT NULL";
+        const string submitTrigger = "SELECT 1 FROM pg_trigger WHERE tgname = 'trg_versions_question_complete'";
+        const string permission = "SELECT 1 FROM identity.permissions WHERE code = 'quiz.manage' AND \"group\" = 'quiz'";
+        const string contentType = "SELECT 1 FROM pg_constraint WHERE conname = 'ck_items_content_type' AND pg_get_constraintdef(oid) LIKE '%McqQuestion%'";
+
+        // A granted quiz.manage must not block the rollback: Down removes the grant before the eligibility and permission
+        // rows (role_permissions references them with RESTRICT).
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlRawAsync(
+            "INSERT INTO identity.role_permissions (role_id, permission_id) VALUES ('00000000-0000-7000-8000-000000000002', '00000000-0000-7000-8000-000000000116') ON CONFLICT DO NOTHING");
+
+        await migrator.MigrateAsync(ContentPreviewMigration);
+
+        Assert.False(await ExistsAsync("SELECT 1 FROM identity.role_permissions WHERE permission_id = '00000000-0000-7000-8000-000000000116'"));
+        Assert.False(await ExistsAsync(schema));
+        Assert.False(await ExistsAsync(questionTables));
+        Assert.False(await ExistsAsync(submitTrigger));
+        Assert.False(await ExistsAsync(permission));
+        Assert.False(await ExistsAsync(contentType));
+        Assert.False(await ExistsAsync("SELECT 1 FROM pg_proc WHERE proname IN ('question_rows_require_draft', 'versions_question_complete')"));
+
+        await migrator.MigrateAsync();
+
+        Assert.True(await ExistsAsync(schema));
+        Assert.True(await ExistsAsync(questionTables));
+        Assert.True(await ExistsAsync(submitTrigger));
+        Assert.True(await ExistsAsync(permission));
+        Assert.True(await ExistsAsync(contentType));
     }
 
     private async Task<bool> ExistsAsync(string sql, string? connectionString = null) =>

@@ -1832,6 +1832,15 @@ The 10 table-level DELETE grants: the four academic translation tables, `academi
    endpoints remove one language per request), and a test that deletes a setting. These fail with 42501 by design and
    are listed in the results above. No grant was added for them.
 
+**L4/L5 addition (2026-12-14, proposed with the milestone, not deployed):** the script grants USAGE on the new
+`assessment` schema; column-level SELECT/INSERT/UPDATE on `content.question_details`, `question_options`,
+`question_option_translations`, `question_explanations` and the five `assessment` tables (only the columns the handlers
+write; attempt answers and grades are UPDATE-able only through `selected_option_ids`, `is_correct`, `status`,
+`submitted_at`, `correct_count`); and DELETE only on the Draft-replaced child tables (`question_options`,
+`question_option_translations`, `question_explanations`, `quiz_translations`, `quiz_rules`), so 16 DELETE grants in all.
+`question_details`, `quizzes`, `quiz_attempts` and `attempt_questions` stay DELETE-less (pinned by `ApiGrantsTests`), and
+triggers refuse DELETE/TRUNCATE on the assessment tables and every non-Draft question row anyway.
+
 #### 8.1.16 OB-61 part 5: content object tracking and the hourly cleanup (implemented and verified 2026-12-10; merged into `main` by PR #7 at `7366b6e`; not deployed; grants PROPOSED / NOT APPROVED FOR DEPLOYMENT)
 
 **Problem.** A stored object and its `content.version_assets` row are written by two systems. A failed, cancelled,

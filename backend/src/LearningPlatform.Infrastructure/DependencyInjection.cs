@@ -91,6 +91,12 @@ public static class DependencyInjection
         services.AddScoped<IAcademicAnchors, AcademicAnchors>();
         services.AddScoped<Application.Content.IContentItemRepository, Content.ContentItemRepository>();
         services.AddScoped<Application.Content.IContentReadQueries, Content.ContentReadQueries>();
+        services.AddScoped<Application.Content.Questions.IQuestionRepository, Content.QuestionRepository>();
+        services.AddScoped<Application.Content.Questions.IQuestionReadQueries, Content.QuestionReadQueries>();
+        services.AddScoped<Application.Assessment.IQuizRepository, Assessment.QuizRepository>();
+        services.AddScoped<Application.Assessment.IQuizReadQueries, Assessment.QuizReadQueries>();
+        services.AddScoped<Application.Assessment.IQuizAttemptRepository, Assessment.QuizAttemptRepository>();
+        services.AddScoped<Application.Assessment.IQuizAttemptReadQueries, Assessment.QuizAttemptReadQueries>();
         services.AddScoped<IAcademicReferenceCheck, Content.ContentAcademicReferenceCheck>();
         // C.2: no Subscription module yet (milestone D), so nobody holds an entitlement (fail closed).
         services.AddSingleton<Application.Subscription.ISubscriptionEntitlements, Subscription.NoSubscriptionEntitlements>();

@@ -18,7 +18,7 @@
 -- Prerequisites (each is checked; the script refuses, changing nothing, when one is not met):
 --   * PostgreSQL 16 or later; run as a SUPERUSER connected to the target database, after the EF Core migrations
 --     and provision-g1-s4b-roles.sql. The Hangfire installer and the Worker grants may run before or after it.
---   * Ownership model (proposed, M2): the NOLOGIN role lp_schema_owner owns the six application schemas and every
+--   * Ownership model (proposed, M2): the NOLOGIN role lp_schema_owner owns the seven application schemas and every
 --     table below. lp_api owns nothing. Schema changes are made by a separate one-shot deployment identity
 --     (lp_migrator, SET ROLE lp_schema_owner), never by the API at runtime.
 --
@@ -30,7 +30,7 @@
 -- Every privilege below is one the API's code was shown to use (backend-architecture.md section 8.1.15 names the code
 -- paths). Grants are COLUMN-LEVEL: SELECT for every column a statement reads (including WHERE, RETURNING, ON CONFLICT
 -- and SET expressions, EXCLUDED references included, and every column of an entity EF Core loads whole), INSERT and
--- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly eleven tables whose
+-- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly sixteen tables whose
 -- rows the API really deletes. No TRUNCATE, REFERENCES, TRIGGER, CREATE, sequence privilege, ownership, grant option
 -- or default privilege anywhere: a new table or column is never reachable by the API until it is granted explicitly.
 --
@@ -48,9 +48,9 @@
 --   * lp_api or lp_schema_owner missing; lp_api with a privileged attribute; any membership involving lp_api;
 --   * any object owned by lp_api: database ownership is checked cluster-wide; schemas, tables and other relations,
 --     functions, types and large objects are checked only in the target database (the one the script runs in);
---   * one of the six schemas or the granted tables missing, or not owned by lp_schema_owner; a granted column missing;
+--   * one of the seven schemas or the granted tables missing, or not owned by lp_schema_owner; a granted column missing;
 --   * any privilege of lp_api beyond the set below, in any schema including hangfire and public (table-level grants
---     other than the eleven DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
+--     other than the sixteen DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
 --   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the eleven approved OB-61 object
@@ -280,6 +280,43 @@ LANGUAGE sql IMMUTABLE AS $expected$
             'storage_key', 'created_by', 'created_at']),
         ('content', 'version_assets', 'INSERT', ARRAY['id', 'version_id', 'kind', 'file_name', 'size_bytes', 'sha256',
             'storage_key', 'created_by', 'created_at']),
+        -- L4 question bank: a Draft question is replaced whole (its rows deleted and inserted again; the triggers allow
+        -- Drafts of McqQuestion items only); question_details is upserted (ON CONFLICT DO UPDATE). Read with the versions
+        -- (EF Core loads the whole rows) and by the quiz pool and attempt grading.
+        ('content', 'question_details', 'SELECT', ARRAY['version_id', 'difficulty', 'tags', 'created_at', 'updated_at']),
+        ('content', 'question_details', 'INSERT', ARRAY['version_id', 'difficulty', 'tags', 'created_at']),
+        ('content', 'question_details', 'UPDATE', ARRAY['difficulty', 'tags', 'updated_at']),
+        ('content', 'question_options', 'SELECT', ARRAY['id', 'version_id', 'position', 'is_correct']),
+        ('content', 'question_options', 'INSERT', ARRAY['id', 'version_id', 'position', 'is_correct']),
+        ('content', 'question_option_translations', 'SELECT', ARRAY['option_id', 'version_id', 'language_code', 'text']),
+        ('content', 'question_option_translations', 'INSERT', ARRAY['option_id', 'version_id', 'language_code', 'text']),
+        ('content', 'question_explanations', 'SELECT', ARRAY['version_id', 'language_code', 'text']),
+        ('content', 'question_explanations', 'INSERT', ARRAY['version_id', 'language_code', 'text']),
+
+        -- L5 practice quizzes: created, edited while Draft (texts and rules replaced: deleted and inserted again),
+        -- published, unpublished, archived, designated as previews; never deleted. xmin is the concurrency token; the
+        -- quiz row is locked FOR UPDATE by admin writes and FOR SHARE by attempt starts and the Draft-only triggers.
+        ('assessment', 'quizzes', 'SELECT', ARRAY['id', 'class_id', 'anchor_kind', 'subject_id', 'chapter_id', 'topic_id',
+            'subtopic_id', 'status', 'is_preview', 'created_by', 'created_at', 'updated_at', 'published_at', 'archived_at',
+            'xmin']),
+        ('assessment', 'quizzes', 'INSERT', ARRAY['id', 'class_id', 'anchor_kind', 'subject_id', 'chapter_id', 'topic_id',
+            'subtopic_id', 'status', 'created_by', 'created_at']),
+        ('assessment', 'quizzes', 'UPDATE', ARRAY['status', 'is_preview', 'updated_at', 'published_at', 'archived_at']),
+        ('assessment', 'quiz_translations', 'SELECT', ARRAY['quiz_id', 'language_code', 'title', 'description']),
+        ('assessment', 'quiz_translations', 'INSERT', ARRAY['quiz_id', 'language_code', 'title', 'description']),
+        ('assessment', 'quiz_rules', 'SELECT', ARRAY['quiz_id', 'position', 'difficulty', 'question_count']),
+        ('assessment', 'quiz_rules', 'INSERT', ARRAY['quiz_id', 'position', 'difficulty', 'question_count']),
+        -- Student attempts: started (INSERT ... ON CONFLICT (quiz_id, student_id) WHERE status = 'InProgress' DO
+        -- NOTHING), locked FOR UPDATE and submitted once; each question answered once; never deleted.
+        ('assessment', 'quiz_attempts', 'SELECT', ARRAY['id', 'quiz_id', 'student_id', 'class_id', 'status', 'question_count',
+            'correct_count', 'started_at', 'submitted_at']),
+        ('assessment', 'quiz_attempts', 'INSERT', ARRAY['id', 'quiz_id', 'student_id', 'class_id', 'status', 'question_count',
+            'started_at']),
+        ('assessment', 'quiz_attempts', 'UPDATE', ARRAY['status', 'correct_count', 'submitted_at']),
+        ('assessment', 'attempt_questions', 'SELECT', ARRAY['attempt_id', 'position', 'item_id', 'version_id', 'option_order',
+            'selected_option_ids', 'is_correct']),
+        ('assessment', 'attempt_questions', 'INSERT', ARRAY['attempt_id', 'position', 'item_id', 'version_id', 'option_order']),
+        ('assessment', 'attempt_questions', 'UPDATE', ARRAY['selected_option_ids', 'is_correct']),
 
         -- The outbox: the API enqueues account-token emails and cancels superseded ones. It never reads a payload or the
         -- delivery columns (the Worker delivers); SELECT covers only what the cancel statement reads.
@@ -296,7 +333,7 @@ LANGUAGE sql IMMUTABLE AS $expanded$
       FROM pg_temp.lp_api_expected_groups() g CROSS JOIN LATERAL unnest(g.columns) AS c(column_name)
 $expanded$;
 
--- The only table-level privileges: DELETE on the eleven tables whose rows the API really deletes.
+-- The only table-level privileges: DELETE on the sixteen tables whose rows the API really deletes.
 CREATE FUNCTION pg_temp.lp_api_expected_tables() RETURNS TABLE (schema_name text, table_name text, privilege text)
 LANGUAGE sql IMMUTABLE AS $tables$
     VALUES
@@ -307,6 +344,11 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('academic', 'subject_groups', 'DELETE'),         -- a subject's group assignments replaced
         ('content', 'text_note_translations', 'DELETE'),  -- a Draft's removed languages (the trigger allows Drafts only)
         ('content', 'version_assets', 'DELETE'),          -- a Draft's removed file (the trigger allows Drafts only)
+        ('content', 'question_options', 'DELETE'),        -- L4: a Draft question replaced whole (Drafts only)
+        ('content', 'question_option_translations', 'DELETE'),
+        ('content', 'question_explanations', 'DELETE'),
+        ('assessment', 'quiz_translations', 'DELETE'),    -- L5: a Draft quiz's texts and rules replaced (Drafts only)
+        ('assessment', 'quiz_rules', 'DELETE'),
         ('identity', 'user_class_access', 'DELETE'),      -- a staff class assignment removed
         ('identity', 'role_permissions', 'DELETE'),       -- a permission removed from a role
         ('identity', 'recovery_codes', 'DELETE'),         -- recovery codes regenerated or two-factor disabled
@@ -349,7 +391,7 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
     app_schema AS (SELECT * FROM any_schema WHERE nspname <> 'hangfire'),
     expected AS (SELECT * FROM pg_temp.lp_api_expected()),
     expected_table AS (SELECT * FROM pg_temp.lp_api_expected_tables()),
-    granted_schema(name) AS (VALUES ('platform'), ('identity'), ('audit'), ('academic'), ('content'), ('notification')),
+    granted_schema(name) AS (VALUES ('platform'), ('identity'), ('audit'), ('academic'), ('content'), ('notification'), ('assessment')),
     definer AS (SELECT d.signature, pg_catalog.to_regprocedure(d.signature) AS oid FROM pg_temp.lp_api_definer_functions() d),
     executes AS (SELECT e.signature, pg_catalog.to_regprocedure(e.signature) AS oid FROM pg_temp.lp_api_executes() e),
     granted_table AS (SELECT DISTINCT schema_name, table_name FROM expected
@@ -418,7 +460,7 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
        AND ((x.grantee = (SELECT oid FROM api) AND (x.privilege_type <> 'CONNECT' OR x.is_grantable))
          OR (x.grantee = 0 AND x.privilege_type = 'CREATE'))
     UNION ALL
-    -- Schemas: lp_api USAGE on the six application schemas only (never hangfire, never public);
+    -- Schemas: lp_api USAGE on the seven application schemas only (never hangfire, never public);
     -- PUBLIC nothing except USAGE on schema public.
     SELECT format('schema %s: lp_api has %s%s', s.nspname, x.privilege_type, CASE WHEN x.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
       FROM any_schema s CROSS JOIN LATERAL pg_catalog.aclexplode(s.nspacl) x
@@ -565,7 +607,7 @@ BEGIN
 END
 $connect$;
 
-GRANT USAGE ON SCHEMA platform, identity, audit, academic, content, notification TO lp_api;
+GRANT USAGE ON SCHEMA platform, identity, audit, academic, content, notification, assessment TO lp_api;
 
 -- OB-61 object tracking: the API's four SECURITY DEFINER functions (no privilege on content.asset_objects itself).
 GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval), content.quarantine_asset_object(text),

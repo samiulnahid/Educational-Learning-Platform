@@ -45,7 +45,11 @@
     "createDraft": "Save as draft",
     "itemsHeading": "Text notes",
     "emptyTitle": "No text notes yet",
-    "emptyDescription": "Text notes anchored here appear in this list."
+    "emptyDescription": "Text notes anchored here appear in this list.",
+    "newQuestion": "New MCQ question",
+    "newQuestionTitle": "New MCQ question",
+    "newQuestionHelp": "Write the question in the platform default language (required to submit) and, if you like, in the other content language. Mark one or more correct options. The question starts as your Draft.",
+    "quizOnlyDescription": "Practice quizzes of this academic item."
   },
   "list": {
     "untitled": "Untitled",
@@ -60,7 +64,8 @@
     "stateLabel": "Status",
     "actionsTitle": "Item",
     "archiveHelp": "Archiving is final. It is possible only when the item has no draft, no submitted version and no published version.",
-    "versionsHeading": "Versions"
+    "versionsHeading": "Versions",
+    "questionDescription": "An MCQ question anchored to a {kind}. Its versions, review decisions and actions."
   },
   "preview": {
     "title": "Free preview for students",
@@ -234,6 +239,51 @@
     "content_asset_unsupported_type": "Only PDF, PNG, JPEG and WebP files are accepted, and the contents must match the file type.",
     "content_asset_too_large": "The file is larger than 25 MB.",
     "content_asset_limit_reached": "A version can hold at most 20 files. Remove a file before adding another.",
-    "content_asset_storage_unavailable": "File storage is not available right now. Try again later."
+    "content_asset_storage_unavailable": "File storage is not available right now. Try again later.",
+    "content_question_incomplete": "This question cannot be submitted yet: it needs 2–8 options, at least one correct option, and every option in the platform default language.",
+    "content_preview_not_supported": "Only lessons (notes) can be free previews. Quizzes have their own preview setting.",
+    "content_item_wrong_content_type": "This action does not apply to this kind of content item."
+  },
+  "contentTypes": {
+    "TextNote": "Note",
+    "McqQuestion": "MCQ question"
+  },
+  "difficulties": {
+    "Easy": "Easy",
+    "Medium": "Medium",
+    "Hard": "Hard"
+  },
+  "question": {
+    "label": "Label",
+    "labelHelp": "A short name for lists; Students do not see it.",
+    "stem": "Question",
+    "explanation": "Explanation",
+    "explanationHelp": "Optional. Shown to Students only after they submit an attempt.",
+    "difficulty": "Difficulty",
+    "tags": "Tags",
+    "tagsHelp": "Optional, separated by commas: up to 10 tags of letters, digits, spaces and hyphens.",
+    "options": "Answer options",
+    "optionsHelp": "{min}–{max} options. Mark every correct option: one for a single-answer question, several for a multiple-answer question.",
+    "optionCorrect": "Option {number} is correct",
+    "removeOption": "Remove option {number}",
+    "optionText": "Option {number} ({language})",
+    "addOption": "Add an option",
+    "optionMissing": "(no text in this language)",
+    "correct": "Correct",
+    "duplicates": "{count, plural, one {Another question} other {# other questions}} of this class {count, plural, one {has} other {have}} exactly the same question text. Check before submitting; nothing is merged automatically."
+  },
+  "questionValidation": {
+    "labelRequired": "Enter a label.",
+    "labelTooLong": "The label can have at most 200 characters.",
+    "stemRequired": "Enter the question.",
+    "stemTooLong": "The question is too long.",
+    "defaultLanguageRequired": "The platform default language is required.",
+    "optionTextRequired": "Enter the option's text in the platform default language.",
+    "optionTextTooLong": "An option can have at most 1,000 characters.",
+    "optionCount": "A question needs 2 to 8 options.",
+    "correctRequired": "Mark at least one option as correct.",
+    "explanationTooLong": "The explanation can have at most 5,000 characters.",
+    "tagsInvalid": "Tags may contain letters, digits, spaces and hyphens (up to 40 characters each), without repeats.",
+    "tagsTooMany": "Use at most 10 tags."
   }
 }

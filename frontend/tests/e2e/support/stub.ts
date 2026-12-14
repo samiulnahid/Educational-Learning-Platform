@@ -317,5 +317,25 @@ export const seedContentItem = (
     classId: string;
     translations: { languageCode: string; title: string; body: string }[];
     isPreview?: boolean;
+    /** L4: makes it a published MCQ question. */
+    question?: {
+      difficulty?: "Easy" | "Medium" | "Hard";
+      tags?: string[];
+      options: { isCorrect: boolean; texts: { languageCode: string; text: string }[] }[];
+      explanations?: { languageCode: string; text: string }[];
+    };
   },
 ) => call<{ id: string }>("POST", `/worlds/${encodeURIComponent(world)}/content-items`, item);
+
+/** L5: a published quiz (optionally a free preview), like direct SQL. */
+export const seedQuiz = (
+  world: string,
+  quiz: {
+    anchorKind: "Class" | "Subject" | "Chapter" | "Topic" | "Subtopic";
+    anchorId: string;
+    classId: string;
+    translations: { languageCode: string; title: string; description?: string | null }[];
+    rules: { difficulty?: "Easy" | "Medium" | "Hard" | null; questionCount: number }[];
+    isPreview?: boolean;
+  },
+) => call<{ id: string }>("POST", `/worlds/${encodeURIComponent(world)}/quizzes`, quiz);

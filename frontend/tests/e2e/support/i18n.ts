@@ -11,6 +11,7 @@ import bnDev from "../../../messages/bn/dev.json";
 import bnNavigation from "../../../messages/bn/navigation.json";
 import bnPanels from "../../../messages/bn/panels.json";
 import bnPublic from "../../../messages/bn/public.json";
+import bnQuiz from "../../../messages/bn/quiz.json";
 import bnRoles from "../../../messages/bn/roles.json";
 import bnStudentAcademic from "../../../messages/bn/studentAcademic.json";
 import enAcademic from "../../../messages/en/academic.json";
@@ -24,6 +25,7 @@ import enDev from "../../../messages/en/dev.json";
 import enNavigation from "../../../messages/en/navigation.json";
 import enPanels from "../../../messages/en/panels.json";
 import enPublic from "../../../messages/en/public.json";
+import enQuiz from "../../../messages/en/quiz.json";
 import enRoles from "../../../messages/en/roles.json";
 import enStudentAcademic from "../../../messages/en/studentAcademic.json";
 
@@ -46,6 +48,7 @@ export const catalogs = {
     navigation: bnNavigation,
     panels: bnPanels,
     public: bnPublic,
+    quiz: bnQuiz,
     roles: bnRoles,
     studentAcademic: bnStudentAcademic,
   },
@@ -61,6 +64,7 @@ export const catalogs = {
     navigation: enNavigation,
     panels: enPanels,
     public: enPublic,
+    quiz: enQuiz,
     roles: enRoles,
     studentAcademic: enStudentAcademic,
   },

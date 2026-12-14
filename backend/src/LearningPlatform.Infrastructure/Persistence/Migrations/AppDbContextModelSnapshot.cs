@@ -807,6 +807,294 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.Quiz", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AnchorKind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("anchor_kind");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.Property<Guid?>("ChapterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chapter_id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<bool>("IsPreview")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_preview");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<Guid?>("SubtopicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subtopic_id");
+
+                    b.Property<Guid?>("TopicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("topic_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_quizzes");
+
+                    b.HasIndex("ChapterId")
+                        .HasDatabaseName("ix_quizzes_chapter_id");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_quizzes_class_id");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_quizzes_created_by");
+
+                    b.HasIndex("SubjectId")
+                        .HasDatabaseName("ix_quizzes_subject_id");
+
+                    b.HasIndex("SubtopicId")
+                        .HasDatabaseName("ix_quizzes_subtopic_id");
+
+                    b.HasIndex("TopicId")
+                        .HasDatabaseName("ix_quizzes_topic_id");
+
+                    b.ToTable("quizzes", "assessment", t =>
+                        {
+                            t.HasCheckConstraint("ck_quizzes_anchor_columns", "(anchor_kind = 'Class' AND subject_id IS NULL AND chapter_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Subject' AND subject_id IS NOT NULL AND chapter_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Chapter' AND chapter_id IS NOT NULL AND subject_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Topic' AND topic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Subtopic' AND subtopic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND topic_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_quizzes_anchor_kind", "anchor_kind IN ('Class', 'Subject', 'Chapter', 'Topic', 'Subtopic')");
+
+                            t.HasCheckConstraint("ck_quizzes_status", "status IN ('Draft', 'Published', 'Archived')");
+
+                            t.HasCheckConstraint("ck_quizzes_status_fields", "(status = 'Draft' AND archived_at IS NULL) OR (status = 'Published' AND published_at IS NOT NULL AND archived_at IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.QuizAttempt", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<int?>("CorrectCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("correct_count");
+
+                    b.Property<int>("QuestionCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("question_count");
+
+                    b.Property<Guid>("QuizId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quiz_id");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_quiz_attempts");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_quiz_attempts_class_id");
+
+                    b.HasIndex(new[] { "StudentId", "QuizId", "SubmittedAt" }, "ix_quiz_attempts_student_id_quiz_id_submitted_at")
+                        .HasDatabaseName("ix_quiz_attempts_student_id_quiz_id_submitted_at");
+
+                    b.HasIndex(new[] { "QuizId", "StudentId" }, "ux_quiz_attempts_quiz_id_student_id_in_progress")
+                        .IsUnique()
+                        .HasDatabaseName("ux_quiz_attempts_quiz_id_student_id_in_progress")
+                        .HasFilter("status = 'InProgress'");
+
+                    b.ToTable("quiz_attempts", "assessment", t =>
+                        {
+                            t.HasCheckConstraint("ck_quiz_attempts_question_count", "question_count BETWEEN 1 AND 100");
+
+                            t.HasCheckConstraint("ck_quiz_attempts_status", "status IN ('InProgress', 'Submitted')");
+
+                            t.HasCheckConstraint("ck_quiz_attempts_status_fields", "(status = 'InProgress' AND correct_count IS NULL AND submitted_at IS NULL) OR (status = 'Submitted' AND correct_count BETWEEN 0 AND question_count AND submitted_at IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.QuizAttemptQuestion", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<bool?>("IsCorrect")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_correct");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.PrimitiveCollection<Guid[]>("OptionOrder")
+                        .IsRequired()
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("option_order");
+
+                    b.PrimitiveCollection<Guid[]>("SelectedOptionIds")
+                        .HasColumnType("uuid[]")
+                        .HasColumnName("selected_option_ids");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("AttemptId", "Position")
+                        .HasName("pk_attempt_questions");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_attempt_questions_item_id");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_attempt_questions_version_id");
+
+                    b.HasIndex("AttemptId", "ItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_attempt_questions_attempt_id_item_id");
+
+                    b.ToTable("attempt_questions", "assessment", t =>
+                        {
+                            t.HasCheckConstraint("ck_attempt_questions_answer", "(selected_option_ids IS NULL AND is_correct IS NULL) OR (selected_option_ids IS NOT NULL AND is_correct IS NOT NULL AND selected_option_ids <@ option_order AND cardinality(selected_option_ids) <= 8)");
+
+                            t.HasCheckConstraint("ck_attempt_questions_option_order", "cardinality(option_order) >= 2 AND cardinality(option_order) <= 8 AND array_position(option_order, NULL::uuid) IS NULL");
+
+                            t.HasCheckConstraint("ck_attempt_questions_position", "position BETWEEN 1 AND 100");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.QuizRule", b =>
+                {
+                    b.Property<Guid>("QuizId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quiz_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<string>("Difficulty")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("difficulty");
+
+                    b.Property<int>("QuestionCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("question_count");
+
+                    b.HasKey("QuizId", "Position")
+                        .HasName("pk_quiz_rules");
+
+                    b.ToTable("quiz_rules", "assessment", t =>
+                        {
+                            t.HasCheckConstraint("ck_quiz_rules_difficulty", "difficulty IS NULL OR difficulty IN ('Easy', 'Medium', 'Hard')");
+
+                            t.HasCheckConstraint("ck_quiz_rules_position", "position BETWEEN 1 AND 10");
+
+                            t.HasCheckConstraint("ck_quiz_rules_question_count", "question_count BETWEEN 1 AND 50");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.QuizTranslation", b =>
+                {
+                    b.Property<Guid>("QuizId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quiz_id");
+
+                    b.Property<string>("LanguageCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("language_code");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.HasKey("QuizId", "LanguageCode")
+                        .HasName("pk_quiz_translations");
+
+                    b.HasIndex("LanguageCode")
+                        .HasDatabaseName("ix_quiz_translations_language_code");
+
+                    b.ToTable("quiz_translations", "assessment", t =>
+                        {
+                            t.HasCheckConstraint("ck_quiz_translations_description", "description IS NULL OR (description ~ '[^[:space:]]' AND char_length(description) <= 2000)");
+
+                            t.HasCheckConstraint("ck_quiz_translations_title", "title ~ '[^[:space:]]' AND char_length(title) <= 200");
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Audit.AuditLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1084,7 +1372,7 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_items_archived", "(status = 'Active' AND archived_at IS NULL AND archived_by IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL AND archived_by IS NOT NULL AND published_version_id IS NULL)");
 
-                            t.HasCheckConstraint("ck_items_content_type", "content_type IN ('TextNote')");
+                            t.HasCheckConstraint("ck_items_content_type", "content_type IN ('TextNote', 'McqQuestion')");
 
                             t.HasCheckConstraint("ck_items_published_state", "published_state = 'Published'");
 
@@ -1309,6 +1597,147 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_version_decisions_kind", "kind IN ('Approved', 'RevisionRequested', 'Restored')");
 
                             t.HasCheckConstraint("ck_version_decisions_text", "(kind = 'Approved' AND text IS NULL) OR (kind IN ('RevisionRequested', 'Restored') AND text IS NOT NULL AND text ~ '[^[:space:]]' AND char_length(text) <= 2000)");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionDetail", b =>
+                {
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Difficulty")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("difficulty");
+
+                    b.PrimitiveCollection<string[]>("Tags")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("tags");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("VersionId")
+                        .HasName("pk_question_details");
+
+                    b.HasIndex("Tags")
+                        .HasDatabaseName("ix_question_details_tags");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Tags"), "gin");
+
+                    b.ToTable("question_details", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_question_details_difficulty", "difficulty IN ('Easy', 'Medium', 'Hard')");
+
+                            t.HasCheckConstraint("ck_question_details_tags", "cardinality(tags) <= 10 AND array_position(tags, NULL) IS NULL");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionExplanation", b =>
+                {
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.Property<string>("LanguageCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("language_code");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.HasKey("VersionId", "LanguageCode")
+                        .HasName("pk_question_explanations");
+
+                    b.HasIndex("LanguageCode")
+                        .HasDatabaseName("ix_question_explanations_language_code");
+
+                    b.ToTable("question_explanations", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_question_explanations_text", "text ~ '[^[:space:]]' AND char_length(text) <= 5000");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("IsCorrect")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_correct");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_question_options");
+
+                    b.HasAlternateKey("Id", "VersionId")
+                        .HasName("ux_question_options_id_version_id");
+
+                    b.HasIndex("VersionId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ux_question_options_version_id_position");
+
+                    b.ToTable("question_options", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_question_options_position", "position BETWEEN 1 AND 8");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionOptionTranslation", b =>
+                {
+                    b.Property<Guid>("OptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("option_id");
+
+                    b.Property<string>("LanguageCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("language_code");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("OptionId", "LanguageCode")
+                        .HasName("pk_question_option_translations");
+
+                    b.HasIndex("LanguageCode")
+                        .HasDatabaseName("ix_question_option_translations_language_code");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_question_option_translations_version_id");
+
+                    b.HasIndex("OptionId", "VersionId")
+                        .HasDatabaseName("ix_question_option_translations_option_id_version_id");
+
+                    b.ToTable("question_option_translations", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_question_option_translations_text", "text ~ '[^[:space:]]' AND char_length(text) <= 1000");
                         });
                 });
 
@@ -1567,6 +1996,14 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                             Description = "Designate content items as free previews for Students.",
                             Group = "content",
                             IsDelegable = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000116"),
+                            Code = "quiz.manage",
+                            Description = "Configure and publish practice quizzes.",
+                            Group = "quiz",
+                            IsDelegable = true
                         });
                 });
 
@@ -1635,6 +2072,11 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         new
                         {
                             PermissionId = new Guid("00000000-0000-7000-8000-000000000115"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000116"),
                             RoleId = new Guid("00000000-0000-7000-8000-000000000002")
                         });
                 });
@@ -2695,6 +3137,122 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_topic_translations_topics_topic_id");
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.Quiz", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Academic.Chapter", null)
+                        .WithMany()
+                        .HasForeignKey("ChapterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_quizzes_chapters_chapter_id");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Class", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quizzes_classes_class_id");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quizzes_users_created_by");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Subject", null)
+                        .WithMany()
+                        .HasForeignKey("SubjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_quizzes_subjects_subject_id");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Subtopic", null)
+                        .WithMany()
+                        .HasForeignKey("SubtopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_quizzes_subtopics_subtopic_id");
+
+                    b.HasOne("LearningPlatform.Domain.Academic.Topic", null)
+                        .WithMany()
+                        .HasForeignKey("TopicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_quizzes_topics_topic_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.QuizAttempt", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Academic.Class", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quiz_attempts_classes_class_id");
+
+                    b.HasOne("LearningPlatform.Domain.Assessment.Quiz", null)
+                        .WithMany()
+                        .HasForeignKey("QuizId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quiz_attempts_quizzes_quiz_id");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quiz_attempts_users_student_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.QuizAttemptQuestion", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Assessment.QuizAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_attempt_questions_quiz_attempts_attempt_id");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_attempt_questions_items_item_id");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_attempt_questions_versions_version_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.QuizRule", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Assessment.Quiz", null)
+                        .WithMany()
+                        .HasForeignKey("QuizId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quiz_rules_quizzes_quiz_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.QuizTranslation", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Platform.Language", null)
+                        .WithMany()
+                        .HasForeignKey("LanguageCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quiz_translations_languages_language_code");
+
+                    b.HasOne("LearningPlatform.Domain.Assessment.Quiz", null)
+                        .WithMany()
+                        .HasForeignKey("QuizId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quiz_translations_quizzes_quiz_id");
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Content.ContentAsset", b =>
                 {
                     b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
@@ -2802,6 +3360,61 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_version_decisions_users_actor_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionDetail", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithOne()
+                        .HasForeignKey("LearningPlatform.Domain.Content.QuestionDetail", "VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_question_details_versions_version_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionExplanation", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Platform.Language", null)
+                        .WithMany()
+                        .HasForeignKey("LanguageCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_question_explanations_languages_language_code");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_question_explanations_versions_version_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionOption", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_question_options_versions_version_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionOptionTranslation", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Platform.Language", null)
+                        .WithMany()
+                        .HasForeignKey("LanguageCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_question_option_translations_languages_language_code");
+
+                    b.HasOne("LearningPlatform.Domain.Content.QuestionOption", null)
+                        .WithMany()
+                        .HasForeignKey("OptionId", "VersionId")
+                        .HasPrincipalKey("Id", "VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_question_option_translations_options");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Content.TextNoteTranslation", b =>

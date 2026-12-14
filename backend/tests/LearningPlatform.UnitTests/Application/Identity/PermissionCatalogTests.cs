@@ -16,11 +16,12 @@ public sealed class PermissionCatalogTests
     }
 
     [Fact]
-    public void All_IsTheS1Catalog_PlusTheTwoL1AcademicPermissions_PlusTheS4ClassAccessPermission_PlusTheThreeC0ContentPermissions_PlusTheC2PreviewPermission()
+    public void All_IsTheS1Catalog_PlusTheTwoL1AcademicPermissions_PlusTheS4ClassAccessPermission_PlusTheThreeC0ContentPermissions_PlusTheC2PreviewPermission_PlusTheL5QuizPermission()
     {
         Assert.Equal(
             ["users.read", "users.invite", "users.manage-status", "roles.manage", "sessions.manage", "audit.read", "marketing.manage", "settings.manage",
-                "academic.manage", "academic.publish", "users.manage-class-access", "content.author", "content.review", "content.withdraw", "content.preview"],
+                "academic.manage", "academic.publish", "users.manage-class-access", "content.author", "content.review", "content.withdraw", "content.preview",
+                "quiz.manage"],
             Permissions.All);
     }
 
@@ -44,6 +45,7 @@ public sealed class PermissionCatalogTests
             [Permissions.ContentReview] = true,
             [Permissions.ContentWithdraw] = true, // C0 (OB-40)
             [Permissions.ContentPreview] = true, // C.2: delegable to AcademicAdmin
+            [Permissions.QuizManage] = true, // L5: delegable to AcademicAdmin
         };
 
         Assert.Equal(expected, Permissions.Catalog.ToDictionary(entry => entry.Code, entry => entry.IsDelegable));
@@ -71,6 +73,7 @@ public sealed class PermissionCatalogTests
             [Permissions.ContentReview] = [SystemRoles.AcademicAdminId],
             [Permissions.ContentWithdraw] = [SystemRoles.AcademicAdminId],
             [Permissions.ContentPreview] = [SystemRoles.AcademicAdminId], // C.2
+            [Permissions.QuizManage] = [SystemRoles.AcademicAdminId], // L5: AcademicAdmin only
         };
 
         Assert.Equal(expected.Keys, Permissions.Catalog.Select(entry => entry.Code));
@@ -144,6 +147,7 @@ public sealed class PermissionCatalogTests
             [Permissions.ContentReview] = new("00000000-0000-7000-8000-000000000113"),
             [Permissions.ContentWithdraw] = new("00000000-0000-7000-8000-000000000114"),
             [Permissions.ContentPreview] = new("00000000-0000-7000-8000-000000000115"),
+            [Permissions.QuizManage] = new("00000000-0000-7000-8000-000000000116"),
         };
 
         Assert.Equal(expected, Permissions.Catalog.ToDictionary(entry => entry.Code, entry => entry.Id));
@@ -153,7 +157,7 @@ public sealed class PermissionCatalogTests
     [Fact]
     public void Catalog_Groups_AreTheApprovedGroups_AndMatchTheCodePrefix()
     {
-        Assert.Equal(["users", "sessions", "roles", "audit", "marketing", "settings", "academic", "content"], PermissionGroups.All);
+        Assert.Equal(["users", "sessions", "roles", "audit", "marketing", "settings", "academic", "content", "quiz"], PermissionGroups.All);
         Assert.All(Permissions.Catalog, entry =>
         {
             Assert.Contains(entry.Group, PermissionGroups.All);

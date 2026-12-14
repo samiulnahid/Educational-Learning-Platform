@@ -5,6 +5,7 @@ using LearningPlatform.Application.Common.Storage;
 using LearningPlatform.Application.Content.Assets;
 using LearningPlatform.Application.Content.Assets.Objects;
 using LearningPlatform.Application.Content.Items;
+using LearningPlatform.Application.Content.Questions;
 using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Contracts.Content;
@@ -30,7 +31,8 @@ public sealed class ContentVersionHandlers(
     ContentItemReads reads,
     IContentAssetRepository assets,
     IFileStore store,
-    IContentAssetObjects objects)
+    IContentAssetObjects objects,
+    IQuestionRepository questions)
 {
     /// <summary>
     /// A new Draft version copied from an earlier version of the same item (the item's token): its translations and,
@@ -252,6 +254,12 @@ public sealed class ContentVersionHandlers(
         // The source's texts are read only now, under the item lock (the lock itself carries languages only).
         var texts = await items.GetTranslationsAsync(source.Id, token);
         await items.ReplaceTranslationsAsync(version.Id, texts, context.Now, token);
+        // L4: a question's new version starts from the source's question (new option ids; the source stays unchanged).
+        if (context.Item.ContentType == ContentType.McqQuestion && await questions.GetAsync(source.Id, token) is { } question)
+        {
+            await questions.ReplaceAsync(version.Id, question.WithNewOptionIds(), context.Now, token);
+        }
+
         foreach (var file in files)
         {
             await assets.InsertAsync(file, token);
@@ -272,6 +280,12 @@ public sealed class ContentVersionHandlers(
         ArgumentNullException.ThrowIfNull(request);
         return ActAsync(itemId, versionId, request.Version, VersionActor.Author, async (context, version, token) =>
         {
+            if (context.Item.ContentType != ContentType.TextNote)
+            {
+                // L4: a question's Draft is saved whole (QuestionHandlers.SaveDraftAsync).
+                return ContentErrors.WrongContentType;
+            }
+
             if (version.State != ContentVersionState.Draft)
             {
                 return ContentErrors.VersionNotEditable;
@@ -303,6 +317,14 @@ public sealed class ContentVersionHandlers(
             if (!version.LanguageCodes.Contains(required, StringComparer.Ordinal))
             {
                 return ContentErrors.TranslationRequiredLanguage;
+            }
+
+            // L4: a question is submitted complete (2–8 options, one correct at least, every option in the required
+            // language); the database checks the same.
+            if (context.Item.ContentType == ContentType.McqQuestion
+                && (await questions.GetAsync(version.Id, token) is not { } question || !question.IsCompleteIn(required)))
+            {
+                return ContentErrors.QuestionIncomplete;
             }
 
             await items.SubmitAsync(version.Id, required, context.Now, token);

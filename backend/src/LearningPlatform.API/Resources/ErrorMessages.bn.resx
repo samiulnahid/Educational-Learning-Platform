@@ -505,4 +505,94 @@
   <data name="content.subscription_required.detail" xml:space="preserve">
     <value>এই পাঠটি সাবস্ক্রিপশনের অংশ। বিনামূল্যের প্রিভিউ পাঠগুলো সাবস্ক্রিপশন ছাড়াই পড়া যায়।</value>
   </data>
+  <data name="content.question.incomplete.title" xml:space="preserve">
+    <value>প্রশ্ন অসম্পূর্ণ</value>
+  </data>
+  <data name="content.question.incomplete.detail" xml:space="preserve">
+    <value>প্রশ্নটিতে দুই থেকে আটটি বিকল্প, অন্তত একটি সঠিক বিকল্প এবং প্ল্যাটফর্মের ডিফল্ট ভাষায় প্রতিটি বিকল্পের লেখা থাকতে হবে।</value>
+  </data>
+  <data name="content.preview.not_supported.title" xml:space="preserve">
+    <value>প্রিভিউ সম্ভব নয়</value>
+  </data>
+  <data name="content.preview.not_supported.detail" xml:space="preserve">
+    <value>শুধু পাঠ বিনামূল্যের প্রিভিউ হতে পারে। বিনামূল্যে অনুশীলনের জন্য একটি কুইজকে প্রিভিউ হিসেবে নির্ধারণ করুন।</value>
+  </data>
+  <data name="content.item.wrong_content_type.title" xml:space="preserve">
+    <value>এই বিষয়বস্তুর জন্য প্রযোজ্য নয়</value>
+  </data>
+  <data name="content.item.wrong_content_type.detail" xml:space="preserve">
+    <value>এই কাজটি এই ধরনের বিষয়বস্তুর ক্ষেত্রে প্রযোজ্য নয়।</value>
+  </data>
+  <data name="assessment.quiz.not_found.title" xml:space="preserve">
+    <value>কুইজ পাওয়া যায়নি</value>
+  </data>
+  <data name="assessment.quiz.not_found.detail" xml:space="preserve">
+    <value>কুইজটি পাওয়া যায়নি।</value>
+  </data>
+  <data name="assessment.quiz.not_editable.title" xml:space="preserve">
+    <value>কুইজ সম্পাদনাযোগ্য নয়</value>
+  </data>
+  <data name="assessment.quiz.not_editable.detail" xml:space="preserve">
+    <value>শুধু খসড়া কুইজ পরিবর্তন করা যায়। আগে এটির প্রকাশ বাতিল করুন।</value>
+  </data>
+  <data name="assessment.quiz.invalid_transition.title" xml:space="preserve">
+    <value>কাজটি সম্ভব নয়</value>
+  </data>
+  <data name="assessment.quiz.invalid_transition.detail" xml:space="preserve">
+    <value>কুইজের বর্তমান অবস্থায় এই কাজটি সম্ভব নয়।</value>
+  </data>
+  <data name="assessment.quiz.version_conflict.title" xml:space="preserve">
+    <value>কুইজ পরিবর্তিত হয়েছে</value>
+  </data>
+  <data name="assessment.quiz.version_conflict.detail" xml:space="preserve">
+    <value>অন্য কেউ কুইজটি পরিবর্তন করেছেন। আবার লোড করে চেষ্টা করুন।</value>
+  </data>
+  <data name="assessment.quiz.not_enough_questions.title" xml:space="preserve">
+    <value>যথেষ্ট প্রশ্ন নেই</value>
+  </data>
+  <data name="assessment.quiz.not_enough_questions.detail" xml:space="preserve">
+    <value>কুইজের নিয়মের সাথে মেলে এমন যথেষ্ট প্রকাশিত প্রশ্ন নেই। আরও প্রশ্ন প্রকাশ করুন অথবা নিয়ম পরিবর্তন করুন।</value>
+  </data>
+  <data name="assessment.quiz.title_required_language.title" xml:space="preserve">
+    <value>শিরোনাম নেই</value>
+  </data>
+  <data name="assessment.quiz.title_required_language.detail" xml:space="preserve">
+    <value>প্ল্যাটফর্মের ডিফল্ট ভাষায় কুইজের একটি শিরোনাম প্রয়োজন।</value>
+  </data>
+  <data name="assessment.quiz.archived.title" xml:space="preserve">
+    <value>কুইজ আর্কাইভ করা হয়েছে</value>
+  </data>
+  <data name="assessment.quiz.archived.detail" xml:space="preserve">
+    <value>কুইজটি আর্কাইভ করা হয়েছে এবং আর পরিবর্তন করা যায় না।</value>
+  </data>
+  <data name="assessment.quiz.preview_not_published.title" xml:space="preserve">
+    <value>প্রকাশিত নয়</value>
+  </data>
+  <data name="assessment.quiz.preview_not_published.detail" xml:space="preserve">
+    <value>শুধু প্রকাশিত কুইজ বিনামূল্যের প্রিভিউ হতে পারে। আগে কুইজটি প্রকাশ করুন।</value>
+  </data>
+  <data name="assessment.attempt.not_found.title" xml:space="preserve">
+    <value>প্রচেষ্টা পাওয়া যায়নি</value>
+  </data>
+  <data name="assessment.attempt.not_found.detail" xml:space="preserve">
+    <value>কুইজের প্রচেষ্টাটি পাওয়া যায়নি।</value>
+  </data>
+  <data name="assessment.attempt.already_submitted.title" xml:space="preserve">
+    <value>ইতিমধ্যে জমা দেওয়া হয়েছে</value>
+  </data>
+  <data name="assessment.attempt.already_submitted.detail" xml:space="preserve">
+    <value>এই প্রচেষ্টাটি ইতিমধ্যে জমা দেওয়া হয়েছে। আবার অনুশীলন করতে নতুন প্রচেষ্টা শুরু করুন।</value>
+  </data>
+  <data name="assessment.attempt.invalid_answer.title" xml:space="preserve">
+    <value>অবৈধ উত্তর</value>
+  </data>
+  <data name="assessment.attempt.invalid_answer.detail" xml:space="preserve">
+    <value>একটি উত্তরে এমন প্রশ্ন বা বিকল্প আছে যা এই প্রচেষ্টার অংশ নয়।</value>
+  </data>
+  <data name="assessment.attempt.questions_changed.title" xml:space="preserve">
+    <value>প্রশ্ন পরিবর্তিত হয়েছে</value>
+  </data>
+  <data name="assessment.attempt.questions_changed.detail" xml:space="preserve">
+    <value>প্রচেষ্টা শুরু হওয়ার সময় কুইজের প্রশ্ন পরিবর্তিত হয়েছে। আবার চেষ্টা করুন।</value>
+  </data>
 </root>

@@ -5,13 +5,18 @@
 // Retracted only for reviewers and the author), opaque tokens (409 when stale), the state machine, the
 // default-language rule at submit and the `content.*` error codes. Class scope and the anchor
 // publishability rule are the real API's (integration-tested); the stub treats every anchor as published.
+// L4: MCQ questions are content items too (`contentType: "McqQuestion"`, the question on each version, created and
+// saved through /api/v1/content/questions, an exact-duplicate warning, completeness at submit, no preview or files).
 // Not production code.
 
 import { createHash, randomUUID } from "node:crypto";
 
 const PATH =
   /^\/api\/v1\/content\/items(?:\/([^/]+)(?:\/(archive|preview|versions)(?:\/([^/]+)(?:\/([a-z-]+)(?:\/([^/]+))?)?)?)?)?$/;
+const QUESTION_PATH =
+  /^\/api\/v1\/content\/questions(?:\/([^/]+)\/(?:versions\/([^/]+)|(duplicates)))?$/;
 const KINDS = ["Class", "Subject", "Chapter", "Topic", "Subtopic"];
+const DIFFICULTIES = ["Easy", "Medium", "Hard"];
 const CATEGORIES = ["FactualError", "Inappropriate", "Copyright", "Other"];
 const LANGUAGES = ["bn", "en"];
 const DEFAULT_LANGUAGE = "bn";
@@ -79,7 +84,7 @@ export function createContentStub({
     return world.content;
   };
 
-  const isPath = (pathname) => PATH.test(pathname);
+  const isPath = (pathname) => PATH.test(pathname) || QUESTION_PATH.test(pathname);
 
   const invalid = (res, field) =>
     send(res, 400, {
@@ -105,8 +110,9 @@ export function createContentStub({
    * A version as the API sends it: its languages always; its full text (`translations`) only when `withText` (in an
    * item response the open and the Published version; GET …/versions/{versionId} always), `null` otherwise.
    */
-  const versionResponse = ({ assets, ...version }, withText) => ({
+  const versionResponse = ({ assets, question, ...version }, withText) => ({
     ...version,
+    question: withText && question ? questionResponse(question) : null,
     languages: version.translations
       .map((translation) => translation.languageCode)
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
@@ -129,7 +135,7 @@ export function createContentStub({
     return {
       item: {
         id: item.id,
-        contentType: "TextNote",
+        contentType: item.contentType ?? "TextNote",
         anchorKind: item.anchorKind,
         anchorId: item.anchorId,
         classId: item.classId,
@@ -170,6 +176,87 @@ export function createContentStub({
     return result.sort((a, b) => a.languageCode.localeCompare(b.languageCode));
   };
 
+  const questionResponse = (question) => ({
+    difficulty: question.difficulty,
+    tags: [...question.tags],
+    options: question.options.map((option, index) => ({
+      id: option.id,
+      position: index + 1,
+      isCorrect: option.isCorrect,
+      texts: option.texts.map((text) => ({ ...text })),
+    })),
+    explanations: question.explanations.map((text) => ({ ...text })),
+  });
+
+  /** L4: texts in distinct enabled languages, non-blank and within `max` after trimming. */
+  const textsOf = (list, max, allowEmpty) => {
+    if (!Array.isArray(list) || (!allowEmpty && list.length === 0)) return undefined;
+    const seen = new Set();
+    const result = [];
+    for (const entry of list) {
+      const text = typeof entry?.text === "string" ? entry.text.trim().normalize("NFC") : "";
+      if (
+        !LANGUAGES.includes(entry?.languageCode) ||
+        seen.has(entry.languageCode) ||
+        !text ||
+        text.length > max
+      )
+        return undefined;
+      seen.add(entry.languageCode);
+      result.push({ languageCode: entry.languageCode, text });
+    }
+    return result;
+  };
+
+  /** L4: the question part of a create or save request as the API validates it, or `undefined`. */
+  const questionOf = (body) => {
+    if (
+      !DIFFICULTIES.includes(body?.difficulty) ||
+      !Array.isArray(body?.tags) ||
+      body.tags.length > 10
+    )
+      return undefined;
+    const tags = body.tags.map((tag) =>
+      typeof tag === "string" ? tag.trim().normalize("NFC").toLowerCase().replace(/\s+/g, " ") : "",
+    );
+    if (
+      tags.some((tag) => !/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} -]{0,39}$/u.test(tag)) ||
+      new Set(tags).size !== tags.length
+    )
+      return undefined;
+    const list = body?.options;
+    if (
+      !Array.isArray(list) ||
+      list.length < 2 ||
+      list.length > 8 ||
+      !list.some((option) => option?.isCorrect === true)
+    )
+      return undefined;
+    const options = [];
+    for (const option of list) {
+      const texts = textsOf(option?.texts, 1000, false);
+      if (typeof option?.isCorrect !== "boolean" || !texts) return undefined;
+      options.push({ id: randomUUID(), isCorrect: option.isCorrect, texts });
+    }
+    const explanations = textsOf(body?.explanations ?? [], 5000, true);
+    if (!explanations) return undefined;
+    return { difficulty: body.difficulty, tags, options, explanations };
+  };
+
+  const copyQuestion = (question) =>
+    question && {
+      ...question,
+      tags: [...question.tags],
+      options: question.options.map((option) => ({
+        ...option,
+        id: randomUUID(),
+        texts: option.texts.map((text) => ({ ...text })),
+      })),
+      explanations: question.explanations.map((text) => ({ ...text })),
+    };
+
+  const duplicateKey = (text) => text.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+
   const newVersion = (item, authorId, translations, sourceVersionId = null) => {
     const version = {
       id: randomUUID(),
@@ -209,8 +296,11 @@ export function createContentStub({
       canReview: has(REVIEW),
     };
     const content = state(user.world);
-    const [, itemId, sub, versionId, operation, assetId] = PATH.exec(url.pathname);
     const now = new Date().toISOString();
+    const questionPath = QUESTION_PATH.exec(url.pathname);
+    if (questionPath)
+      return questions(req, res, cookies, { questionPath, content, has, viewer, user, now });
+    const [, itemId, sub, versionId, operation, assetId] = PATH.exec(url.pathname);
 
     if (operation === "assets")
       return assets(req, res, cookies, {
@@ -236,6 +326,10 @@ export function createContentStub({
         const pageSize = Number(url.searchParams.get("pageSize") ?? 20);
         const all = [...content.items.values()]
           .filter((item) => item.anchorKind === anchorKind && item.anchorId === anchorId)
+          .filter((item) => {
+            const contentType = url.searchParams.get("contentType");
+            return !contentType || (item.contentType ?? "TextNote") === contentType;
+          })
           .filter((item) => item.versions.some((version) => visible(version, viewer)))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         const items = all
@@ -318,6 +412,8 @@ export function createContentStub({
       if (body?.version !== item.token)
         return problem(res, 409, "content.version.version_conflict");
       if (body.preview === item.isPreview) return send(res, 200, detail(item, viewer));
+      if ((item.contentType ?? "TextNote") !== "TextNote")
+        return problem(res, 422, "content.preview.not_supported");
       if (body.preview && !item.publishedVersionId)
         return problem(res, 422, "content.preview.not_published");
       item.isPreview = body.preview;
@@ -346,6 +442,7 @@ export function createContentStub({
         source.translations.map((translation) => ({ ...translation })),
         source.id,
       );
+      copy.question = copyQuestion(source.question);
       copy.assets = source.assets.map((asset) => ({
         ...asset,
         id: randomUUID(),
@@ -391,6 +488,8 @@ export function createContentStub({
 
     switch (operation) {
       case undefined: {
+        if ((item.contentType ?? "TextNote") !== "TextNote")
+          return problem(res, 422, "content.item.wrong_content_type");
         if (version.state !== "Draft") return problem(res, 422, "content.version.not_editable");
         const translations = translationsOf(body);
         if (!translations) return invalid(res, "translations");
@@ -403,6 +502,13 @@ export function createContentStub({
           !version.translations.some((translation) => translation.languageCode === DEFAULT_LANGUAGE)
         )
           return problem(res, 422, "content.translation.required_language");
+        if (
+          item.contentType === "McqQuestion" &&
+          !version.question?.options.every((option) =>
+            option.texts.some((text) => text.languageCode === DEFAULT_LANGUAGE),
+          )
+        )
+          return problem(res, 422, "content.question.incomplete");
         Object.assign(version, {
           state: "Submitted",
           submittedAt: now,
@@ -462,6 +568,90 @@ export function createContentStub({
       default:
         return problem(res, 404, "stub.not_found");
     }
+    version.token = token();
+    return send(res, 200, detail(item, viewer));
+  }
+
+  /** L4: create a question, save a question Draft (author only, Draft only), and the exact-duplicate warning. */
+  async function questions(req, res, cookies, { questionPath, content, has, viewer, user, now }) {
+    const [, itemId, versionId, duplicates] = questionPath;
+    if (duplicates) {
+      if (req.method !== "GET") return problem(res, 404, "stub.not_found");
+      if (![AUTHOR, REVIEW, WITHDRAW, PREVIEW].some(has))
+        return problem(res, 403, "auth.forbidden");
+      const item = content.items.get(itemId);
+      if (
+        !item ||
+        item.contentType !== "McqQuestion" ||
+        !item.versions.some((version) => visible(version, viewer))
+      )
+        return problem(res, 404, "content.item.not_found");
+      const newest = (candidate) =>
+        candidate.versions
+          .filter((version) => visible(version, viewer))
+          .sort((a, b) => b.number - a.number)[0];
+      const keys = new Map(
+        newest(item).translations.map((text) => [text.languageCode, duplicateKey(text.body)]),
+      );
+      const found = [];
+      for (const other of content.items.values()) {
+        if (
+          other.id === item.id ||
+          other.contentType !== "McqQuestion" ||
+          other.classId !== item.classId
+        )
+          continue;
+        const latest = newest(other);
+        for (const text of latest?.translations ?? [])
+          if (keys.get(text.languageCode) === duplicateKey(text.body))
+            found.push({ itemId: other.id, title: text.title, languageCode: text.languageCode });
+      }
+      return send(res, 200, found);
+    }
+    if (!verifyStateChange(req, res, cookies)) return;
+    const body = await readJson(req);
+    if (!has(AUTHOR)) return problem(res, 403, "auth.forbidden");
+    const translations = translationsOf(body);
+    const question = questionOf(body);
+    if (!itemId) {
+      if (req.method !== "POST") return problem(res, 404, "stub.not_found");
+      if (!KINDS.includes(body?.anchorKind) || !body?.anchorId || !translations || !question)
+        return invalid(res, "options");
+      const item = {
+        id: randomUUID(),
+        contentType: "McqQuestion",
+        anchorKind: body.anchorKind,
+        anchorId: body.anchorId,
+        classId:
+          body.anchorKind === "Class" ? body.anchorId : "00000000-0000-7000-8000-000000001006",
+        status: "Active",
+        publishedVersionId: null,
+        isPreview: false,
+        createdAt: now,
+        token: token(),
+        versions: [],
+      };
+      newVersion(item, user.id, translations).question = question;
+      content.items.set(item.id, item);
+      return send(res, 201, detail(item, viewer));
+    }
+    if (req.method !== "PUT") return problem(res, 404, "stub.not_found");
+    const item = content.items.get(itemId);
+    if (!item || !item.versions.some((version) => visible(version, viewer)))
+      return problem(res, 404, "content.item.not_found");
+    const version = item.versions.find(
+      (candidate) => candidate.id === versionId && visible(candidate, viewer),
+    );
+    if (!version) return problem(res, 404, "content.version.not_found");
+    if (!translations || !question) return invalid(res, "options");
+    if (version.authorId !== user.id) return problem(res, 403, "content.version.author_only");
+    if (body?.version !== version.token)
+      return problem(res, 409, "content.version.version_conflict");
+    if (item.contentType !== "McqQuestion")
+      return problem(res, 422, "content.item.wrong_content_type");
+    if (version.state !== "Draft") return problem(res, 422, "content.version.not_editable");
+    version.translations = translations;
+    version.question = question;
     version.token = token();
     return send(res, 200, detail(item, viewer));
   }
@@ -537,7 +727,10 @@ export function createContentStub({
    * Test setup, like direct SQL: an item with one Published version (authored by nobody in the world), optionally a
    * free preview. `translations`: [{ languageCode, title, body }]. Returns the item id.
    */
-  function seed(worldName, { anchorKind, anchorId, classId, translations, isPreview = false }) {
+  function seed(
+    worldName,
+    { anchorKind, anchorId, classId, translations, isPreview = false, question },
+  ) {
     const content = state(worldName);
     const now = new Date().toISOString();
     const item = {
@@ -552,7 +745,19 @@ export function createContentStub({
       token: token(),
       versions: [],
     };
+    if (question) item.contentType = "McqQuestion";
     const version = newVersion(item, "seed", translations);
+    if (question)
+      version.question = {
+        difficulty: question.difficulty ?? "Medium",
+        tags: question.tags ?? [],
+        options: question.options.map((option) => ({
+          id: randomUUID(),
+          isCorrect: option.isCorrect,
+          texts: option.texts,
+        })),
+        explanations: question.explanations ?? [],
+      };
     Object.assign(version, { state: "Published", submittedAt: now, publishedAt: now });
     item.publishedVersionId = version.id;
     content.items.set(item.id, item);
@@ -584,6 +789,7 @@ export function createStudentContentStub({
   const isPath = (pathname) => pathname === LIST || ITEM.test(pathname);
 
   const published = (item) =>
+    (item.contentType ?? "TextNote") === "TextNote" &&
     item.status === "Active" &&
     item.publishedVersionId &&
     item.versions.find((version) => version.id === item.publishedVersionId);

@@ -228,6 +228,12 @@ public sealed class ContentAssetHandlers(
             return check;
         }
 
+        if (context.Item.ContentType != ContentType.TextNote)
+        {
+            // L4: question versions carry no files (MCQ text only; Students never receive a question's files).
+            return ContentErrors.WrongContentType;
+        }
+
         return await assets.CountAsync(versionId, token) >= ContentAssetFiles.MaxPerVersion ? ContentErrors.AssetLimitReached : true;
     }
 

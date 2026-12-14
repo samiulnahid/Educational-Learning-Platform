@@ -259,3 +259,55 @@ content; a preview covers **only the designated item's published text** (its fil
   fallback note, or the "needs a subscription" state (403) or "not available" (404). The locked texts say only that
   subscriptions are not available yet; no price, plan or payment is invented. Bangla and English throughout.
 - **Not in C.2:** files for Students, per-file previews, subscriptions/entitlements (D), preview caps.
+
+## 9. L4 Question Bank and L5 Practice Quizzes (implemented and verified 2026-12-14 on `feature/l4-l5-question-bank-practice`; not committed)
+
+Owner decisions of 2026-12-14: OB-42 (shuffle question and option order per attempt; select from the approved
+published pool by the quiz's rules; pin the exact question versions and grades; a key correction is a new version and
+historical attempts are never re-graded), OB-41 (an exact normalized-text duplicate warning only; no similarity
+detection; never merged), quiz access (subscription-locked by default; explicitly designated free-preview quizzes under
+the C.2 rules; until milestone D non-preview quizzes stay locked; never the key or explanations before submission) and
+scope (MCQ only, single or multiple correct options; CQ/written answers deferred to L6).
+
+**Questions (L4).** `ContentType.McqQuestion` content items reuse the whole C0 workflow and reviewer independence. The
+version-scoped tables `content.question_details` (difficulty, tags), `question_options`, `question_option_translations`
+and `question_explanations` change only while their version is a Draft and only for McqQuestion items (triggers); a
+Draft → Submitted transition needs 2–8 options, a correct one and every option in the platform default language
+(trigger and handler). A new version copies the question with new option ids, so a published key never changes.
+Questions are never previews and have no files. The Student lesson reads stay TextNote-only.
+
+**Quizzes (L5).** Schema `assessment`: `quizzes` (anchor, class, status, preview), `quiz_translations`, `quiz_rules`,
+`quiz_attempts`, `attempt_questions`. Permission `quiz.manage` (group `quiz`, delegable to AcademicAdmin only, OB-59);
+the preview designation needs `content.preview`. Audit: `assessment.quiz_created|updated|published|unpublished|
+archived|preview_set|preview_cleared` in the same transaction. The pool is the Published McqQuestion versions at or below
+the anchor whose anchors are visible; rules with a difficulty are filled first, then the "any" rules; no item twice.
+
+**Concurrency and integrity.** Admin writes take the class advisory lock, then the quiz `FOR UPDATE`; starts take the
+quiz `FOR SHARE` and the chosen versions `FOR SHARE` (a version withdrawn meanwhile is `409
+assessment.attempt.questions_changed`). One InProgress attempt per Student and quiz (partial unique index plus `ON
+CONFLICT DO NOTHING`; the loser resumes the winner's attempt). Submit takes the attempt `FOR UPDATE`, grades on the
+server (set equality), writes each answer once and finalizes; triggers verify that a pinned version is a Published
+McqQuestion version of the attempt's class (composite FK `(item_id, version_id)`), the option order is a permutation of
+the version's options, answers are write-once and `correct_count` matches. Nothing in `assessment` can be deleted or
+truncated.
+
+**Known limitation (accepted).** An attempt in progress keeps its pinned versions if they are later withdrawn; it can be
+submitted while the quiz stays Published. Unpublishing or archiving the quiz hides attempts in progress (404) and blocks
+their submission; submitted results stay readable with approved class access.
+
+**Frontend.** Admin › content anchor page: type badges, a question editor (both languages, options with correct marks,
+difficulty, tags, explanations), the question view with the key on the item page, the duplicate warning; a quiz
+section (rules with available counts, lifecycle, preview) for `quiz.manage` or `content.preview` (`quiz.manage` alone
+opens the page). Student: a "Practice quizzes" toggle at every academic level, start/continue, the attempt page and the
+graded result page (`/student/quiz-attempts/{attemptId}`). All text in Bangla and English.
+
+**Migration** `20261214093204_Assessment_QuestionBank` (not applied to any persistent database). `Down` refuses when
+questions or quizzes exist, removes `quiz.manage` grants before its eligibility and permission rows, and drops the
+`assessment` schema; rollback and re-apply are tested with a grant in place. Every new constraint is written in the
+form PostgreSQL deparses, so the G3 backup verifier's manifest matches after restore (found and fixed for
+`ck_attempt_questions_option_order`).
+
+**Follow-up outside this milestone.** The C.2 migration `20261214065352_Content_Preview` `Down` deletes the
+`content.preview` eligibility and permission rows without first deleting `identity.role_permissions` grants
+(`fk_role_permissions_permission_role_eligibility` is RESTRICT), so rolling it back fails once `content.preview` has
+been granted. It needs a separately approved one-line fix (delete the grants first) and a rollback test with a grant.

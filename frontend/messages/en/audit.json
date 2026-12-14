@@ -101,6 +101,13 @@
     "academic_node_updated": "Academic item changed",
     "academic_translation_removed": "Translation removed",
     "academic_translation_saved": "Translation saved",
+    "assessment_quiz_archived": "Quiz archived",
+    "assessment_quiz_created": "Quiz created",
+    "assessment_quiz_preview_cleared": "Quiz free preview removed",
+    "assessment_quiz_preview_set": "Quiz made a free preview",
+    "assessment_quiz_published": "Quiz published",
+    "assessment_quiz_unpublished": "Quiz unpublished",
+    "assessment_quiz_updated": "Quiz updated",
     "auth_lockout": "Account locked after failed sign-ins",
     "auth_other_sessions_revoked": "Other sessions ended",
     "auth_password_changed": "Password changed",
@@ -152,6 +159,7 @@
     "subtopic": "Subtopic",
     "class": "Class",
     "content_item": "Content item",
-    "content_version": "Content version"
+    "content_version": "Content version",
+    "quiz": "Quiz"
   }
 }

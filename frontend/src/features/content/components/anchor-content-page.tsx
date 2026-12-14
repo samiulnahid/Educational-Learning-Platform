@@ -13,20 +13,49 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { AnchorKind } from "@/features/content/api";
 import { ItemStatusBadge, PreviewBadge } from "@/features/content/components/badges";
+import { QuestionEditor } from "@/features/content/components/question-editor";
 import { TextNoteEditor } from "@/features/content/components/text-note-editor";
+import { emptyQuestionForm } from "@/features/content/question-form";
+import { AnchorQuizzes } from "@/features/quiz/components/anchor-quizzes";
 import { type ContentAbilities, contentErrorMessage, itemHref } from "@/features/content/labels";
-import { useContentItems, useCreateTextNote } from "@/features/content/queries";
+import { useContentItems, useCreateQuestion, useCreateTextNote } from "@/features/content/queries";
+import { Badge } from "@/components/ui/badge";
 import type { Locale } from "@/i18n/locales";
 import { localizeHref } from "@/i18n/paths";
 import { formatDate } from "@/lib/format";
 import { isApiError } from "@/lib/api/errors";
 
 /**
- * Admin › Learning content of one anchor (C0): the TextNotes anchored to a class, subject, chapter, topic
- * or subtopic that the caller may see (the API applies the read rules and the class scope; an anchor
- * outside the scope is answered as not found), and — with `content.author` — a form for a new TextNote.
+ * Admin › Learning content of one anchor (C0): the TextNotes and MCQ questions (L4) anchored to a class, subject,
+ * chapter, topic or subtopic that the caller may see (the API applies the read rules and the class scope; an anchor
+ * outside the scope is answered as not found), and — with `content.author` — forms for a new TextNote or question.
+ * L5: the anchor's practice quizzes, for holders of `quiz.manage` or `content.preview`.
  */
-export function AnchorContentPage({
+export function AnchorContentPage(props: {
+  anchorKind: AnchorKind;
+  anchorId: string;
+  abilities: ContentAbilities;
+  languages: readonly string[];
+  defaultLanguage: string;
+}) {
+  const t = useTranslations("content");
+  const { abilities } = props;
+  return (
+    <div className="grid gap-8">
+      {abilities.canReadContent ? (
+        <AnchorItems {...props} />
+      ) : (
+        <PageHeader
+          title={t("anchor.title", { kind: t(`anchorKinds.${props.anchorKind}`) })}
+          description={t("anchor.quizOnlyDescription")}
+        />
+      )}
+      {abilities.canManageQuizzes || abilities.canPreview ? <AnchorQuizzes {...props} /> : null}
+    </div>
+  );
+}
+
+function AnchorItems({
   anchorKind,
   anchorId,
   abilities,
@@ -44,10 +73,11 @@ export function AnchorContentPage({
   const locale = useLocale() as Locale;
   const router = useRouter();
   const [page, setPage] = useState(1);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"note" | "question">();
   const [error, setError] = useState<string>();
   const items = useContentItems(anchorKind, anchorId, page);
   const create = useCreateTextNote();
+  const createQuestion = useCreateQuestion();
   const kindLabel = t(`anchorKinds.${anchorKind}`);
 
   if (items.isError && !items.data) {
@@ -71,17 +101,68 @@ export function AnchorContentPage({
         description={t("anchor.description")}
         actions={
           abilities.canAuthor && !creating ? (
-            <Button
-              type="button"
-              onClick={() => setCreating(true)}
-              className="focus-visible:ring-ring"
-            >
-              {t("anchor.newNote")}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                onClick={() => setCreating("note")}
+                className="focus-visible:ring-ring"
+              >
+                {t("anchor.newNote")}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreating("question")}
+                className="focus-visible:ring-ring"
+              >
+                {t("anchor.newQuestion")}
+              </Button>
+            </div>
           ) : null
         }
       />
-      {creating ? (
+      {creating === "question" ? (
+        <section
+          aria-labelledby="new-question-heading"
+          className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6"
+        >
+          <h2 id="new-question-heading" className="text-lg font-semibold">
+            {t("anchor.newQuestionTitle")}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t("anchor.newQuestionHelp")}</p>
+          <QuestionEditor
+            idPrefix="new-question"
+            languages={languages}
+            defaultLanguage={defaultLanguage}
+            initial={emptyQuestionForm([
+              defaultLanguage,
+              ...languages.filter((language) => language !== defaultLanguage),
+            ])}
+            submitLabel={t("anchor.createDraft")}
+            busy={createQuestion.isPending}
+            onCancel={() => setCreating(undefined)}
+            onSubmit={async (input) => {
+              setError(undefined);
+              try {
+                const created = await createQuestion.mutateAsync({
+                  anchorKind,
+                  anchorId,
+                  ...input,
+                });
+                router.push(localizeHref(itemHref(created.item.id), locale));
+              } catch (failure) {
+                setError(contentErrorMessage(failure, t, (key) => tApi(key)));
+              }
+            }}
+          />
+          {error ? (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+        </section>
+      ) : null}
+      {creating === "note" ? (
         <section
           aria-labelledby="new-note-heading"
           className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6"
@@ -96,7 +177,7 @@ export function AnchorContentPage({
             defaultLanguage={defaultLanguage}
             submitLabel={t("anchor.createDraft")}
             busy={create.isPending}
-            onCancel={() => setCreating(false)}
+            onCancel={() => setCreating(undefined)}
             onSubmit={async (translations) => {
               setError(undefined);
               try {
@@ -145,6 +226,9 @@ export function AnchorContentPage({
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {item.contentType === "McqQuestion" ? (
+                    <Badge variant="outline">{t("contentTypes.McqQuestion")}</Badge>
+                  ) : null}
                   <ItemStatusBadge
                     status={item.status}
                     published={Boolean(item.publishedVersionId)}
