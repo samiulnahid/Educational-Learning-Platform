@@ -25,9 +25,9 @@ public static class ContentWorkflowPolicy
         (ContentVersionState.Superseded, ContentVersionState.Published),
     ];
 
-    /// <summary>The content permissions; any one of them opens the admin content views (C0 §6).</summary>
+    /// <summary>The content permissions; any one of them opens the admin content views (C0 §6; C.2 adds the preview permission).</summary>
     public static readonly IReadOnlyList<string> ContentPermissions =
-        [Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw];
+        [Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw, Permissions.ContentPreview];
 
     /// <summary>Whether a version may move from <paramref name="from"/> to <paramref name="to"/>.</summary>
     public static bool IsAllowedTransition(ContentVersionState from, ContentVersionState to) => Transitions.Contains((from, to));

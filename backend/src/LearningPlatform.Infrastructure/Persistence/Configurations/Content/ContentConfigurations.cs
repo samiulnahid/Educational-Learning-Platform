@@ -59,6 +59,8 @@ internal sealed class ContentItemConfiguration : IEntityTypeConfiguration<Conten
         builder.Property<string>("PublishedState").HasColumnName("published_state").HasMaxLength(ContentMapping.EnumMaxLength)
             .HasDefaultValue(nameof(ContentVersionState.Published)).IsRequired();
         ContentMapping.Xmin(builder.Property(item => item.Version));
+        // C.2: the free-preview designation; new items are not previews (their insert does not name the column).
+        builder.Property(item => item.IsPreview).HasDefaultValue(false);
 
         builder.HasOne<Class>().WithMany().HasForeignKey(item => item.ClassId)
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_items_classes_class_id");

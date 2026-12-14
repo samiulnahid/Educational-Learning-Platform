@@ -63,6 +63,7 @@ export const CONTENT_ERROR_CODES = [
   "content.restore.published_version_exists",
   "content.restore.target_not_restorable",
   "content.withdrawal.reason_required",
+  "content.preview.not_published",
   "content.translation.required_language",
   "content.asset.not_found",
   "content.asset.invalid_upload",
@@ -76,6 +77,7 @@ export const CONTENT_PATHS = {
   items: "/api/v1/content/items",
   item: "/api/v1/content/items/{itemId}",
   archiveItem: "/api/v1/content/items/{itemId}/archive",
+  preview: "/api/v1/content/items/{itemId}/preview",
   versions: "/api/v1/content/items/{itemId}/versions",
   version: "/api/v1/content/items/{itemId}/versions/{versionId}",
   assets: "/api/v1/content/items/{itemId}/versions/{versionId}/assets",
@@ -238,6 +240,23 @@ export async function archiveItem(
   return parseItemDetail(
     await client.post<unknown>(CONTENT_PATHS.archiveItem.replace("{itemId}", enc(itemId)), {
       version,
+    }),
+  );
+}
+
+/**
+ * C.2: sets (`preview: true`) or clears the free-preview designation. Only an item with a published version can be a
+ * preview; a preview opens that item's published text to Students with approved class access, never its files.
+ */
+export async function setPreview(
+  client: Pick<ApiClient, "put">,
+  itemId: string,
+  input: { preview: boolean; version: string },
+): Promise<ContentItemDetail> {
+  return parseItemDetail(
+    await client.put<unknown>(CONTENT_PATHS.preview.replace("{itemId}", enc(itemId)), {
+      preview: input.preview,
+      version: input.version,
     }),
   );
 }

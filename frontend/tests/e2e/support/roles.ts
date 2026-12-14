@@ -27,6 +27,7 @@ export const CATALOG = [
   ["content.author", "content", true, ["AcademicAdmin"]], // C0: AcademicAdmin only (OB-59)
   ["content.review", "content", true, ["AcademicAdmin"]],
   ["content.withdraw", "content", true, ["AcademicAdmin"]],
+  ["content.preview", "content", true, ["AcademicAdmin"]], // C.2
 ] as const;
 
 /** Whether SuperAdmin may grant `code` to `role` (OB-59). */

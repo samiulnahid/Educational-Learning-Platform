@@ -234,7 +234,7 @@ test.describe("a subject, its chapters, topics and subtopics", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Mathematics" })).toBeVisible();
     const trail = page.getByRole("navigation", { name: t.trail.label });
     await expect(trail.getByRole("link", { name: classLabel("en", 6) })).toBeVisible();
-    const numbers = page.getByRole("button", { name: /Numbers/ });
+    const numbers = page.getByRole("button", { name: /^Numbers/ });
     await expect(numbers).toHaveAttribute("aria-expanded", "false");
     expect((await requestsOf(user.id)).some((request) => request.path.endsWith("/topics"))).toBe(
       false,
@@ -250,7 +250,9 @@ test.describe("a subject, its chapters, topics and subtopics", () => {
     const subtopics = topics.getByRole("list", {
       name: format(t.subject.subtopicsLabel, { topic: "Fractions" }),
     });
-    await expect(subtopics.getByRole("listitem")).toHaveText(["Numerator and denominator"]);
+    await expect(subtopics.getByRole("listitem").locator("span[lang]")).toHaveText([
+      "Numerator and denominator",
+    ]);
     for (const hidden of ["Draft topic", "Draft subtopic"])
       await expect(page.getByText(hidden)).toHaveCount(0);
     const topicRequests = (await requestsOf(user.id)).filter((request) =>
@@ -494,7 +496,7 @@ test.describe("keyboard and screen readers", () => {
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(page.getByRole("navigation", { name: t.trail.label })).toBeVisible();
 
-    const chapter = page.getByRole("button", { name: /Numbers/ });
+    const chapter = page.getByRole("button", { name: /^Numbers/ });
     await tabTo(page, chapter);
     await page.keyboard.press("Enter");
     await expect(chapter).toHaveAttribute("aria-expanded", "true");

@@ -27,7 +27,8 @@
   "itemStatus": {
     "Archived": "Archived",
     "Published": "Published",
-    "NotPublished": "Not published"
+    "NotPublished": "Not published",
+    "Preview": "Free preview"
   },
   "view": {
     "loading": "Loading learning content…",
@@ -61,6 +62,12 @@
     "archiveHelp": "Archiving is final. It is possible only when the item has no draft, no submitted version and no published version.",
     "versionsHeading": "Versions"
   },
+  "preview": {
+    "title": "Free preview for students",
+    "isPreview": "Students with approved access to this class can read the published text of this item without a subscription. Its files stay locked.",
+    "help": "Make this item a free preview: students with approved access to this class can then read its published text without a subscription. Its files stay locked. The change is audited.",
+    "needsPublished": "Only an item with a published version can be a free preview. Publish a version first."
+  },
   "actions": {
     "cancel": "Cancel",
     "archiveItem": "Archive item",
@@ -74,7 +81,9 @@
     "restore": "Restore this version",
     "archiveVersion": "Archive version",
     "newVersionFrom": "New version from version {number, number, integer}",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "setPreview": "Make free preview",
+    "clearPreview": "Remove free preview"
   },
   "confirm": {
     "archiveItemTitle": "Archive this item?",
@@ -96,7 +105,9 @@
     "newVersion": "A new draft version was created.",
     "requestRevision": "A revision was requested.",
     "restore": "The version was restored and published.",
-    "withdraw": "The version was withdrawn."
+    "withdraw": "The version was withdrawn.",
+    "previewSet": "The item is now a free preview.",
+    "previewCleared": "The item is no longer a free preview."
   },
   "version": {
     "title": "Version {number, number, integer}",
@@ -216,6 +227,7 @@
     "content_restore_published_version_exists": "This item already has a published version. Withdraw it before restoring an earlier one.",
     "content_restore_target_not_restorable": "Only an earlier approved version that was never withdrawn can be restored.",
     "content_withdrawal_reason_required": "Choose a category and write a reason for the withdrawal.",
+    "content_preview_not_published": "Only an item with a published version can be a free preview. Publish a version first.",
     "content_translation_required_language": "Add a title and text in the platform default language before submitting.",
     "content_asset_not_found": "This file no longer exists or you can’t see it.",
     "content_asset_invalid_upload": "The upload could not be read. Choose the file again and retry.",

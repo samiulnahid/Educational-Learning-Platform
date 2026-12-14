@@ -31,6 +31,28 @@
     "topicsEmpty": "This chapter has no topics yet.",
     "topicsErrorTitle": "The topics could not be loaded"
   },
+  "content": {
+    "metaTitle": "Lesson",
+    "show": "Lessons",
+    "hide": "Hide lessons",
+    "showFor": "Show lessons of {name}",
+    "hideFor": "Hide lessons of {name}",
+    "listLabel": "Lessons of {name}",
+    "loading": "Loading the lessons…",
+    "empty": "No lessons here yet.",
+    "listErrorTitle": "The lessons could not be loaded",
+    "access": {
+      "Preview": "Free preview",
+      "Subscribed": "Subscribed",
+      "Locked": "Needs a subscription"
+    },
+    "lockedNote": "Lessons that need a subscription can't be opened yet: subscriptions are not available on the platform yet. Free preview lessons can be read now.",
+    "lockedTitle": "This lesson needs a subscription",
+    "lockedDescription": "This lesson is part of a subscription, and subscriptions are not available on the platform yet. Free preview lessons can be read now.",
+    "publishedAt": "Published {date}",
+    "previewNote": "This is a free preview lesson. Its attached files are not part of the preview.",
+    "textLabel": "Lesson text"
+  },
   "groups": "Group: {groups}",
   "fallback": "Shown in {language}",
   "trail": {

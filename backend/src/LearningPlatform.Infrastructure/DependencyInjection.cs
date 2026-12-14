@@ -92,6 +92,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Content.IContentItemRepository, Content.ContentItemRepository>();
         services.AddScoped<Application.Content.IContentReadQueries, Content.ContentReadQueries>();
         services.AddScoped<IAcademicReferenceCheck, Content.ContentAcademicReferenceCheck>();
+        // C.2: no Subscription module yet (milestone D), so nobody holds an entitlement (fail closed).
+        services.AddSingleton<Application.Subscription.ISubscriptionEntitlements, Subscription.NoSubscriptionEntitlements>();
 
         // OB-61: content assets and their private file storage (section FileStorage; unconfigured means unavailable).
         services.AddScoped<Application.Content.Assets.IContentAssetRepository, Content.ContentAssetRepository>();

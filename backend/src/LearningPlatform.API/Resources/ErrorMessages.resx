@@ -493,4 +493,16 @@
   <data name="content.asset.limit_reached.detail" xml:space="preserve">
     <value>A version can hold at most 20 files. Remove a file before adding another.</value>
   </data>
+  <data name="content.preview.not_published.title" xml:space="preserve">
+    <value>Not published</value>
+  </data>
+  <data name="content.preview.not_published.detail" xml:space="preserve">
+    <value>Only an item with a published version can be a free preview. Publish a version first.</value>
+  </data>
+  <data name="content.subscription_required.title" xml:space="preserve">
+    <value>Subscription required</value>
+  </data>
+  <data name="content.subscription_required.detail" xml:space="preserve">
+    <value>This lesson is part of a subscription. Free preview lessons can be read without one.</value>
+  </data>
 </root>

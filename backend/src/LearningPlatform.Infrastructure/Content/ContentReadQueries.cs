@@ -119,7 +119,11 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
             join version in db.Set<ContentVersion>().AsNoTracking() on item.PublishedVersionId equals version.Id
             where item.Id == itemId && item.Status == ContentItemStatus.Active
                 && version.ItemId == item.Id && version.State == ContentVersionState.Published
-            select new { item.AnchorKind, item.ClassId, item.SubjectId, item.ChapterId, item.TopicId, item.SubtopicId, VersionId = version.Id })
+            select new
+            {
+                item.AnchorKind, item.ClassId, item.SubjectId, item.ChapterId, item.TopicId, item.SubtopicId, item.ContentType, item.IsPreview,
+                VersionId = version.Id, version.PublishedAt,
+            })
             .SingleOrDefaultAsync(cancellationToken);
         if (published is null)
         {
@@ -145,7 +149,42 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
             .OrderBy(translation => translation.LanguageCode)
             .Select(translation => new TextNoteContent(translation.LanguageCode, translation.Title, translation.Body))
             .ToListAsync(cancellationToken);
-        return new PublishedTextNote(itemId, published.VersionId, translations);
+        return new PublishedTextNote(
+            itemId, published.VersionId, translations, published.ClassId, published.AnchorKind, anchorId, published.ContentType,
+            published.IsPreview, published.PublishedAt);
+    }
+
+    public async Task<(IReadOnlyList<PublishedContentRow> Items, int TotalCount)> ListPublishedAsync(
+        ContentAnchorKind anchorKind, Guid anchorId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        // Active items whose pointer names their Published version (the pointer FK guarantees both; checked again here).
+        var published =
+            from item in Anchored(db.Set<ContentItem>().AsNoTracking(), anchorKind, anchorId)
+            join version in db.Set<ContentVersion>().AsNoTracking() on item.PublishedVersionId equals version.Id
+            where item.Status == ContentItemStatus.Active && version.ItemId == item.Id && version.State == ContentVersionState.Published
+            select new { item.Id, item.ClassId, item.ContentType, item.IsPreview, item.CreatedAt, VersionId = version.Id };
+
+        var total = await published.CountAsync(cancellationToken);
+        var rows = await published
+            .OrderBy(row => row.CreatedAt)
+            .ThenBy(row => row.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0)
+        {
+            return ([], total);
+        }
+
+        // Titles of the published versions only: never a body, never another version.
+        var versionIds = rows.Select(row => row.VersionId).ToArray();
+        var titles = (await db.Set<TextNoteTranslation>().AsNoTracking()
+                .Where(translation => versionIds.Contains(translation.VersionId))
+                .Select(translation => new ContentVersionTitle(translation.VersionId, translation.LanguageCode, translation.Title))
+                .ToListAsync(cancellationToken))
+            .ToLookup(title => title.VersionId);
+        return (rows.Select(row => new PublishedContentRow(
+            row.Id, row.ClassId, anchorKind, anchorId, row.ContentType, row.IsPreview, row.VersionId, titles[row.VersionId].ToArray())).ToArray(), total);
     }
 
     /// <summary>The SQL form of <see cref="ContentWorkflowPolicy.CanSee"/> (C0 §6).</summary>

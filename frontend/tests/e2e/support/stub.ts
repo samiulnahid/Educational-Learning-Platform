@@ -307,3 +307,15 @@ export const classAccessIn = (world: string, userId: string) =>
     "GET",
     `/worlds/${encodeURIComponent(world)}/class-access/${encodeURIComponent(userId)}`,
   );
+
+/** C.2: a published content item (one Published version), optionally a free preview, like direct SQL. */
+export const seedContentItem = (
+  world: string,
+  item: {
+    anchorKind: "Class" | "Subject" | "Chapter" | "Topic" | "Subtopic";
+    anchorId: string;
+    classId: string;
+    translations: { languageCode: string; title: string; body: string }[];
+    isPreview?: boolean;
+  },
+) => call<{ id: string }>("POST", `/worlds/${encodeURIComponent(world)}/content-items`, item);

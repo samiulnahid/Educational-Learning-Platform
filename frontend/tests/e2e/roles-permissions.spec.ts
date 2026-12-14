@@ -264,9 +264,9 @@ test.describe("presentation", () => {
           NOT_EFFECTIVE_YET.filter((code) => grantable(code, role)).length,
         );
         // OB-59: delegable, but reserved for the other role (AcademicAdmin: marketing.manage;
-        // Marketing: the users, academic and content permissions).
+        // Marketing: the users, academic and content permissions, C.2 content.preview included).
         await expect(region.getByText(roles.badges.notForRole, { exact: true })).toHaveCount(
-          role === "AcademicAdmin" ? 1 : 7,
+          role === "AcademicAdmin" ? 1 : 8,
         );
         for (const [code, , delegable] of CATALOG) {
           const box = region.getByRole("checkbox", { name: label(locale, code), exact: true });

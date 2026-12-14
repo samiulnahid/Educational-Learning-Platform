@@ -7,7 +7,7 @@
 
 /**
  * The 45 action codes the backend writes today (PROJECT_STATUS.md: S2.3, the 10 academic ones of L1.2, the 2
- * class-access ones of S4.3, the 11 content ones of C0 and the 2 content-file ones of OB-61), sorted.
+ * class-access ones of S4.3, the 11 content ones of C0, the 2 content-file ones of OB-61 and the 2 preview ones of C.2), sorted.
  */
 export const AUDIT_ACTIONS = [
   "academic.children_reordered",
@@ -36,6 +36,8 @@ export const AUDIT_ACTIONS = [
   "content.draft_updated",
   "content.item_archived",
   "content.item_created",
+  "content.item_preview_cleared",
+  "content.item_preview_set",
   "content.revision_requested",
   "content.version_archived",
   "content.version_created",

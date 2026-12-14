@@ -16,7 +16,7 @@ import { requirePanel } from "@/lib/auth/session.server";
 import { getLocalizationSettings } from "@/services/localization";
 
 /**
- * Shared server parts of the admin content routes (C0). Every route needs one of the three content
+ * Shared server parts of the admin content routes (C0). Every route needs one of the four content
  * permissions (C0 §6); without any of them the route renders the localized 404 page and fetches nothing.
  * The other permissions only decide which actions are offered — the API authorizes every request (and the
  * class scope and the read rules: what the caller may not see is answered like a missing item).
@@ -29,6 +29,7 @@ async function requireContentAccess(): Promise<ContentAbilities> {
     canAuthor: hasPermission(user, PERMISSIONS.contentAuthor),
     canReview: hasPermission(user, PERMISSIONS.contentReview),
     canWithdraw: hasPermission(user, PERMISSIONS.contentWithdraw),
+    canPreview: hasPermission(user, PERMISSIONS.contentPreview),
   };
 }
 

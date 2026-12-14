@@ -12,7 +12,7 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { AnchorKind } from "@/features/content/api";
-import { ItemStatusBadge } from "@/features/content/components/badges";
+import { ItemStatusBadge, PreviewBadge } from "@/features/content/components/badges";
 import { TextNoteEditor } from "@/features/content/components/text-note-editor";
 import { type ContentAbilities, contentErrorMessage, itemHref } from "@/features/content/labels";
 import { useContentItems, useCreateTextNote } from "@/features/content/queries";
@@ -149,6 +149,7 @@ export function AnchorContentPage({
                     status={item.status}
                     published={Boolean(item.publishedVersionId)}
                   />
+                  {item.isPreview ? <PreviewBadge /> : null}
                 </div>
               </li>
             ))}

@@ -54,6 +54,9 @@ public interface IContentItemRepository
     Task ArchiveVersionAsync(Guid versionId, Guid by, DateTimeOffset at, CancellationToken cancellationToken = default);
 
     Task ArchiveItemAsync(Guid itemId, Guid by, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    /// <summary>C.2: sets or clears the free-preview designation of an Active item.</summary>
+    Task SetPreviewAsync(Guid itemId, bool preview, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Reads of the content module for the admin API (no tracking, projected).</summary>
@@ -85,10 +88,19 @@ public interface IContentReadQueries
     /// <summary>
     /// I-12: the current published version of an item, only when the item is Active, its pointer names a Published
     /// version and its whole anchor chain is visible now (an L1 node and every ancestor Published, edition Active), so
-    /// a later L1 unpublish hides it. <c>null</c> otherwise. The only published-content read; no Student endpoint
-    /// uses it in C0.
+    /// a later L1 unpublish hides it. <c>null</c> otherwise. The Student read (C.2) uses it; the caller checks class
+    /// access and entitlement.
     /// </summary>
     Task<PublishedTextNote?> GetVisiblePublishedAsync(Guid itemId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// C.2: the Active items anchored exactly to one anchor that have a Published version, oldest first, paged in SQL,
+    /// each with its published version's titles (never bodies, never any other version). The caller has already
+    /// checked that the anchor is visible (published chain) and in the Student's approved classes. A fixed number of
+    /// queries.
+    /// </summary>
+    Task<(IReadOnlyList<PublishedContentRow> Items, int TotalCount)> ListPublishedAsync(
+        ContentAnchorKind anchorKind, Guid anchorId, int page, int pageSize, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A TextNote title and Markdown body in one language (normalized).</summary>
@@ -107,7 +119,7 @@ public sealed record LockedContentItem(ContentItemRow Item, IReadOnlyList<Conten
 
 public sealed record ContentItemRow(
     Guid Id, Guid ClassId, ContentAnchorKind AnchorKind, Guid AnchorId, ContentType ContentType, ContentItemStatus Status,
-    Guid? PublishedVersionId, uint Version);
+    Guid? PublishedVersionId, uint Version, bool IsPreview);
 
 public sealed record ContentVersionRow(
     Guid Id, int Number, ContentVersionState State, Guid AuthorId, string? RequiredLanguageCode, DateTimeOffset? SubmittedAt,
@@ -131,4 +143,19 @@ public sealed record ContentVersionText(Guid VersionId, TextNoteContent Text);
 public sealed record ContentVersionDetailRow(
     ContentVersion Version, IReadOnlyList<TextNoteContent> Translations, IReadOnlyList<ContentVersionDecision> Decisions);
 
-public sealed record PublishedTextNote(Guid ItemId, Guid VersionId, IReadOnlyList<TextNoteContent> Translations);
+/// <summary>The current published version of a visible item with its full text, where the item is and whether it is a preview.</summary>
+public sealed record PublishedTextNote(
+    Guid ItemId,
+    Guid VersionId,
+    IReadOnlyList<TextNoteContent> Translations,
+    Guid ClassId,
+    ContentAnchorKind AnchorKind,
+    Guid AnchorId,
+    ContentType ContentType,
+    bool IsPreview,
+    DateTimeOffset? PublishedAt);
+
+/// <summary>A published item for a Student list: where it is, whether it is a preview, its published version's titles.</summary>
+public sealed record PublishedContentRow(
+    Guid ItemId, Guid ClassId, ContentAnchorKind AnchorKind, Guid AnchorId, ContentType ContentType, bool IsPreview, Guid VersionId,
+    IReadOnlyList<ContentVersionTitle> Titles);

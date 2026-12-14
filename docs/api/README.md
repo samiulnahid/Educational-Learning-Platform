@@ -112,7 +112,7 @@ current opaque `version` token (`409 content.version.version_conflict` when stal
 scope, and versions the caller may not see (C0 §6: a Draft only for its author and SuperAdmin; a Retracted or
 Retracted-then-Archived version only for the author and `content.review` holders), are answered exactly like missing
 ones (`404`). Every write is audited in the same transaction (`content.*` actions, entity types `content_item` and
-`content_version`). No Student endpoint exists in C0.
+`content_version`). The Student reads (C.2) are listed under "Student published content" below.
 
 | Method | Path | Permission | Response | Purpose |
 |---|---|---|---|---|
@@ -121,6 +121,7 @@ ones (`404`). Every write is audited in the same transaction (`content.*` action
 | GET | `/{itemId}` | any content permission | `ContentItemDetailResponse` | The item with its visible versions (each with `languages` and its review decisions); `translations` only for the open (Draft/Submitted) and the Published version, `null` for the others. Write responses have the same shape |
 | GET | `/{itemId}/versions/{versionId}` | any content permission | `ContentVersionResponse` | One visible version of this item with its full text (`Cache-Control: no-store`). A version of another item, or one the caller may not see: `404 content.version.not_found` |
 | POST | `/{itemId}/archive` | `content.withdraw` | `ContentItemDetailResponse` | Final. `422 content.item.has_open_version`, `422 content.item.has_published_version` |
+| PUT | `/{itemId}/preview` | `content.preview` | `ContentItemDetailResponse` | C.2. Body `SetContentPreviewRequest { preview, version }` (the item's token): sets or clears the free-preview designation. Setting needs a Published version on a publishable anchor: `422 content.preview.not_published`, `422 content.anchor.not_published`, `422 content.anchor.edition_not_active`; `422 content.item.archived`. The same value again changes nothing (no audit). Audited as `content.item_preview_set` / `content.item_preview_cleared`. Item summaries carry `isPreview` |
 | POST | `/{itemId}/versions` | `content.author` | `201 ContentItemDetailResponse` | Body `{ sourceVersionId, version }` (the item's token): a new Draft copied from a visible version. `409 content.item.open_version_exists`, `422 content.item.archived` |
 | PUT | `/{itemId}/versions/{versionId}` | `content.author`, the author | `ContentItemDetailResponse` | Body `{ version, translations }`: replaces the Draft's translations. `422 content.version.not_editable` |
 | POST | `/{itemId}/versions/{versionId}/submit` | `content.author`, the author | `ContentItemDetailResponse` | Draft → Submitted; snapshots the platform default language, which must be present (`422 content.translation.required_language`) |
@@ -135,6 +136,19 @@ Reviewer ≠ author holds for every role, SuperAdmin included: `422 content.revi
 database refuses it again). Other codes: `403 content.version.author_only`, `422 content.version.invalid_transition`,
 `422 content.item.archived`, `404 content.item.not_found`, `404 content.version.not_found`, `403 auth.forbidden`
 (no content permission). Deleting an L1 node that content is anchored to is refused with `422 academic.node.referenced`.
+
+### Student published content (C.2, Student role only)
+
+Two independent checks (BV-4): approved class access (with an active account and a confirmed email), then a
+subscription entitlement for the text. A free preview (`content.preview`) opens only that item's published text,
+never its files and never other items. Subscriptions do not exist yet (milestone D): the entitlement check is
+fail-closed (`ISubscriptionEntitlements` grants nothing), so every non-preview item is `Locked`. Text is in the
+interface language, else the platform default, else the first available (`isFallback`). `no-store`.
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/me/content?anchorKind=&anchorId=&page=&pageSize=` | session, `StudentOnly` | `PagedResponse<StudentContentItemResponse>` | The Active items with a Published version on one visible anchor of an approved class, oldest first: `id`, `contentType`, `anchorKind`, `anchorId`, `access` (`Preview`, `Subscribed`, `Locked`) and `text` (`title`, `language`, `isFallback`); never a body. An anchor that is missing, hidden or outside the Student's classes: `404 content.anchor.not_found` |
+| GET | `/api/v1/me/content/items/{itemId}` | session, `StudentOnly` | `StudentContentItemDetailResponse` | The published text of a readable item (`title`, `body`, `language`, `isFallback`, `classId`, `publishedAt`, `access`). A locked item: `403 content.subscription_required` (OB-7, no partial content). Missing, unpublished, withdrawn, archived, hidden or outside the Student's classes: `404 content.item.not_found` |
 
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 

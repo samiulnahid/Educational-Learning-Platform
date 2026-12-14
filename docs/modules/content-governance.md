@@ -230,3 +230,32 @@ model and the read rules) are implemented without change. Files, schema details 
   soft-delete guard stays application-only; the database does not refuse a soft delete of an anchor in use. The real-API spec is committed (`5bdda6a`, `test(content): add isolated real-api content coverage`); its isolated run (8 of 8) and the complete suite (50 of 50) have passed.
 - **Next approvals:** those tests and the review's Low findings; then L2 only after OB-61 (and OB-7 for Student
   lesson access).
+
+## 8. C.2 Student published-content reading and free previews (implemented and verified 2026-12-14; not committed)
+
+Owner decisions (2026-12-14): **OB-7** a locked item is `403 content.subscription_required` with no partial or preview
+content; a preview covers **only the designated item's published text** (its files stay locked; no per-file preview);
+**no numeric cap** on previews, but the designation is permission-gated and audited.
+
+- **Permission:** `content.preview` (id `…0115`, group `content`, delegable to AcademicAdmin only, OB-59). Any of the
+  four content permissions opens the admin content views.
+- **Schema:** migration `20261214065352_Content_Preview` adds `content.items.is_preview` (boolean, default false),
+  replaces `content.items_before_update()` so that `is_preview` may change (Down restores the earlier function), and
+  seeds the permission and its AcademicAdmin eligibility. The proposed API grants (`grant-m1-api.PROPOSED.sql`) add
+  `is_preview` to the `content.items` SELECT and UPDATE columns.
+- **Designation:** `PUT /api/v1/content/items/{itemId}/preview` — needs a Published version on a publishable anchor
+  (`422 content.preview.not_published`, anchor codes), the item token (`409`), class scope (`404`); archived items are
+  final. Audited (`content.item_preview_set`, `content.item_preview_cleared`) with `{ preview, publishedVersionId }`;
+  the same value again is a no-op without audit. A withdrawn item keeps the flag but is no longer readable (no
+  Published version), and becomes readable again only when a version is published.
+- **Student reads:** `GET /api/v1/me/content` (titles only) and `GET /api/v1/me/content/items/{itemId}` (text), Student
+  role only. BV-4 order: approved class + visible anchor (else `404`), then entitlement. `ISubscriptionEntitlements`
+  (Application) is implemented by `NoSubscriptionEntitlements` (Infrastructure), which grants nothing until milestone D
+  replaces it; a test pins that. Access: `Preview`, `Subscribed` (entitlement, never instead of class access) or
+  `Locked`. Reads use a fixed number of queries per request.
+- **Frontend:** admin item page shows a "Free preview" badge (also in the list) and a set/clear control for
+  `content.preview` holders; Student pages open each level's lessons on demand ("Lessons"), list previews as links and
+  locked lessons with a lock and no link, and `/student/content/{itemId}` renders the published Markdown with the
+  fallback note, or the "needs a subscription" state (403) or "not available" (404). The locked texts say only that
+  subscriptions are not available yet; no price, plan or payment is invented. Bangla and English throughout.
+- **Not in C.2:** files for Students, per-file previews, subscriptions/entitlements (D), preview caps.

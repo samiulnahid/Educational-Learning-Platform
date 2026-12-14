@@ -45,7 +45,7 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
             .ToListAsync(cancellationToken);
 
         return new LockedContentItem(
-            new ContentItemRow(item.Id, item.ClassId, item.AnchorKind, item.AnchorId, item.ContentType, item.Status, item.PublishedVersionId, item.Version),
+            new ContentItemRow(item.Id, item.ClassId, item.AnchorKind, item.AnchorId, item.ContentType, item.Status, item.PublishedVersionId, item.Version, item.IsPreview),
             versions.Select(version => new ContentVersionRow(
                 version.Id,
                 version.Number,
@@ -211,6 +211,11 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
             UPDATE content.items SET status = 'Archived', archived_by = {by}, archived_at = {at}
             WHERE id = {itemId} AND status = 'Active' AND published_version_id IS NULL
             """, cancellationToken), "archive item");
+
+    public Task SetPreviewAsync(Guid itemId, bool preview, CancellationToken cancellationToken = default) =>
+        Update(() => db.Database.ExecuteSqlAsync(
+            $"UPDATE content.items SET is_preview = {preview} WHERE id = {itemId} AND status = 'Active'",
+            cancellationToken), "set preview");
 
     private Task MovePointerAsync(Guid itemId, Guid? versionId, CancellationToken cancellationToken) =>
         Update(() => db.Database.ExecuteSqlAsync(

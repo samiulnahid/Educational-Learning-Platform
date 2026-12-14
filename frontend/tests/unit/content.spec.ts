@@ -13,6 +13,7 @@ import {
   restoreVersion,
   runVersionOperation,
   saveDraft,
+  setPreview,
   withdrawVersion,
 } from "@/features/content/api";
 import {
@@ -49,6 +50,8 @@ import enRoles from "../../messages/en/roles.json";
 
 const render = (markdown: string) =>
   renderToStaticMarkup(createElement(MarkdownPreview, { markdown, lang: "bn" }));
+
+const ITEM = "55555555-5555-7555-8555-555555555555";
 
 // ---------------------------------------------------------------- Markdown: hostile input
 
@@ -240,6 +243,7 @@ test("OB-61: a version's file metadata is parsed, defaults to none, and is check
     anchorId: "c1",
     classId: "c1",
     status: "Active",
+    isPreview: false,
     createdAt: "2026-12-06T00:00:00Z",
     version: "AAAA",
   };
@@ -283,6 +287,7 @@ test("C0 read path: a version without its text in the item detail parses; getVer
     anchorId: "c1",
     classId: "c1",
     status: "Active",
+    isPreview: false,
     createdAt: "2026-12-06T00:00:00Z",
     version: "AAAA",
   };
@@ -332,10 +337,48 @@ test("Hrefs, segments, keys and paths", () => {
   expect(anchorKindOfSegment("__proto__")).toBeUndefined();
   expect(contentKeys.item("a")[0]).toBe(contentKeys.all[0]);
   expect(CONTENT_PATHS.items).toBe("/api/v1/content/items");
+  expect(CONTENT_PATHS.preview).toBe("/api/v1/content/items/{itemId}/preview");
 });
 
-test("Any one of the three content permissions opens the content views", () => {
-  expect(CONTENT_PERMISSIONS).toEqual(["content.author", "content.review", "content.withdraw"]);
+test("C.2: the preview texts exist in both languages, and an item summary carries isPreview", () => {
+  for (const catalog of [enContent, bnContent]) {
+    expect(catalog.itemStatus.Preview).toBeTruthy();
+    for (const key of ["title", "isPreview", "help", "needsPublished"] as const)
+      expect(catalog.preview[key], key).toBeTruthy();
+    expect(catalog.actions.setPreview).toBeTruthy();
+    expect(catalog.actions.clearPreview).toBeTruthy();
+    expect(catalog.done.previewSet).toBeTruthy();
+    expect(catalog.done.previewCleared).toBeTruthy();
+  }
+  expect(bnContent.preview.title).not.toBe(enContent.preview.title);
+  expect(CONTENT_ERROR_CODES).toContain("content.preview.not_published");
+  // isPreview is required: an answer without it is client.invalid_response.
+  const item = {
+    id: ITEM,
+    contentType: "TextNote",
+    anchorKind: "Class",
+    anchorId: ITEM,
+    classId: ITEM,
+    status: "Active",
+    publishedVersionId: null,
+    title: null,
+    titleLanguage: null,
+    createdAt: "2026-12-14T00:00:00Z",
+    version: "1",
+  };
+  expect(parseItemDetail({ item: { ...item, isPreview: true }, versions: [] }).item.isPreview).toBe(
+    true,
+  );
+  expect(() => parseItemDetail({ item, versions: [] })).toThrow(ApiError);
+});
+
+test("Any one of the four content permissions opens the content views", () => {
+  expect(CONTENT_PERMISSIONS).toEqual([
+    "content.author",
+    "content.review",
+    "content.withdraw",
+    "content.preview",
+  ]);
   expect(hasAnyContentPermission({ permissions: ["academic.manage"] })).toBe(false);
   for (const code of CONTENT_PERMISSIONS)
     expect(hasAnyContentPermission({ permissions: [code] })).toBe(true);
@@ -361,7 +404,7 @@ test("Every content error code has its own text in Bangla and English", () => {
 test("Permission and audit labels exist in Bangla and English", () => {
   for (const roles of [enRoles, bnRoles]) {
     expect(roles.groups.content).toBeTruthy();
-    for (const key of ["content_author", "content_review", "content_withdraw"]) {
+    for (const key of ["content_author", "content_review", "content_withdraw", "content_preview"]) {
       expect((roles.permissions as Record<string, { label: string }>)[key]?.label).toBeTruthy();
     }
   }
@@ -379,6 +422,8 @@ test("Permission and audit labels exist in Bangla and English", () => {
     "content_item_archived",
     "content_asset_uploaded",
     "content_asset_deleted",
+    "content_item_preview_set",
+    "content_item_preview_cleared",
   ];
   for (const audit of [enAudit, bnAudit]) {
     for (const action of actions)
@@ -518,6 +563,22 @@ test("Defect B: every content request body holds exactly its contract's fields a
       method: "POST",
       path: `/api/v1/content/items/${ITEM_ID}/archive`,
       body: { version: TOKEN },
+    },
+    {
+      name: "make the item a free preview (C.2)",
+      call: (client) =>
+        setPreview(client, ITEM_ID, { preview: true, version: TOKEN, ...extra } as never),
+      method: "PUT",
+      path: `/api/v1/content/items/${ITEM_ID}/preview`,
+      body: { preview: true, version: TOKEN },
+    },
+    {
+      name: "clear the free preview (C.2)",
+      call: (client) =>
+        setPreview(client, ITEM_ID, { preview: false, version: TOKEN, ...extra } as never),
+      method: "PUT",
+      path: `/api/v1/content/items/${ITEM_ID}/preview`,
+      body: { preview: false, version: TOKEN },
     },
   ];
 

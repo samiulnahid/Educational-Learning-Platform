@@ -15,6 +15,8 @@ export type ContentAbilities = {
   canAuthor: boolean;
   canReview: boolean;
   canWithdraw: boolean;
+  /** C.2: may set or clear the free-preview designation of a published item. */
+  canPreview: boolean;
 };
 
 /** The admin content pages: the items of one anchor, and one item. */

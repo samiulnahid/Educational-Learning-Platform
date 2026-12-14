@@ -5,6 +5,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import {
   type AnchorKind,
   archiveItem,
+  setPreview,
   createTextNote,
   assetDownloadPath,
   createVersion,
@@ -168,6 +169,14 @@ export const useRestore = () =>
 export const useArchiveItem = () =>
   useContentMutation((variables: { itemId: string; version: string }) =>
     archiveItem(apiClient, variables.itemId, variables.version),
+  );
+
+export const useSetPreview = () =>
+  useContentMutation((variables: { itemId: string; preview: boolean; version: string }) =>
+    setPreview(apiClient, variables.itemId, {
+      preview: variables.preview,
+      version: variables.version,
+    }),
   );
 
 // ---------------------------------------------------------------- files of a version (OB-61)

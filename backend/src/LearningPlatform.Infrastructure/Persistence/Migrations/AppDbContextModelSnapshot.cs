@@ -1007,6 +1007,12 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<bool>("IsPreview")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_preview");
+
                     b.Property<string>("PublishedState")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -1553,6 +1559,14 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                             Description = "Withdraw published learning content and archive content items.",
                             Group = "content",
                             IsDelegable = true
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-7000-8000-000000000115"),
+                            Code = "content.preview",
+                            Description = "Designate content items as free previews for Students.",
+                            Group = "content",
+                            IsDelegable = true
                         });
                 });
 
@@ -1616,6 +1630,11 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         new
                         {
                             PermissionId = new Guid("00000000-0000-7000-8000-000000000114"),
+                            RoleId = new Guid("00000000-0000-7000-8000-000000000002")
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-7000-8000-000000000115"),
                             RoleId = new Guid("00000000-0000-7000-8000-000000000002")
                         });
                 });

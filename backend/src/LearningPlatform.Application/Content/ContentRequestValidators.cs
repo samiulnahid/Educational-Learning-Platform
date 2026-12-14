@@ -76,6 +76,23 @@ internal sealed class ArchiveContentItemRequestValidator : AbstractValidator<Arc
     public ArchiveContentItemRequestValidator() => RuleFor(request => request.Version).Must(ContentVersionToken.IsValid);
 }
 
+internal sealed class SetContentPreviewRequestValidator : AbstractValidator<SetContentPreviewRequest>
+{
+    public SetContentPreviewRequestValidator() => RuleFor(request => request.Version).Must(ContentVersionToken.IsValid);
+}
+
+/// <summary>C.2: a Student list names its anchor and pages like every other list.</summary>
+internal sealed class StudentContentListRequestValidator : AbstractValidator<StudentContentListRequest>
+{
+    public StudentContentListRequestValidator()
+    {
+        RuleFor(request => request.AnchorKind).Must(kind => ContentWorkflowPolicy.TryParseAnchorKind(kind, out _));
+        RuleFor(request => request.AnchorId).NotEmpty();
+        RuleFor(request => request.Page).InclusiveBetween(1, PagingLimits.MaxPage);
+        RuleFor(request => request.PageSize).InclusiveBetween(1, PagingLimits.MaxPageSize);
+    }
+}
+
 internal sealed class RequestContentRevisionRequestValidator : AbstractValidator<RequestContentRevisionRequest>
 {
     public RequestContentRevisionRequestValidator()

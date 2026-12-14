@@ -3507,6 +3507,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/items/{itemId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * C.2: sets or clears the item's free-preview designation (the item's version token is required). Setting it needs a
+         *     Published version on a publishable anchor (`422 content.preview.not_published`,
+         *     `content.anchor.not_published`, `content.anchor.edition_not_active`); the same value again changes nothing.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.SetContentPreviewRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.SetContentPreviewRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.SetContentPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentItemDetailResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/content/items/{itemId}/versions": {
         parameters: {
             query?: never;
@@ -5184,6 +5277,155 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The published items of one Class, Subject, Chapter, Topic or Subtopic of an approved class, oldest first, each with
+         *     its access (`Preview`, `Subscribed` or `Locked`) and title; `404 content.anchor.not_found`
+         *     for an anchor that is not visible to the Student.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    AnchorKind?: string;
+                    AnchorId?: string;
+                    Page?: number;
+                    PageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Content.StudentContentItemResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/content/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The published text of a free preview (or of an item covered by a subscription); <c>403
+         *     content.subscription_required</c> for a locked item, `404 content.item.not_found` for anything not visible.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.StudentContentItemDetailResponse"];
                     };
                 };
                 /** @description Unauthorized */
@@ -7628,6 +7870,31 @@ export interface components {
             readonly totalPages: number;
         };
         /** @description Standard envelope for paginated list responses. */
+        "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Content.StudentContentItemResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            /** @description Items on the current page. */
+            items: components["schemas"]["LearningPlatform.Contracts.Content.StudentContentItemResponse"][];
+            /**
+             * Format: int32
+             * @description 1-based page number.
+             */
+            page: number;
+            /**
+             * Format: int32
+             * @description Requested page size.
+             */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Total number of items across all pages.
+             */
+            totalCount: number;
+            /**
+             * Format: int32
+             * @description Total number of pages.
+             */
+            readonly totalPages: number;
+        };
+        /** @description Standard envelope for paginated list responses. */
         "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Identity.UserSummaryResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             /** @description Items on the current page. */
             items: components["schemas"]["LearningPlatform.Contracts.Identity.UserSummaryResponse"][];
@@ -7700,6 +7967,7 @@ export interface components {
             status: string;
             /** Format: uuid */
             publishedVersionId?: string | null;
+            isPreview: boolean;
             title?: string | null;
             titleLanguage?: string | null;
             /** Format: date-time */
@@ -7778,6 +8046,55 @@ export interface components {
         "LearningPlatform.Contracts.Content.SaveTextNoteDraftRequest": {
             version: string;
             translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
+        };
+        /**
+         * @description C.2: sets (`true`) or clears (`false`) the item's free-preview designation. `Version` is the item's.
+         *     Setting it needs a Published version on a publishable anchor.
+         */
+        "LearningPlatform.Contracts.Content.SetContentPreviewRequest": {
+            preview: boolean;
+            version: string;
+        };
+        /** @description The published text of a readable item (a preview or covered by a subscription) in the language shown. */
+        "LearningPlatform.Contracts.Content.StudentContentItemDetailResponse": {
+            /** Format: uuid */
+            id: string;
+            contentType: string;
+            anchorKind: string;
+            /** Format: uuid */
+            anchorId: string;
+            /** Format: uuid */
+            classId: string;
+            access: string;
+            title: string;
+            body: string;
+            language: string;
+            isFallback: boolean;
+            /** Format: date-time */
+            publishedAt?: string | null;
+        };
+        /**
+         * @description One published item in a Student list. `Access`: `Preview` (a free preview, readable), `Subscribed`
+         *     (covered by an active subscription, readable) or `Locked` (a subscription is required; only the title is sent).
+         */
+        "LearningPlatform.Contracts.Content.StudentContentItemResponse": {
+            /** Format: uuid */
+            id: string;
+            contentType: string;
+            anchorKind: string;
+            /** Format: uuid */
+            anchorId: string;
+            access: string;
+            text: components["schemas"]["LearningPlatform.Contracts.Content.StudentContentTitleResponse"];
+        };
+        /**
+         * @description The title of a published item (or its text) in the language shown: the interface language, else the platform
+         *     default, else the first available. `IsFallback` is true when it is not the interface language.
+         */
+        "LearningPlatform.Contracts.Content.StudentContentTitleResponse": {
+            title: string;
+            language: string;
+            isFallback: boolean;
         };
         /** @description One TextNote translation: a title and a Markdown body in one enabled content language. */
         "LearningPlatform.Contracts.Content.TextNoteTranslationInput": {

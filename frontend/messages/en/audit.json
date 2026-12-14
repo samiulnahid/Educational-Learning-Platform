@@ -117,6 +117,8 @@
     "content_draft_updated": "Content draft saved",
     "content_item_archived": "Content item archived",
     "content_item_created": "Content item created",
+    "content_item_preview_cleared": "Free preview removed from a content item",
+    "content_item_preview_set": "Content item made a free preview",
     "content_revision_requested": "Content revision requested",
     "content_version_archived": "Content version archived",
     "content_version_created": "Content version created",

@@ -11,10 +11,12 @@ export const PERMISSIONS = {
   academicPublish: "academic.publish",
   /** S4.4: SuperAdmin-only, never delegable (S4-D2); the API checks it on every class-access request. */
   usersManageClassAccess: "users.manage-class-access",
-  /** C0 content governance: delegable to AcademicAdmin only; any one of the three opens the content views. */
+  /** C0 content governance: delegable to AcademicAdmin only; any one of the four opens the content views. */
   contentAuthor: "content.author",
   contentReview: "content.review",
   contentWithdraw: "content.withdraw",
+  /** C.2: designate published items as free previews for Students (audited). */
+  contentPreview: "content.preview",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -27,11 +29,12 @@ export function hasPermission(
   return user?.permissions?.includes(code) ?? false;
 }
 
-/** The three content permissions (C0 §6): any one of them opens the admin content views. */
+/** The four content permissions (C0 §6, C.2): any one of them opens the admin content views. */
 export const CONTENT_PERMISSIONS = [
   PERMISSIONS.contentAuthor,
   PERMISSIONS.contentReview,
   PERMISSIONS.contentWithdraw,
+  PERMISSIONS.contentPreview,
 ] as const;
 
 export function hasAnyContentPermission(

@@ -101,11 +101,11 @@ public sealed class ContentRulesTests
     }
 
     [Fact]
-    public void HasAnyContentPermission_AnyOfTheThree()
+    public void HasAnyContentPermission_AnyOfTheFour()
     {
         Assert.False(ContentWorkflowPolicy.HasAnyContentPermission(null));
         Assert.False(ContentWorkflowPolicy.HasAnyContentPermission([Permissions.AcademicManage]));
-        foreach (var permission in new[] { Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw })
+        foreach (var permission in new[] { Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw, Permissions.ContentPreview })
         {
             Assert.True(ContentWorkflowPolicy.HasAnyContentPermission([permission]));
         }
@@ -115,7 +115,7 @@ public sealed class ContentRulesTests
     public void Catalog_TheContentPermissions_AreDelegableToAcademicAdminOnly()
     {
         var content = Permissions.Catalog.Where(entry => entry.Group == PermissionGroups.Content).ToArray();
-        Assert.Equal([Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw], content.Select(entry => entry.Code));
+        Assert.Equal([Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw, Permissions.ContentPreview], content.Select(entry => entry.Code));
         Assert.All(content, entry => Assert.Equal([LearningPlatform.Domain.Identity.SystemRoles.AcademicAdminId], entry.DelegableTo));
     }
 
@@ -239,11 +239,14 @@ public sealed class ContentRulesTests
     {
         var codes = typeof(ContentErrorCodes).GetFields().Select(field => (string)field.GetValue(null)!).Where(code => code.StartsWith("content.", StringComparison.Ordinal)).ToArray();
         Assert.NotEmpty(codes);
-        Assert.All(codes, code => Assert.Matches("^content\\.[a-z_]+\\.[a-z_]+$", code));
+        // Every code is content.<entity>.<reason>, except the approved OB-7 code content.subscription_required (C.2).
+        Assert.Contains(ContentErrorCodes.SubscriptionRequired, codes);
+        Assert.All(codes.Where(code => code != ContentErrorCodes.SubscriptionRequired), code => Assert.Matches("^content\\.[a-z_]+\\.[a-z_]+$", code));
+        Assert.Equal("content.subscription_required", ContentErrorCodes.SubscriptionRequired);
         Assert.Equal(codes.Length, codes.Distinct().Count());
 
         var actions = typeof(ContentAuditEvents).GetFields().Select(field => (string)field.GetValue(null)!).Where(value => value.StartsWith("content.", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(13, actions.Length); // 11 C0 actions + 2 OB-61 asset actions
+        Assert.Equal(15, actions.Length); // 11 C0 actions + 2 OB-61 asset actions + 2 C.2 preview actions
         Assert.All(actions, action => Assert.True(AuditEvent.IsValidAction(action), action));
     }
 

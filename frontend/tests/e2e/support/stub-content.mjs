@@ -1,6 +1,6 @@
 // TEST-ONLY: the content governance API (C0) for the stub API, in memory per stub world. It mirrors the
 // contract the frontend relies on: the routes and response shapes (`{ item, versions }`, `PagedResponse`),
-// the three permissions (reads need any; writes the one named per action), author-only actions, reviewer ≠
+// the four permissions (reads need any; writes the one named per action; C.2 adds `content.preview`), author-only actions, reviewer ≠
 // author for every role (SuperAdmin included), the read rules (a Draft only for its author and SuperAdmin;
 // Retracted only for reviewers and the author), opaque tokens (409 when stale), the state machine, the
 // default-language rule at submit and the `content.*` error codes. Class scope and the anchor
@@ -10,7 +10,7 @@
 import { createHash, randomUUID } from "node:crypto";
 
 const PATH =
-  /^\/api\/v1\/content\/items(?:\/([^/]+)(?:\/(archive|versions)(?:\/([^/]+)(?:\/([a-z-]+)(?:\/([^/]+))?)?)?)?)?$/;
+  /^\/api\/v1\/content\/items(?:\/([^/]+)(?:\/(archive|preview|versions)(?:\/([^/]+)(?:\/([a-z-]+)(?:\/([^/]+))?)?)?)?)?$/;
 const KINDS = ["Class", "Subject", "Chapter", "Topic", "Subtopic"];
 const CATEGORIES = ["FactualError", "Inappropriate", "Copyright", "Other"];
 const LANGUAGES = ["bn", "en"];
@@ -18,6 +18,7 @@ const DEFAULT_LANGUAGE = "bn";
 const AUTHOR = "content.author";
 const REVIEW = "content.review";
 const WITHDRAW = "content.withdraw";
+const PREVIEW = "content.preview";
 // OB-61 files: the API's own types (by name and signature), size and per-version limits.
 const ASSET_MAX_BYTES = 25 * 1024 * 1024;
 const ASSET_MAX_PER_VERSION = 20;
@@ -134,6 +135,7 @@ export function createContentStub({
         classId: item.classId,
         status: item.status,
         publishedVersionId: item.publishedVersionId,
+        isPreview: item.isPreview,
         title: text?.title ?? null,
         titleLanguage: text?.languageCode ?? null,
         createdAt: item.createdAt,
@@ -224,7 +226,8 @@ export function createContentStub({
     if (assetId) return problem(res, 404, "stub.not_found");
 
     if (req.method === "GET") {
-      if (![AUTHOR, REVIEW, WITHDRAW].some(has)) return problem(res, 403, "auth.forbidden");
+      if (![AUTHOR, REVIEW, WITHDRAW, PREVIEW].some(has))
+        return problem(res, 403, "auth.forbidden");
       if (!itemId) {
         const anchorKind = url.searchParams.get("anchorKind");
         const anchorId = url.searchParams.get("anchorId");
@@ -277,6 +280,7 @@ export function createContentStub({
           body.anchorKind === "Class" ? body.anchorId : "00000000-0000-7000-8000-000000001006",
         status: "Active",
         publishedVersionId: null,
+        isPreview: false,
         createdAt: now,
         token: token(),
         versions: [],
@@ -301,6 +305,22 @@ export function createContentStub({
       )
         return problem(res, 422, "content.item.has_open_version");
       item.status = "Archived";
+      item.token = token();
+      return send(res, 200, detail(item, viewer));
+    }
+
+    if (sub === "preview") {
+      // C.2: set or clear the free-preview designation (the real API audits it).
+      if (req.method !== "PUT") return problem(res, 404, "stub.not_found");
+      if (!need(PREVIEW)) return;
+      if (typeof body?.preview !== "boolean") return invalid(res, "preview");
+      if (item.status === "Archived") return problem(res, 422, "content.item.archived");
+      if (body?.version !== item.token)
+        return problem(res, 409, "content.version.version_conflict");
+      if (body.preview === item.isPreview) return send(res, 200, detail(item, viewer));
+      if (body.preview && !item.publishedVersionId)
+        return problem(res, 422, "content.preview.not_published");
+      item.isPreview = body.preview;
       item.token = token();
       return send(res, 200, detail(item, viewer));
     }
@@ -511,6 +531,150 @@ export function createContentStub({
     };
     version.assets.push(asset);
     return send(res, 201, publicAsset(asset));
+  }
+
+  /**
+   * Test setup, like direct SQL: an item with one Published version (authored by nobody in the world), optionally a
+   * free preview. `translations`: [{ languageCode, title, body }]. Returns the item id.
+   */
+  function seed(worldName, { anchorKind, anchorId, classId, translations, isPreview = false }) {
+    const content = state(worldName);
+    const now = new Date().toISOString();
+    const item = {
+      id: randomUUID(),
+      anchorKind,
+      anchorId,
+      classId,
+      status: "Active",
+      publishedVersionId: null,
+      isPreview,
+      createdAt: new Date(Date.now() + content.items.size).toISOString(),
+      token: token(),
+      versions: [],
+    };
+    const version = newVersion(item, "seed", translations);
+    Object.assign(version, { state: "Published", submittedAt: now, publishedAt: now });
+    item.publishedVersionId = version.id;
+    content.items.set(item.id, item);
+    return item.id;
+  }
+
+  return { isPath, handle, seed, itemsOf: (worldName) => state(worldName).items };
+}
+
+/**
+ * TEST-ONLY: the Student content reads (C.2) — `GET /api/v1/me/content` and `GET /api/v1/me/content/items/{id}` —
+ * over the content store above. Like the real API: Student role only; the anchor must be visible to the Student
+ * (approved class, published with published ancestors) or the answer is 404; only Active items with a published
+ * version are listed, oldest first, titles only; the text needs a preview or an entitlement (the stub has none:
+ * subscriptions do not exist yet), else `403 content.subscription_required`; text in the interface language, else
+ * the platform default, marked as a fallback.
+ */
+export function createStudentContentStub({
+  users,
+  sessionFromAccess,
+  approvedClassIdsOf,
+  anchorClassOf,
+  itemsOf,
+  send,
+  problem,
+}) {
+  const LIST = "/api/v1/me/content";
+  const ITEM = /^\/api\/v1\/me\/content\/items\/([^/]+)$/;
+  const isPath = (pathname) => pathname === LIST || ITEM.test(pathname);
+
+  const published = (item) =>
+    item.status === "Active" &&
+    item.publishedVersionId &&
+    item.versions.find((version) => version.id === item.publishedVersionId);
+
+  const choose = (translations, language) =>
+    translations.find((translation) => translation.languageCode === language) ??
+    translations.find((translation) => translation.languageCode === DEFAULT_LANGUAGE) ??
+    [...translations].sort((a, b) => (a.languageCode < b.languageCode ? -1 : 1))[0];
+
+  async function handle(req, res, cookies, url) {
+    const session = sessionFromAccess(cookies);
+    if (!session) return problem(res, 401, "auth.unauthenticated");
+    const user = users.get(session.userId);
+    if (user.role !== "Student") return problem(res, 403, "auth.forbidden");
+    if (req.method !== "GET") return problem(res, 404, "stub.not_found");
+    const approved = approvedClassIdsOf(user);
+    const language = String(req.headers["accept-language"] ?? "bn").startsWith("en") ? "en" : "bn";
+    const items = [...itemsOf(user.world).values()];
+    const access = (item) => (item.isPreview ? "Preview" : "Locked");
+
+    const match = ITEM.exec(url.pathname);
+    if (match) {
+      const item = items.find((candidate) => candidate.id === decodeURIComponent(match[1]));
+      const version = item && published(item);
+      if (
+        !version ||
+        !approved.includes(item.classId) ||
+        anchorClassOf(user.world, item.anchorKind, item.anchorId, approved) !== item.classId
+      )
+        return problem(res, 404, "content.item.not_found");
+      if (access(item) === "Locked") return problem(res, 403, "content.subscription_required");
+      const text = choose(version.translations, language);
+      return send(res, 200, {
+        id: item.id,
+        contentType: "TextNote",
+        anchorKind: item.anchorKind,
+        anchorId: item.anchorId,
+        classId: item.classId,
+        access: access(item),
+        title: text.title,
+        body: text.body,
+        language: text.languageCode,
+        isFallback: text.languageCode !== language,
+        publishedAt: version.publishedAt,
+      });
+    }
+
+    const anchorKind = url.searchParams.get("anchorKind");
+    const anchorId = url.searchParams.get("anchorId");
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const pageSize = Number(url.searchParams.get("pageSize") ?? 20);
+    if (
+      !KINDS.includes(anchorKind) ||
+      !anchorId ||
+      !(page >= 1) ||
+      !(pageSize >= 1 && pageSize <= 100)
+    )
+      return send(res, 400, {
+        status: 400,
+        title: "validation.failed",
+        code: "validation.failed",
+        errors: { anchorKind: ["The anchorKind is invalid."] },
+      });
+    if (!anchorClassOf(user.world, anchorKind, anchorId, approved))
+      return problem(res, 404, "content.anchor.not_found");
+    const all = items
+      .filter(
+        (item) => item.anchorKind === anchorKind && item.anchorId === anchorId && published(item),
+      )
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    return send(res, 200, {
+      items: all.slice((page - 1) * pageSize, page * pageSize).map((item) => {
+        const text = choose(published(item).translations, language);
+        return {
+          id: item.id,
+          contentType: "TextNote",
+          anchorKind: item.anchorKind,
+          anchorId: item.anchorId,
+          access: access(item),
+          text: {
+            title: text.title,
+            language: text.languageCode,
+            isFallback: text.languageCode !== language,
+          },
+        };
+      }),
+      page,
+      pageSize,
+      totalCount: all.length,
+      totalPages: Math.ceil(all.length / pageSize),
+    });
   }
 
   return { isPath, handle };
