@@ -1,5 +1,6 @@
 using System.Net;
 using System.Diagnostics;
+using System.Text.Json;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Content;
 using LearningPlatform.Application.Identity.Authorization;
@@ -752,6 +753,55 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         using var response = await _api.SendRawAsync(HttpMethod.Post, Items, author, json);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    /// <summary>
+    /// C0 follow-up: an unknown JSON field (an id the server takes from the route or the session, a state, a nested
+    /// translation id) makes every content write body unreadable (400 validation.failed), even with valid tokens that
+    /// would otherwise succeed, and nothing changes.
+    /// </summary>
+    [Fact]
+    public async Task Writes_WithAnUnknownJsonField_Are400ValidationFailed_AndChangeNothing()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var item = await CreateAsync(author, "Class", Class6);
+        var v1 = Version(item, 1);
+        var itemPath = $"{Items}/{item.Item.Id}";
+        var versionPath = $"{itemPath}/versions/{v1.Id}";
+        var translation = $$"""{"languageCode":"{{DefaultLanguage}}","title":"T","body":"B"}""";
+        var stranger = Guid.NewGuid();
+        var before = JsonSerializer.Serialize(await GetAsync(author, item.Item.Id));
+        var itemCount = _api.Db.Single("SELECT count(*)::text FROM content.items");
+        var auditCount = _api.Db.Single("SELECT count(*)::text FROM audit.audit_logs");
+
+        var writes = new (TestSessions.SignedIn Caller, HttpMethod Method, string Path, string Json)[]
+        {
+            (author, HttpMethod.Post, Items, $$"""{"anchorKind":"Class","anchorId":"{{Class6}}","translations":[{{translation}}],"authorId":"{{stranger}}"}"""),
+            (author, HttpMethod.Put, versionPath, $$"""{"version":"{{v1.Version}}","translations":[{{translation}}],"versionId":"{{stranger}}"}"""),
+            (author, HttpMethod.Put, versionPath, $$"""{"version":"{{v1.Version}}","translations":[{"languageCode":"{{DefaultLanguage}}","title":"T","body":"B","id":"{{stranger}}"}]}"""),
+            (author, HttpMethod.Post, $"{itemPath}/versions", $$"""{"sourceVersionId":"{{v1.Id}}","version":"{{item.Item.Version}}","authorId":"{{stranger}}"}"""),
+            (author, HttpMethod.Post, $"{versionPath}/submit", $$"""{"version":"{{v1.Version}}","state":"Published"}"""),
+            (author, HttpMethod.Post, $"{versionPath}/retract", $$"""{"version":"{{v1.Version}}","itemId":"{{stranger}}"}"""),
+            (reviewer, HttpMethod.Post, $"{versionPath}/request-revision", $$"""{"version":"{{v1.Version}}","comment":"C","itemId":"{{stranger}}"}"""),
+            (reviewer, HttpMethod.Post, $"{versionPath}/approve-and-publish", $$"""{"version":"{{v1.Version}}","reviewerId":"{{stranger}}"}"""),
+            (author, HttpMethod.Post, $"{versionPath}/withdraw", $$"""{"version":"{{v1.Version}}","category":"Other","reason":"R","versionId":"{{stranger}}"}"""),
+            (reviewer, HttpMethod.Post, $"{versionPath}/restore", $$"""{"version":"{{v1.Version}}","reason":"R","authorId":"{{stranger}}"}"""),
+            (author, HttpMethod.Post, $"{versionPath}/archive", $$"""{"version":"{{v1.Version}}","status":"Archived"}"""),
+            (author, HttpMethod.Post, $"{itemPath}/archive", $$"""{"version":"{{item.Item.Version}}","status":"Archived"}"""),
+        };
+
+        foreach (var (caller, method, path, json) in writes)
+        {
+            var problem = await AssertProblemAsync(await _api.SendRawAsync(method, path, caller, json), HttpStatusCode.BadRequest, ErrorCodes.ValidationFailed);
+            Assert.DoesNotContain("JsonException", problem, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(before, JsonSerializer.Serialize(await GetAsync(author, item.Item.Id)));
+        Assert.Equal(itemCount, _api.Db.Single("SELECT count(*)::text FROM content.items"));
+        Assert.Equal(auditCount, _api.Db.Single("SELECT count(*)::text FROM audit.audit_logs"));
+
+        // Positive control: the same submit with exactly the declared fields succeeds.
+        Assert.Equal("Submitted", Version(await ActAsync(author, item, v1, "submit"), 1).State);
     }
 
     [Fact]

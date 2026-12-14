@@ -1225,8 +1225,11 @@ the database-enforcement convention: backend-architecture.md §6.3.
     deterministic) is informational and does not block the fix.
 - **Follow-ups (review Low findings and limitations):** item reads and locks load every
   version's text (unbounded with OB-39 retention); navigation for content-only roles; the
-  L1 soft-delete guard is application-only; the contrast flake above (unrelated to C0); the API silently ignores unknown JSON fields in
-  content request bodies (backend rejection not implemented). (Fixed in `de48b9c` (pushed) and no
+  L1 soft-delete guard is application-only; the contrast flake above (unrelated to C0). (Resolved 2026-12-14 on
+  `feature/c0-reject-unknown-json-fields`, implemented and committed: the API rejects unknown JSON fields in the 9 content request
+  bodies, nested translations included, as an unreadable body, `400 validation.failed`, before any handler runs;
+  `ContentRequestContractsTests` and `ContentApiTests.Writes_WithAnUnknownJsonField_Are400ValidationFailed_AndChangeNothing`.
+  Fixed in `de48b9c` (pushed) and no
   longer open: the repository's transaction check that ran after its statement started; see "Repository transaction
   guard" above. Fixed in `a20f2b3` and no longer open: Defect B, the
   Restore offer on an archived item and the three Defect A Low findings L1–L3; see "Frontend hardening" above. The guard's review finding L2, the runtime check of its per-test environment resolution, was

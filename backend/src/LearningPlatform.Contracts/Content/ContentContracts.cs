@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace LearningPlatform.Contracts.Content;
 
 // C0 content governance, admin API (/api/v1/content/...). No Student endpoint exists in C0. Enum-like values are
@@ -5,34 +7,45 @@ namespace LearningPlatform.Contracts.Content;
 // state Draft | Submitted | Retracted | RevisionRequested | Published | Superseded | Withdrawn | Archived; decision kind
 // Approved | RevisionRequested | Restored; withdrawal category FactualError | Inappropriate | Copyright | Other.
 // Versions (concurrency tokens) are opaque strings.
+// Request bodies accept exactly their declared fields: an unknown JSON field (for example an item, version or author id,
+// which come only from the route and the session) makes the body unreadable, i.e. 400 validation.failed.
 
 // ---- Requests ----
 
 /// <summary>One TextNote translation: a title and a Markdown body in one enabled content language.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TextNoteTranslationInput(string LanguageCode, string Title, string Body);
 
 /// <summary>A new TextNote item with its first Draft version (version 1), anchored to an L1 node.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateTextNoteRequest(string AnchorKind, Guid AnchorId, IReadOnlyList<TextNoteTranslationInput> Translations);
 
 /// <summary>Replaces the translations of a Draft (every language not listed is removed). <c>Version</c> is the version's.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveTextNoteDraftRequest(string Version, IReadOnlyList<TextNoteTranslationInput> Translations);
 
 /// <summary>A new Draft version copied from an existing version of the same item. <c>Version</c> is the item's.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateContentVersionRequest(Guid SourceVersionId, string Version);
 
 /// <summary>A lifecycle action on one version (submit, retract, approve and publish, archive). <c>Version</c> is the version's.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ContentVersionActionRequest(string Version);
 
 /// <summary>Request a revision of a Submitted version, with the reviewer's comment.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RequestContentRevisionRequest(string Version, string Comment);
 
 /// <summary>Withdraw the Published version, with a category and a non-empty reason.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record WithdrawContentRequest(string Version, string Category, string Reason);
 
 /// <summary>Restore an earlier approved (Superseded) version while nothing is published, with a reason.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record RestoreContentRequest(string Version, string Reason);
 
 /// <summary>Archive the item (nothing Draft, Submitted or Published remains). <c>Version</c> is the item's.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ArchiveContentItemRequest(string Version);
 
 /// <summary>The items of one anchor, newest first.</summary>
