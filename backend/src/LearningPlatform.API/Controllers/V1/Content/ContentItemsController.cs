@@ -54,7 +54,24 @@ public sealed class ContentItemsController : ApiControllerBase
             : CreatedAtAction(nameof(Get), new { itemId = result.Value.Item.Id, version = "1" }, result.Value);
     }
 
-    /// <summary>One item with the versions the caller may see (translations and review decisions included).</summary>
+    /// <summary>
+    /// One version of an item with its full text (title and body in every language), review decisions and file metadata.
+    /// The same read rules as the item: any content permission, the class scope, and only a version the caller may see;
+    /// a version of another item, or one the caller may not see, is <c>404 content.version.not_found</c>.
+    /// </summary>
+    [HttpGet("{itemId:guid}/versions/{versionId:guid}")]
+    [ProducesResponseType<ContentVersionResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ContentVersionResponse>> GetVersion(
+        Guid itemId, Guid versionId, [FromServices] ContentItemHandlers handler, CancellationToken cancellationToken) =>
+        Answer(await handler.GetVersionAsync(itemId, versionId, cancellationToken));
+
+    /// <summary>
+    /// One item with the versions the caller may see: every version's metadata, languages and review decisions; the full
+    /// text (<c>translations</c>) only for the open (Draft or Submitted) and the Published version, <c>null</c> otherwise.
+    /// </summary>
     [HttpGet("{itemId:guid}")]
     [ProducesResponseType<ContentItemDetailResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]

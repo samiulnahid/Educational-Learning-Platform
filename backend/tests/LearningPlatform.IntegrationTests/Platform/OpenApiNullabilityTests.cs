@@ -45,6 +45,25 @@ public sealed class OpenApiNullabilityTests(ApiFactory factory) : IClassFixture<
         Assert.Contains(property, Required(target));
     }
 
+    /// <summary>C0 read path: a version's text may be left out (<c>translations: null</c>); its languages are always sent.</summary>
+    [Fact]
+    public async Task ContentVersionResponse_TranslationsAreNullable_LanguagesAreRequired()
+    {
+        using var document = await SwaggerAsync();
+        var target = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("LearningPlatform.Contracts.Content.ContentVersionResponse");
+        var properties = target.GetProperty("properties");
+
+        var translations = properties.GetProperty("translations");
+        Assert.True(translations.TryGetProperty("nullable", out var nullable) && nullable.GetBoolean(), translations.GetRawText());
+        Assert.Equal("array", translations.GetProperty("type").GetString());
+        Assert.DoesNotContain("translations", Required(target));
+
+        var languages = properties.GetProperty("languages");
+        Assert.False(languages.TryGetProperty("nullable", out _), languages.GetRawText());
+        Assert.Equal("string", languages.GetProperty("items").GetProperty("type").GetString());
+        Assert.Contains("languages", Required(target));
+    }
+
     private async Task<JsonDocument> SwaggerAsync()
     {
         using var client = factory.CreateClient();

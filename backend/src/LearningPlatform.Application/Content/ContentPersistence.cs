@@ -67,8 +67,20 @@ public interface IContentReadQueries
     Task<(IReadOnlyList<ContentItemListRow> Items, int TotalCount)> ListItemsAsync(
         ContentAnchorKind anchorKind, Guid anchorId, ContentViewer viewer, int page, int pageSize, CancellationToken cancellationToken = default);
 
-    /// <summary>One item with all its versions, translations and decisions; <c>null</c> when it does not exist.</summary>
+    /// <summary>
+    /// One item with all its versions, every version's languages and titles (never bodies) and decisions; <c>null</c>
+    /// when it does not exist. A fixed number of queries, whatever the number of versions.
+    /// </summary>
     Task<ContentItemDetailRow?> GetItemAsync(Guid itemId, CancellationToken cancellationToken = default);
+
+    /// <summary>The full translations (title and body) of the given versions, in one query.</summary>
+    Task<IReadOnlyList<ContentVersionText>> GetTranslationsAsync(IReadOnlyCollection<Guid> versionIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// One version of one item with its full translations and decisions; <c>null</c> when the item has no such version
+    /// (a version of another item is answered as missing). A fixed number of queries.
+    /// </summary>
+    Task<ContentVersionDetailRow?> GetVersionAsync(Guid itemId, Guid versionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// I-12: the current published version of an item, only when the item is Active, its pointer names a Published
@@ -108,6 +120,15 @@ public sealed record ContentVersionListRow(
     Guid Id, int Number, ContentVersionState State, Guid AuthorId, bool WasSubmitted, IReadOnlyList<TextNoteContent> Translations);
 
 public sealed record ContentItemDetailRow(
-    ContentItem Item, IReadOnlyList<ContentVersion> Versions, IReadOnlyList<TextNoteTranslation> Translations, IReadOnlyList<ContentVersionDecision> Decisions);
+    ContentItem Item, IReadOnlyList<ContentVersion> Versions, IReadOnlyList<ContentVersionTitle> Titles, IReadOnlyList<ContentVersionDecision> Decisions);
+
+/// <summary>One translation's language and title (no body): enough for a version's languages and the item's title.</summary>
+public sealed record ContentVersionTitle(Guid VersionId, string LanguageCode, string Title);
+
+/// <summary>One full translation of a version.</summary>
+public sealed record ContentVersionText(Guid VersionId, TextNoteContent Text);
+
+public sealed record ContentVersionDetailRow(
+    ContentVersion Version, IReadOnlyList<TextNoteContent> Translations, IReadOnlyList<ContentVersionDecision> Decisions);
 
 public sealed record PublishedTextNote(Guid ItemId, Guid VersionId, IReadOnlyList<TextNoteContent> Translations);

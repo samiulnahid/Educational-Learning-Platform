@@ -4,9 +4,11 @@ import {
   type ContentAsset,
   type ContentItemDetail,
   type ContentItemPage,
+  type ContentVersion,
   parseAsset,
   parseItemDetail,
   parseItemPage,
+  parseVersion,
 } from "@/features/content/schemas";
 
 /**
@@ -121,6 +123,16 @@ export async function getItem(
   options?: Signal,
 ): Promise<ContentItemDetail> {
   return parseItemDetail(await client.get<unknown>(itemPath(itemId), options));
+}
+
+/** One version with its full text (any version the caller may see; the item response leaves most texts out). */
+export async function getVersion(
+  client: Pick<ApiClient, "get">,
+  itemId: string,
+  versionId: string,
+  options?: Signal,
+): Promise<ContentVersion> {
+  return parseVersion(await client.get<unknown>(versionPath(itemId, versionId), options));
 }
 
 export async function createTextNote(

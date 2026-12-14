@@ -331,6 +331,7 @@ const version = (overrides: Partial<ContentVersion> = {}): ContentVersion =>
         state: "Draft",
         authorId: "u1",
         createdAt: "2026-12-06T00:00:00Z",
+        languages: [],
         translations: [],
         decisions: [],
         version: "AAAA",

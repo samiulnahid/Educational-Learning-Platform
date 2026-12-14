@@ -69,11 +69,47 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
 
         var versions = await db.Set<ContentVersion>().AsNoTracking().Where(version => version.ItemId == itemId).ToListAsync(cancellationToken);
         var versionIds = versions.Select(version => version.Id).ToArray();
-        var translations = await db.Set<TextNoteTranslation>().AsNoTracking()
-            .Where(translation => versionIds.Contains(translation.VersionId)).ToListAsync(cancellationToken);
+        // Titles only: bodies are read for the versions the response carries in full (GetTranslationsAsync).
+        var titles = await db.Set<TextNoteTranslation>().AsNoTracking()
+            .Where(translation => versionIds.Contains(translation.VersionId))
+            .Select(translation => new ContentVersionTitle(translation.VersionId, translation.LanguageCode, translation.Title))
+            .ToListAsync(cancellationToken);
         var decisions = await db.Set<ContentVersionDecision>().AsNoTracking()
             .Where(decision => versionIds.Contains(decision.VersionId)).ToListAsync(cancellationToken);
-        return new ContentItemDetailRow(item, versions, translations, decisions);
+        return new ContentItemDetailRow(item, versions, titles, decisions);
+    }
+
+    public async Task<IReadOnlyList<ContentVersionText>> GetTranslationsAsync(IReadOnlyCollection<Guid> versionIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(versionIds);
+        if (versionIds.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = versionIds.ToArray();
+        return await db.Set<TextNoteTranslation>().AsNoTracking()
+            .Where(translation => ids.Contains(translation.VersionId))
+            .Select(translation => new ContentVersionText(translation.VersionId, new TextNoteContent(translation.LanguageCode, translation.Title, translation.Body)))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<ContentVersionDetailRow?> GetVersionAsync(Guid itemId, Guid versionId, CancellationToken cancellationToken = default)
+    {
+        var version = await db.Set<ContentVersion>().AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Id == versionId && row.ItemId == itemId, cancellationToken);
+        if (version is null)
+        {
+            return null;
+        }
+
+        var translations = await db.Set<TextNoteTranslation>().AsNoTracking()
+            .Where(translation => translation.VersionId == versionId)
+            .Select(translation => new TextNoteContent(translation.LanguageCode, translation.Title, translation.Body))
+            .ToListAsync(cancellationToken);
+        var decisions = await db.Set<ContentVersionDecision>().AsNoTracking()
+            .Where(decision => decision.VersionId == versionId).ToListAsync(cancellationToken);
+        return new ContentVersionDetailRow(version, translations, decisions);
     }
 
     public async Task<PublishedTextNote?> GetVisiblePublishedAsync(Guid itemId, CancellationToken cancellationToken = default)

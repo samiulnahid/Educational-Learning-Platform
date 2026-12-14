@@ -187,12 +187,23 @@ async function editWhileChangedElsewhere(
 
 /**
  * Defect A, L3: the left-draft notice is shown, no editor field and no Save remain, and the unsaved text appears
- * nowhere on the page: the card shows only the saved title.
+ * nowhere on the page: the card shows only the saved title. A version that is neither open nor published (e.g.
+ * Archived) has its text loaded on demand (C0 read path): `textOnDemand` opens it first.
  */
-async function expectLeftDraft(page: Page, card: Locator, savedTitle: string, unsaved: string) {
+async function expectLeftDraft(
+  page: Page,
+  card: Locator,
+  savedTitle: string,
+  unsaved: string,
+  { textOnDemand = false } = {},
+) {
   await expect(card.getByRole("status")).toHaveText(new RegExp(escapeRegExp(en.editor.leftDraft)));
   await expect(card.getByRole("textbox")).toHaveCount(0);
   await expect(card.getByRole("button", { name: en.actions.saveDraft })).toHaveCount(0);
+  if (textOnDemand) {
+    await expect(card.getByRole("heading", { level: 4 })).toHaveCount(0);
+    await card.getByRole("button", { name: en.version.showText }).click();
+  }
   await expect(card.getByRole("heading", { level: 4 })).toHaveText(savedTitle);
   await expect(page.getByText(unsaved)).toHaveCount(0);
 }
@@ -364,6 +375,66 @@ test.describe("content workflow (C0 follow-up)", () => {
       versionCard(page, 1).getByRole("button", { name: en.actions.restore }),
     ).toHaveCount(0);
     await close(author, reviewer);
+  });
+
+  test("history text on demand: a Superseded version's text loads only when asked; a failed load can be retried (English and Bangla)", async ({
+    browser,
+  }) => {
+    const bn = catalogs.bn.content;
+    const { world, author, reviewer } = await team(browser);
+    const itemId = await publishTwoVersions(author.page, reviewer.page);
+    const page = reviewer.page;
+    const v1 = versionCard(page, 1);
+    const versionId = await versionIdOf(v1);
+    const versionPath = `/api/v1/content/items/${itemId}/versions/${versionId}`;
+    const fetched = watch(page, `/versions/${versionId}`);
+
+    // The published version's text is in the item detail; the Superseded one's is not, and nothing is fetched for it.
+    await stateOf(v1, "Superseded");
+    await expect(versionCard(page, 2).getByRole("heading", { level: 4 })).toHaveText(
+      "দ্বিতীয় সংস্করণ",
+    );
+    await expect(v1.getByRole("heading", { level: 4 })).toHaveCount(0);
+    const show = v1.getByRole("button", { name: en.version.showText });
+    await expect(show).toHaveAttribute("aria-expanded", "false");
+    expect(fetched).toEqual([]);
+
+    // A failed load is explained and can be retried (a 4xx is not retried automatically).
+    await injectFault(world, {
+      method: "GET",
+      path: versionPath,
+      action: "respond",
+      status: 404,
+      code: "content.version.not_found",
+    });
+    await show.click();
+    await expect(v1.getByRole("alert")).toContainText(en.version.textError);
+    await v1.getByRole("button", { name: en.version.textRetry }).click();
+    await expect(v1.getByRole("heading", { level: 4 })).toHaveText("প্রথম সংস্করণ");
+    await expect(v1.getByRole("alert")).toHaveCount(0);
+    expect(fetched).toEqual(["GET", "GET"]);
+
+    // Hiding and showing again reuses the loaded text.
+    await v1.getByRole("button", { name: en.version.hideText }).click();
+    await expect(v1.getByRole("heading", { level: 4 })).toHaveCount(0);
+    await v1.getByRole("button", { name: en.version.showText }).click();
+    await expect(v1.getByRole("heading", { level: 4 })).toHaveText("প্রথম সংস্করণ");
+    expect(fetched).toEqual(["GET", "GET"]);
+
+    // The same in Bangla.
+    const bnReviewer = await actor(browser, world, "bn");
+    await bnReviewer.page.goto(`/admin/content/items/${itemId}`);
+    const bnV1 = bnReviewer.page.getByRole("article", {
+      name: bn.version.title.replace(/\{number[^}]*\}/, "1"),
+      exact: true,
+    });
+    await bnV1.getByRole("button", { name: bn.version.showText }).click();
+    await expect(bnV1.getByRole("heading", { level: 4 })).toHaveText("প্রথম সংস্করণ");
+    await expect(bnV1.getByRole("button", { name: bn.version.hideText })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await close(author, reviewer, bnReviewer);
   });
 
   test("restore: after a withdrawal an independent reviewer restores the earlier version; the API's refusal is shown", async ({
@@ -718,7 +789,9 @@ test.describe("content workflow (C0 follow-up)", () => {
 
     // The same notice; the version is final (Archived): no editor, no Save, no Edit or Submit, no unsaved text.
     await stateOf(card, "Archived");
-    await expectLeftDraft(author.page, card, "মূল শিরোনাম", "অসংরক্ষিত লেখা");
+    await expectLeftDraft(author.page, card, "মূল শিরোনাম", "অসংরক্ষিত লেখা", {
+      textOnDemand: true,
+    });
     for (const action of [en.actions.edit, en.actions.submit]) {
       await expect(card.getByRole("button", { name: action, exact: true })).toHaveCount(0);
     }

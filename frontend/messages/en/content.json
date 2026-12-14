@@ -110,7 +110,13 @@
     "withdrawalReason": "Explanation",
     "decisions": "Review history",
     "actions": "Version actions",
-    "ownSubmission": "You wrote this version, so another reviewer must review it."
+    "ownSubmission": "You wrote this version, so another reviewer must review it.",
+    "showText": "Show text",
+    "hideText": "Hide text",
+    "textLoading": "Loading the text of this version…",
+    "textError": "The text of this version could not be loaded.",
+    "textRetry": "Try again",
+    "noText": "This version has no text."
   },
   "categories": {
     "FactualError": "Factual error",

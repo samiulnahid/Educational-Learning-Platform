@@ -24,6 +24,7 @@ import { type ContentAbilities, contentErrorMessage } from "@/features/content/l
 import {
   useArchiveItem,
   useContentItem,
+  useContentVersion,
   useCreateVersion,
   useRequestRevision,
   useRestore,
@@ -43,7 +44,8 @@ import { isApiError } from "@/lib/api/errors";
 
 /**
  * Admin › Learning content › one TextNote (C0): its versions (newest first, only those the caller may
- * see), their texts rendered by the safe Markdown renderer, their review decisions, and the actions the
+ * see), their texts rendered by the safe Markdown renderer (the open and the Published version at once, any
+ * other version's text on demand), their review decisions, and the actions the
  * caller is offered. The offers follow the API's rules (author-only actions for the author; reviewing,
  * approving and restoring only for someone who is not the author — SuperAdmin included), but the API
  * decides every request and explains every refusal.
@@ -331,23 +333,7 @@ function VersionCard({
           }}
         />
       ) : (
-        <div className="grid gap-4">
-          {version.translations.map((translation) => (
-            <section
-              key={translation.languageCode}
-              aria-label={t(`languages.${translation.languageCode}`)}
-              className="grid gap-2 rounded-lg border p-3"
-            >
-              <p className="text-xs text-muted-foreground">
-                {t(`languages.${translation.languageCode}`)}
-              </p>
-              <h4 lang={translation.languageCode} className="font-semibold">
-                {translation.title}
-              </h4>
-              <MarkdownPreview markdown={translation.body} lang={translation.languageCode} />
-            </section>
-          ))}
-        </div>
+        <VersionText itemId={itemId} version={version} />
       )}
 
       {version.decisions.length > 0 ? (
@@ -385,7 +371,8 @@ function VersionCard({
                 variant="outline"
                 disabled={busy}
                 onClick={() =>
-                  setSession({ token: version.version, translations: version.translations })
+                  // A Draft always carries its text (the item response includes the open version's text).
+                  setSession({ token: version.version, translations: version.translations ?? [] })
                 }
                 className="focus-visible:ring-ring"
               >
@@ -549,7 +536,89 @@ function VersionCard({
 }
 
 /** What an open editor works on: the version token and the text as they were when editing began. */
-type EditingSession = { token: string; translations: ContentVersion["translations"] };
+type EditingSession = { token: string; translations: Translations };
+
+type Translations = NonNullable<ContentVersion["translations"]>;
+
+/**
+ * A version's text. The item response carries the text of the open (Draft, Submitted) and the Published version, so
+ * those show at once; any other version's text is read on demand (C0 read path), with its own loading, error and
+ * empty states. Its key sits under the item's, so the reload after every write refreshes it too.
+ */
+function VersionText({ itemId, version }: { itemId: string; version: ContentVersion }) {
+  const t = useTranslations("content");
+  const [open, setOpen] = useState(false);
+  const loaded = useContentVersion(itemId, version.id, open && version.translations === null);
+  if (version.translations) return <TranslationList translations={version.translations} />;
+
+  return (
+    <div className="grid gap-2">
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="focus-visible:ring-ring"
+        >
+          {open ? t("version.hideText") : t("version.showText")}
+        </Button>
+      </div>
+      {!open ? null : loaded.isError && !loaded.data ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription className="grid gap-2">
+            <span>{t("version.textError")}</span>
+            <span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void loaded.refetch()}
+                className="focus-visible:ring-ring"
+              >
+                {t("version.textRetry")}
+              </Button>
+            </span>
+          </AlertDescription>
+        </Alert>
+      ) : !loaded.data ? (
+        <p aria-live="polite" className="text-sm text-muted-foreground">
+          {t("version.textLoading")}
+        </p>
+      ) : (
+        <TranslationList translations={loaded.data.translations ?? []} />
+      )}
+    </div>
+  );
+}
+
+function TranslationList({ translations }: { translations: Translations }) {
+  const t = useTranslations("content");
+  if (translations.length === 0) {
+    return <p className="text-sm text-muted-foreground">{t("version.noText")}</p>;
+  }
+
+  return (
+    <div className="grid gap-4">
+      {translations.map((translation) => (
+        <section
+          key={translation.languageCode}
+          aria-label={t(`languages.${translation.languageCode}`)}
+          className="grid gap-2 rounded-lg border p-3"
+        >
+          <p className="text-xs text-muted-foreground">
+            {t(`languages.${translation.languageCode}`)}
+          </p>
+          <h4 lang={translation.languageCode} className="font-semibold">
+            {translation.title}
+          </h4>
+          <MarkdownPreview markdown={translation.body} lang={translation.languageCode} />
+        </section>
+      ))}
+    </div>
+  );
+}
 
 const VERSION_CONFLICT = "content.version.version_conflict";
 
