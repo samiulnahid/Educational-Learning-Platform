@@ -178,8 +178,9 @@ questions for the rules (`422 assessment.quiz.not_enough_questions`); each rule 
 | GET | `/api/v1/quizzes?anchorKind=&anchorId=&page=&pageSize=` | `quiz.manage` or `content.preview` | `PagedResponse<QuizResponse>` | The quizzes of one anchor, newest first |
 | GET | `/api/v1/quizzes/{quizId}` | `quiz.manage` or `content.preview` | `QuizResponse` | One quiz with its rules and `available` counts |
 | POST | `/api/v1/quizzes` | `quiz.manage` | `201 QuizResponse` | A Draft quiz: `anchorKind`, `anchorId`, `translations` (`title`, `description`), `rules` (1–10; `difficulty` or null for any; 1–50 each; ≤ 100 in all) |
-| PUT | `/api/v1/quizzes/{quizId}` | `quiz.manage` | `QuizResponse` | Replaces the texts and rules of a Draft (`version`) |
-| POST | `/api/v1/quizzes/{quizId}/publish` \| `/unpublish` \| `/archive` | `quiz.manage` | `QuizResponse` | Lifecycle (`version`); unpublishing clears the preview |
+| PUT | `/api/v1/quizzes/{quizId}` | `quiz.manage` | `QuizResponse` | Replaces the texts and rules of a Draft (`version`); only its author (`403 assessment.quiz.author_only`) |
+| POST | `/api/v1/quizzes/{quizId}/publish` | `quiz.manage` | `QuizResponse` | The review step (`version`): another administrator, never the quiz's author, SuperAdmin included (`422 assessment.quiz.self_publish_forbidden`); records `publishedBy`, which unpublish and archive clear (a republish needs a reviewer again) |
+| POST | `/api/v1/quizzes/{quizId}/unpublish` \| `/archive` | `quiz.manage` | `QuizResponse` | Lifecycle (`version`); unpublishing clears the preview |
 | PUT | `/api/v1/quizzes/{quizId}/preview` | `content.preview` | `QuizResponse` | Sets or clears the free preview of a Published quiz (`preview`, `version`) |
 
 Student (`StudentOnly`; the C.2 rules: approved class first, then a free preview or an entitlement, else `403

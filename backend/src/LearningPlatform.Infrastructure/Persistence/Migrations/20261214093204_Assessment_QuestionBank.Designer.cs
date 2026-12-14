@@ -852,6 +852,10 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("published_at");
 
+                    b.Property<Guid?>("PublishedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("published_by");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -892,6 +896,9 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatedBy")
                         .HasDatabaseName("ix_quizzes_created_by");
 
+                    b.HasIndex("PublishedBy")
+                        .HasDatabaseName("ix_quizzes_published_by");
+
                     b.HasIndex("SubjectId")
                         .HasDatabaseName("ix_quizzes_subject_id");
 
@@ -907,9 +914,11 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_quizzes_anchor_kind", "anchor_kind IN ('Class', 'Subject', 'Chapter', 'Topic', 'Subtopic')");
 
+                            t.HasCheckConstraint("ck_quizzes_publisher_not_author", "published_by IS NULL OR published_by <> created_by");
+
                             t.HasCheckConstraint("ck_quizzes_status", "status IN ('Draft', 'Published', 'Archived')");
 
-                            t.HasCheckConstraint("ck_quizzes_status_fields", "(status = 'Draft' AND archived_at IS NULL) OR (status = 'Published' AND published_at IS NOT NULL AND archived_at IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL)");
+                            t.HasCheckConstraint("ck_quizzes_status_fields", "(status = 'Draft' AND archived_at IS NULL AND published_by IS NULL) OR (status = 'Published' AND published_at IS NOT NULL AND published_by IS NOT NULL AND archived_at IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL AND published_by IS NULL)");
                         });
                 });
 
@@ -3161,6 +3170,12 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_quizzes_users_created_by");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("PublishedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_quizzes_users_published_by");
 
                     b.HasOne("LearningPlatform.Domain.Academic.Subject", null)
                         .WithMany()

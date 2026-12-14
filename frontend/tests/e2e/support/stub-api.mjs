@@ -1251,14 +1251,15 @@ async function control(req, res, url) {
       return send(res, 200, { id: content.seed(decodeURIComponent(id), spec) });
     }
     if (req.method === "POST" && what === "quizzes" && !roleName) {
-      // L5: a published quiz (optionally a free preview), like direct SQL.
+      // L5: a quiz of another administrator, like direct SQL: Published (optionally a free preview) or a Draft.
       const spec = (await readJson(req)) ?? {};
       if (
         !spec.anchorKind ||
         !spec.anchorId ||
         !spec.classId ||
         !Array.isArray(spec.translations) ||
-        !Array.isArray(spec.rules)
+        !Array.isArray(spec.rules) ||
+        (spec.status !== undefined && !["Draft", "Published"].includes(spec.status))
       )
         return problem(res, 400, "stub.invalid");
       return send(res, 200, { id: quizzes.seed(decodeURIComponent(id), spec) });

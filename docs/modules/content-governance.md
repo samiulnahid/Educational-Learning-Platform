@@ -278,8 +278,17 @@ Questions are never previews and have no files. The Student lesson reads stay Te
 
 **Quizzes (L5).** Schema `assessment`: `quizzes` (anchor, class, status, preview), `quiz_translations`, `quiz_rules`,
 `quiz_attempts`, `attempt_questions`. Permission `quiz.manage` (group `quiz`, delegable to AcademicAdmin only, OB-59);
-the preview designation needs `content.preview`. Audit: `assessment.quiz_created|updated|published|unpublished|
-archived|preview_set|preview_cleared` in the same transaction. The pool is the Published McqQuestion versions at or below
+the preview designation needs `content.preview`. Reviewer ≠ author (PR #14 review finding L-3, 2026-12-14): only the
+quiz's author edits its Draft (`403 assessment.quiz.author_only`); publishing is the review step and needs another
+`quiz.manage` holder, never the author, SuperAdmin included (`422 assessment.quiz.self_publish_forbidden`); the
+publisher of the current publication is `quizzes.published_by`: assigned only by Draft → Published and cleared only by
+unpublish or archive (trigger); `ck_quizzes_status_fields` requires it exactly while Published, so every republish
+assigns a new reviewer, even through a direct update of the API's granted columns; `ck_quizzes_publisher_not_author`
+(`published_by <> created_by`) enforces reviewer ≠ author in the database, as `ck_version_decisions_actor_not_author`
+does for content. Earlier publishers stay in the audit log (`quiz_published` actor; `publisherCleared` on
+`quiz_unpublished` and `quiz_archived`). Audit:
+`assessment.quiz_created|updated|published|unpublished|archived|preview_set|preview_cleared` in the same transaction
+(`quiz_published` carries the author's id; its actor is the reviewer). The pool is the Published McqQuestion versions at or below
 the anchor whose anchors are visible; rules with a difficulty are filled first, then the "any" rules; no item twice.
 
 **Concurrency and integrity.** Admin writes take the class advisory lock, then the quiz `FOR UPDATE`; starts take the

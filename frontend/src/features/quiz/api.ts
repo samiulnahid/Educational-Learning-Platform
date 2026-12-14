@@ -41,6 +41,8 @@ export const QUIZ_ERROR_CODES = [
   "assessment.quiz.title_required_language",
   "assessment.quiz.archived",
   "assessment.quiz.preview_not_published",
+  "assessment.quiz.author_only",
+  "assessment.quiz.self_publish_forbidden",
   "assessment.attempt.not_found",
   "assessment.attempt.already_submitted",
   "assessment.attempt.invalid_answer",

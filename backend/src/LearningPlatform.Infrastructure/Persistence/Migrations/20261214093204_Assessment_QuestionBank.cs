@@ -116,6 +116,7 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     published_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     archived_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    published_by = table.Column<Guid>(type: "uuid", nullable: true),
                     xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
                 },
                 constraints: table =>
@@ -124,7 +125,8 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     table.CheckConstraint("ck_quizzes_anchor_columns", "(anchor_kind = 'Class' AND subject_id IS NULL AND chapter_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Subject' AND subject_id IS NOT NULL AND chapter_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Chapter' AND chapter_id IS NOT NULL AND subject_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Topic' AND topic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND subtopic_id IS NULL) OR (anchor_kind = 'Subtopic' AND subtopic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND topic_id IS NULL)");
                     table.CheckConstraint("ck_quizzes_anchor_kind", "anchor_kind IN ('Class', 'Subject', 'Chapter', 'Topic', 'Subtopic')");
                     table.CheckConstraint("ck_quizzes_status", "status IN ('Draft', 'Published', 'Archived')");
-                    table.CheckConstraint("ck_quizzes_status_fields", "(status = 'Draft' AND archived_at IS NULL) OR (status = 'Published' AND published_at IS NOT NULL AND archived_at IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL)");
+                    table.CheckConstraint("ck_quizzes_publisher_not_author", "published_by IS NULL OR published_by <> created_by");
+                    table.CheckConstraint("ck_quizzes_status_fields", "(status = 'Draft' AND archived_at IS NULL AND published_by IS NULL) OR (status = 'Published' AND published_at IS NOT NULL AND published_by IS NOT NULL AND archived_at IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL AND published_by IS NULL)");
                     table.ForeignKey(
                         name: "fk_quizzes_chapters_chapter_id",
                         column: x => x.chapter_id,
@@ -163,6 +165,13 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     table.ForeignKey(
                         name: "fk_quizzes_users_created_by",
                         column: x => x.created_by,
+                        principalSchema: "identity",
+                        principalTable: "users",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "fk_quizzes_users_published_by",
+                        column: x => x.published_by,
                         principalSchema: "identity",
                         principalTable: "users",
                         principalColumn: "id",
@@ -459,6 +468,12 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                 schema: "assessment",
                 table: "quizzes",
                 column: "created_by");
+
+            migrationBuilder.CreateIndex(
+                name: "ix_quizzes_published_by",
+                schema: "assessment",
+                table: "quizzes",
+                column: "published_by");
 
             migrationBuilder.CreateIndex(
                 name: "ix_quizzes_subject_id",

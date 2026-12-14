@@ -5174,7 +5174,10 @@ export interface paths {
                 };
             };
         };
-        /** Replaces the texts and rules of a Draft quiz (`422 assessment.quiz.not_editable` otherwise). */
+        /**
+         * Replaces the texts and rules of a Draft quiz (`422 assessment.quiz.not_editable` otherwise). Only the quiz's
+         *     author: anyone else, SuperAdmin included, receives `403 assessment.quiz.author_only`.
+         */
         put: {
             parameters: {
                 query?: never;
@@ -5265,7 +5268,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Publishes a Draft: the anchor must be publishable, a title must exist in the platform default language and the
+         * Publishes a Draft: the review step. The caller must be a different `quiz.manage` holder than the quiz's author;
+         *     the author, SuperAdmin included, receives `422 assessment.quiz.self_publish_forbidden`. The caller is recorded
+         *     as the quiz's publisher (`publishedBy`) until it is unpublished or archived, so every republish needs a
+         *     reviewer again. The anchor must be publishable, a title must exist in the platform default language and the
          *     published question pool must fill the rules now (`422 assessment.quiz.not_enough_questions`).
          */
         post: {
@@ -5356,7 +5362,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Returns a Published quiz to Draft (its preview designation is cleared; submitted results stay). */
+        /** Returns a Published quiz to Draft (its preview designation and its publisher are cleared; submitted results stay). */
         post: {
             parameters: {
                 query?: never;
@@ -5445,7 +5451,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Archives the quiz (final; its attempts and results stay). */
+        /** Archives the quiz (final; its publisher is cleared; its attempts and results stay). */
         post: {
             parameters: {
                 query?: never;
@@ -8784,6 +8790,10 @@ export interface components {
             position: number;
             optionIds: string[];
         };
+        /**
+         * @description A quiz for administrators. `CreatedBy` is its author (the only one who edits its Draft); `PublishedBy` is
+         *     the different administrator who approved the current publication: set only while the quiz is Published.
+         */
         "LearningPlatform.Contracts.Assessment.QuizResponse": {
             /** Format: uuid */
             id: string;
@@ -8798,10 +8808,14 @@ export interface components {
             rules: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizRuleResponse"][];
             /** Format: int32 */
             questionCount: number;
+            /** Format: uuid */
+            createdBy: string;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             publishedAt?: string | null;
+            /** Format: uuid */
+            publishedBy?: string | null;
             version: string;
         };
         /** @description One selection rule: `QuestionCount` published questions of a difficulty (any when null) at or below the anchor. */

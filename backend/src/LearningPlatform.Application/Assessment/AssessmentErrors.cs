@@ -13,6 +13,8 @@ public static class AssessmentErrorCodes
     public const string QuizTitleRequiredLanguage = "assessment.quiz.title_required_language";
     public const string QuizArchived = "assessment.quiz.archived";
     public const string QuizPreviewNotPublished = "assessment.quiz.preview_not_published";
+    public const string QuizAuthorOnly = "assessment.quiz.author_only";
+    public const string QuizSelfPublishForbidden = "assessment.quiz.self_publish_forbidden";
     public const string AttemptNotFound = "assessment.attempt.not_found";
     public const string AttemptAlreadySubmitted = "assessment.attempt.already_submitted";
     public const string AttemptInvalidAnswer = "assessment.attempt.invalid_answer";
@@ -30,6 +32,8 @@ public static class AssessmentErrors
     public static readonly Error QuizTitleRequiredLanguage = Error.BusinessRule(AssessmentErrorCodes.QuizTitleRequiredLanguage, "The quiz needs a title in the platform default language.");
     public static readonly Error QuizArchived = Error.BusinessRule(AssessmentErrorCodes.QuizArchived, "The quiz is archived.");
     public static readonly Error QuizPreviewNotPublished = Error.BusinessRule(AssessmentErrorCodes.QuizPreviewNotPublished, "Only a published quiz can be a free preview.");
+    public static readonly Error QuizAuthorOnly = Error.Forbidden(AssessmentErrorCodes.QuizAuthorOnly, "Only the quiz's author can edit its Draft.");
+    public static readonly Error QuizSelfPublishForbidden = Error.BusinessRule(AssessmentErrorCodes.QuizSelfPublishForbidden, "An author cannot publish their own quiz. Another administrator must review and publish it.");
     public static readonly Error AttemptNotFound = Error.NotFound(AssessmentErrorCodes.AttemptNotFound, "The quiz attempt was not found.");
     public static readonly Error AttemptAlreadySubmitted = Error.Conflict(AssessmentErrorCodes.AttemptAlreadySubmitted, "This attempt has already been submitted.");
     public static readonly Error AttemptInvalidAnswer = Error.Validation(AssessmentErrorCodes.AttemptInvalidAnswer, "An answer names a question or an option that is not part of this attempt.");

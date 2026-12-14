@@ -50,9 +50,10 @@ type Message = { tone: "success" | "error"; text: string };
 
 /**
  * Admin › the practice quizzes of one anchor (L5): each quiz's rules (questions per difficulty, with how many published
- * questions match now), its state and the actions the caller is offered — `quiz.manage` creates, edits Drafts,
- * publishes, unpublishes and archives; `content.preview` sets or clears the free-preview designation of a Published
- * quiz. The API decides every request (the publish check included) and explains every refusal.
+ * questions match now), its state and the actions the caller is offered — `quiz.manage` creates, edits its own Drafts,
+ * publishes other administrators' Drafts (reviewer ≠ author), unpublishes and archives; `content.preview` sets or clears
+ * the free-preview designation of a Published quiz. The API decides every request (the publish check included) and
+ * explains every refusal.
  */
 export function AnchorQuizzes({
   anchorKind,
@@ -212,6 +213,7 @@ function QuizCard({
   const tContent = useTranslations("content");
   const locale = useLocale() as Locale;
   const [editing, setEditing] = useState<{ token: string; form: QuizFormValues }>();
+  const mine = quiz.createdBy === abilities.userId;
   const update = useUpdateQuiz();
   const action = useQuizAction();
   const preview = useSetQuizPreview();
@@ -281,7 +283,8 @@ function QuizCard({
         />
       ) : (
         <div className="flex flex-wrap gap-2" role="group" aria-label={t("admin.actions")}>
-          {abilities.canManageQuizzes && quiz.status === "Draft" ? (
+          {/* The API's rules (QuizHandlers): only the author edits a Draft; only another administrator publishes it. */}
+          {abilities.canManageQuizzes && quiz.status === "Draft" && mine ? (
             <>
               <Button
                 type="button"
@@ -293,15 +296,20 @@ function QuizCard({
               >
                 {t("admin.edit")}
               </Button>
-              <ConfirmButton
-                label={t("admin.publish")}
-                title={t("confirm.publishTitle")}
-                description={t("confirm.publishDescription")}
-                confirmLabel={t("admin.publish")}
-                disabled={busy}
-                onConfirm={() => run("publish")}
-              />
+              <p className="basis-full text-sm text-muted-foreground">
+                {t("admin.reviewRequired")}
+              </p>
             </>
+          ) : null}
+          {abilities.canManageQuizzes && quiz.status === "Draft" && !mine ? (
+            <ConfirmButton
+              label={t("admin.publish")}
+              title={t("confirm.publishTitle")}
+              description={t("confirm.publishDescription")}
+              confirmLabel={t("admin.publish")}
+              disabled={busy}
+              onConfirm={() => run("publish")}
+            />
           ) : null}
           {abilities.canManageQuizzes && quiz.status === "Published" ? (
             <ConfirmButton

@@ -8,7 +8,9 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations;
 /// while their version is a Draft; a version is submitted only with a complete question (2–8 options, one correct at
 /// least, every option text in the required language). So a submitted version's key never changes (OB-42).</item>
 /// <item>A quiz's class is its anchor's class; its texts and rules change only while it is a Draft; the status changes
-/// are whitelisted; Archived is final; only a Published quiz is a preview; nothing is deleted.</item>
+/// are whitelisted; Archived is final; only a Published quiz is a preview; its publisher is assigned only by publishing,
+/// is never its author (<c>ck_quizzes_publisher_not_author</c>, reviewer ≠ author) and is held exactly while the quiz is
+/// Published (cleared by unpublish and archive); nothing is deleted.</item>
 /// <item>An attempt starts InProgress on a Published quiz of its class; its questions pin a Published McqQuestion
 /// version of the same class with a permutation of that version's options; each answer is written once, only while the
 /// attempt is InProgress; it is submitted once, with every question answered and the matching correct count; a
@@ -104,7 +106,7 @@ internal static class AssessmentQuestionBankSql
 
         CREATE FUNCTION assessment.quizzes_before_insert() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
-            IF NEW.status <> 'Draft' OR NEW.is_preview OR NEW.published_at IS NOT NULL OR NEW.archived_at IS NOT NULL THEN
+            IF NEW.status <> 'Draft' OR NEW.is_preview OR NEW.published_at IS NOT NULL OR NEW.published_by IS NOT NULL OR NEW.archived_at IS NOT NULL THEN
                 RAISE EXCEPTION 'assessment.quizzes: a new quiz is an unpublished Draft' USING ERRCODE = 'check_violation';
             END IF;
             IF content.anchor_class_id(NEW.anchor_kind, NEW.subject_id, NEW.chapter_id, NEW.topic_id, NEW.subtopic_id, NEW.class_id)
@@ -118,8 +120,8 @@ internal static class AssessmentQuestionBankSql
 
         CREATE FUNCTION assessment.quizzes_before_update() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
-            IF (to_jsonb(NEW) - ARRAY['status', 'is_preview', 'updated_at', 'published_at', 'archived_at'])
-               IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['status', 'is_preview', 'updated_at', 'published_at', 'archived_at']) THEN
+            IF (to_jsonb(NEW) - ARRAY['status', 'is_preview', 'updated_at', 'published_at', 'published_by', 'archived_at'])
+               IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['status', 'is_preview', 'updated_at', 'published_at', 'published_by', 'archived_at']) THEN
                 RAISE EXCEPTION 'assessment.quizzes: the anchor, class and creation are immutable' USING ERRCODE = 'check_violation';
             END IF;
             IF OLD.status = 'Archived' THEN
@@ -128,6 +130,14 @@ internal static class AssessmentQuestionBankSql
             IF NEW.status IS DISTINCT FROM OLD.status AND (OLD.status || '>' || NEW.status) NOT IN
                ('Draft>Published', 'Published>Draft', 'Draft>Archived', 'Published>Archived') THEN
                 RAISE EXCEPTION 'assessment.quizzes: % to % is not a valid change', OLD.status, NEW.status USING ERRCODE = 'check_violation';
+            END IF;
+            -- The publisher (reviewer) is assigned only by publishing (ck_quizzes_publisher_not_author keeps it different from
+            -- the author) and cleared only by leaving Published (unpublish or archive); ck_quizzes_status_fields requires it
+            -- exactly while Published, so a republish always assigns a new reviewer.
+            IF NEW.published_by IS DISTINCT FROM OLD.published_by
+               AND NOT (OLD.status = 'Draft' AND NEW.status = 'Published')
+               AND NOT (OLD.status = 'Published' AND NEW.status IN ('Draft', 'Archived') AND NEW.published_by IS NULL) THEN
+                RAISE EXCEPTION 'assessment.quizzes: published_by is set only by publishing and cleared only by leaving Published' USING ERRCODE = 'check_violation';
             END IF;
             IF NEW.archived_at IS DISTINCT FROM OLD.archived_at AND NEW.status <> 'Archived' THEN
                 RAISE EXCEPTION 'assessment.quizzes: archived_at is set only by archiving' USING ERRCODE = 'check_violation';

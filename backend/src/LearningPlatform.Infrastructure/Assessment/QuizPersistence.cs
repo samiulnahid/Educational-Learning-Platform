@@ -66,20 +66,26 @@ internal sealed class QuizRepository(AppDbContext db) : IQuizRepository
             $"UPDATE assessment.quizzes SET updated_at = {at} WHERE id = {quizId} AND status = 'Draft'", cancellationToken), "touch quiz");
     }
 
+    public Task PublishAsync(Guid quizId, Guid publishedBy, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        RequireTransaction();
+        return ExpectOneAsync(db.Database.ExecuteSqlAsync(
+            $"UPDATE assessment.quizzes SET status = 'Published', published_at = {at}, published_by = {publishedBy}, updated_at = {at} WHERE id = {quizId} AND status = 'Draft'",
+            cancellationToken), "publish quiz");
+    }
+
     public async Task SetStatusAsync(Guid quizId, QuizStatus from, QuizStatus to, DateTimeOffset at, CancellationToken cancellationToken = default)
     {
         RequireTransaction();
         var fromName = from.ToString();
         var task = to switch
         {
-            QuizStatus.Published => db.Database.ExecuteSqlAsync(
-                $"UPDATE assessment.quizzes SET status = 'Published', published_at = {at}, updated_at = {at} WHERE id = {quizId} AND status = {fromName}",
-                cancellationToken),
+            QuizStatus.Published => throw new ArgumentException("Publishing records its reviewer: use PublishAsync.", nameof(to)),
             QuizStatus.Archived => db.Database.ExecuteSqlAsync(
-                $"UPDATE assessment.quizzes SET status = 'Archived', archived_at = {at}, is_preview = false, updated_at = {at} WHERE id = {quizId} AND status = {fromName}",
+                $"UPDATE assessment.quizzes SET status = 'Archived', archived_at = {at}, is_preview = false, published_by = NULL, updated_at = {at} WHERE id = {quizId} AND status = {fromName}",
                 cancellationToken),
             _ => db.Database.ExecuteSqlAsync(
-                $"UPDATE assessment.quizzes SET status = 'Draft', is_preview = false, updated_at = {at} WHERE id = {quizId} AND status = {fromName}",
+                $"UPDATE assessment.quizzes SET status = 'Draft', is_preview = false, published_by = NULL, updated_at = {at} WHERE id = {quizId} AND status = {fromName}",
                 cancellationToken),
         };
         await ExpectOneAsync(task, "set quiz status");
@@ -217,6 +223,7 @@ internal static class QuizReads
             quiz.CreatedBy,
             quiz.CreatedAt,
             quiz.PublishedAt,
+            quiz.PublishedBy,
             quiz.Version,
             texts[quiz.Id].OrderBy(text => text.LanguageCode, StringComparer.Ordinal)
                 .Select(text => new QuizText(text.LanguageCode, text.Title, text.Description)).ToArray(),

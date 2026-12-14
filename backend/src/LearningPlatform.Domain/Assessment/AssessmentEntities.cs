@@ -57,6 +57,13 @@ public sealed class Quiz
 
     public DateTimeOffset? PublishedAt { get; private set; }
 
+    /// <summary>
+    /// Who approved the current publication (Draft → Published): never its author (reviewer ≠ author, SuperAdmin
+    /// included; the database checks it). Set exactly while the quiz is Published: unpublish and archive clear it, so a
+    /// republish records a newly assigned reviewer. Earlier approvals stay in the audit log.
+    /// </summary>
+    public Guid? PublishedBy { get; private set; }
+
     public DateTimeOffset? ArchivedAt { get; private set; }
 
     /// <summary>Optimistic concurrency token: PostgreSQL's <c>xmin</c>.</summary>

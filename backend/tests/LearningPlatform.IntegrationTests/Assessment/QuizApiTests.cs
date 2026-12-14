@@ -15,7 +15,8 @@ namespace LearningPlatform.IntegrationTests.Assessment;
 
 /// <summary>
 /// L5 practice quizzes (owner decisions of 2026-12-14) through the real API against a DISPOSABLE database: the admin
-/// lifecycle (quiz.manage, Draft-only edits, publish checks, unpublish, archive, preview with content.preview, audit),
+/// lifecycle (quiz.manage, Draft-only edits by the author, publish by another quiz manager (reviewer ≠ author), publish
+/// checks, unpublish, archive, preview with content.preview, audit),
 /// the Student side (approved class first, entitlement or preview second; never the key before submission), randomized
 /// selection from the published pool, one InProgress attempt per Student and quiz under concurrent starts, grading once
 /// under concurrent submits, and historical attempts that keep their exact question versions after a key correction.
@@ -40,10 +41,10 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
         Assert.Equal(("Draft", false, 2, 0), (quiz.Status, quiz.IsPreview, quiz.QuestionCount, quiz.Rules[0].Available));
 
         // Not enough published questions: refused, nothing changes.
-        await AssertProblemAsync(await ActionAsync(author, quiz, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizNotEnoughQuestions);
+        await AssertProblemAsync(await ActionAsync(reviewer, quiz, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizNotEnoughQuestions);
         await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Subject", subject, $"Q1 {Guid.NewGuid()}", difficulty: "Easy"));
         await _kit.CreateQuestionAsync(author, "Subject", subject, $"Draft only {Guid.NewGuid()}"); // a Draft is never in the pool
-        await AssertProblemAsync(await ActionAsync(author, quiz, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizNotEnoughQuestions);
+        await AssertProblemAsync(await ActionAsync(reviewer, quiz, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizNotEnoughQuestions);
         // A question below the anchor counts (a chapter of the subject).
         var chapter = _kit.PublishedChapter(subject);
         await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Chapter", chapter, $"Q2 {Guid.NewGuid()}", difficulty: "Hard"));
@@ -53,7 +54,7 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
             new UpdateQuizRequest(quiz.Version, [new(_kit.DefaultLanguage, "Practice set", "Two questions")], [new("Hard", 1), new(null, 1)])));
         Assert.Equal([(1, "Hard", 1, 1), (2, (string?)null, 1, 2)], quiz.Rules.Select(rule => (rule.Position, rule.Difficulty, rule.QuestionCount, rule.Available)));
 
-        var published = await ReadAsync<QuizResponse>(await ActionAsync(author, quiz, "publish"));
+        var published = await ReadAsync<QuizResponse>(await ActionAsync(reviewer, quiz, "publish"));
         Assert.Equal("Published", published.Status);
         Assert.NotNull(published.PublishedAt);
         // A Published quiz is not edited; a stale token is refused.
@@ -66,7 +67,7 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
         Assert.Equal(("Draft", false), (unpublished.Status, unpublished.IsPreview));
         var archived = await ReadAsync<QuizResponse>(await ActionAsync(author, unpublished, "archive"));
         Assert.Equal("Archived", archived.Status);
-        await AssertProblemAsync(await ActionAsync(author, archived, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizArchived);
+        await AssertProblemAsync(await ActionAsync(reviewer, archived, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizArchived);
         Assert.Contains("an Archived quiz is final", _kit.DbError($"UPDATE assessment.quizzes SET status = 'Draft' WHERE id = '{quiz.Id}'"), StringComparison.Ordinal);
         Assert.Contains("is not allowed", _kit.DbError($"DELETE FROM assessment.quizzes WHERE id = '{quiz.Id}'"), StringComparison.Ordinal);
 
@@ -83,14 +84,14 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
         await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Subject", subject, $"Q {Guid.NewGuid()}"));
         var otherOnly = await ReadAsync<QuizResponse>(await Api.SendAsync(HttpMethod.Post, Quizzes, author,
             new CreateQuizRequest("Subject", subject, [new(_kit.OtherLanguage, "Only other", null)], [new(null, 1)])), HttpStatusCode.Created);
-        await AssertProblemAsync(await ActionAsync(author, otherOnly, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizTitleRequiredLanguage);
+        await AssertProblemAsync(await ActionAsync(reviewer, otherOnly, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizTitleRequiredLanguage);
 
         var hidden = _kit.PublishedSubject(Class6);
         var onHidden = await CreateQuizAsync(author, "Subject", hidden, "Hidden", (null, 1));
         Api.Db.Execute($"UPDATE academic.subjects SET status = 'Archived' WHERE id = '{hidden}'");
-        await AssertProblemAsync(await ActionAsync(author, onHidden, "publish"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.AnchorNotPublished);
+        await AssertProblemAsync(await ActionAsync(reviewer, onHidden, "publish"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.AnchorNotPublished);
 
-        var good = await ReadAsync<QuizResponse>(await ActionAsync(author, await CreateQuizAsync(author, "Subject", subject, "Good", (null, 1)), "publish"));
+        var good = await ReadAsync<QuizResponse>(await ActionAsync(reviewer, await CreateQuizAsync(author, "Subject", subject, "Good", (null, 1)), "publish"));
         Assert.Contains("only while the quiz is a Draft", _kit.DbError($"UPDATE assessment.quiz_translations SET title = 'x' WHERE quiz_id = '{good.Id}'"), StringComparison.Ordinal);
         Assert.Contains("only while the quiz is a Draft", _kit.DbError($"DELETE FROM assessment.quiz_rules WHERE quiz_id = '{good.Id}'"), StringComparison.Ordinal);
     }
@@ -101,7 +102,7 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
         var (author, reviewer) = await _kit.TwoAdminsAsync(Class6);
         var subject = _kit.PublishedSubject(Class6);
         await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Subject", subject, $"Q {Guid.NewGuid()}"));
-        var quiz = await ReadAsync<QuizResponse>(await ActionAsync(author, await CreateQuizAsync(author, "Subject", subject, "Scoped", (null, 1)), "publish"));
+        var quiz = await ReadAsync<QuizResponse>(await ActionAsync(reviewer, await CreateQuizAsync(author, "Subject", subject, "Scoped", (null, 1)), "publish"));
         var outsider = await _kit.AdminAsync(Class9);
         await AssertProblemAsync(await Api.SendAsync(HttpMethod.Get, $"{Quizzes}/{quiz.Id}", outsider), HttpStatusCode.NotFound, AssessmentErrorCodes.QuizNotFound);
         await AssertProblemAsync(await ActionAsync(outsider, quiz, "unpublish"), HttpStatusCode.NotFound, AssessmentErrorCodes.QuizNotFound);
@@ -134,11 +135,120 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
     }
 
     [Fact]
+    public async Task Quiz_ReviewerIsNeverTheAuthor_AnotherQuizManagerPublishes_EditsAreTheAuthors_DatabaseEnforcesIt()
+    {
+        var (author, reviewer) = await _kit.TwoAdminsAsync(Class6);
+        var subject = _kit.PublishedSubject(Class6);
+        await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Subject", subject, $"Q {Guid.NewGuid()}"));
+        var quiz = await CreateQuizAsync(author, "Subject", subject, "Reviewed", (null, 1));
+        Assert.Equal((author.UserId, (Guid?)null), (quiz.CreatedBy, quiz.PublishedBy));
+
+        // The author holds quiz.manage but never publishes their own quiz: refused before anything else, nothing changes.
+        await AssertProblemAsync(await ActionAsync(author, quiz, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizSelfPublishForbidden);
+        var unchanged = await GetQuizAsync(author, quiz.Id);
+        Assert.Equal(("Draft", quiz.Version), (unchanged.Status, unchanged.Version));
+        // The Draft is the author's: another quiz manager does not rewrite it (and then approve their own rules).
+        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Put, $"{Quizzes}/{quiz.Id}", reviewer,
+            new UpdateQuizRequest(quiz.Version, [new(_kit.DefaultLanguage, "Rewritten", null)], [new(null, 1)])), HttpStatusCode.Forbidden, AssessmentErrorCodes.QuizAuthorOnly);
+
+        // A different quiz manager reviews and publishes it; the approval is recorded and audited under the reviewer.
+        var published = await ReadAsync<QuizResponse>(await ActionAsync(reviewer, quiz, "publish"));
+        Assert.Equal(("Published", author.UserId, (Guid?)reviewer.UserId), (published.Status, published.CreatedBy, published.PublishedBy));
+        Assert.Equal([$"{reviewer.UserId}|{author.UserId}"], Api.Db.Column(
+            $"SELECT actor_user_id::text || '|' || (changes ->> 'authorId') FROM audit.audit_logs WHERE entity_id = '{quiz.Id}' AND action = 'assessment.quiz_published'"));
+
+        // Unpublished, the author edits the Draft again; a republish needs a reviewer again.
+        var draft = await ReadAsync<QuizResponse>(await ActionAsync(author, published, "unpublish"));
+        draft = await ReadAsync<QuizResponse>(await Api.SendAsync(HttpMethod.Put, $"{Quizzes}/{quiz.Id}", author,
+            new UpdateQuizRequest(draft.Version, [new(_kit.DefaultLanguage, "Reviewed again", null)], [new(null, 1)])));
+        await AssertProblemAsync(await ActionAsync(author, draft, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizSelfPublishForbidden);
+        Assert.Equal("Published", (await ReadAsync<QuizResponse>(await ActionAsync(reviewer, draft, "publish"))).Status);
+
+        // SuperAdmin is bound too (it holds every permission implicitly).
+        var superAdmin = await TestSessions.CreateAsync(factory);
+        var own = await CreateQuizAsync(superAdmin, "Subject", subject, "SuperAdmin's", (null, 1));
+        await AssertProblemAsync(await ActionAsync(superAdmin, own, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizSelfPublishForbidden);
+        Assert.Equal((Guid?)author.UserId, (await ReadAsync<QuizResponse>(await ActionAsync(author, own, "publish"))).PublishedBy);
+
+        // The database refuses a self-approval, a publish without a publisher and a publisher changed outside publishing.
+        var other = await CreateQuizAsync(author, "Subject", subject, "Direct", (null, 1));
+        Assert.Contains("ck_quizzes_publisher_not_author", _kit.DbError(
+            $"UPDATE assessment.quizzes SET status = 'Published', published_at = now(), published_by = created_by WHERE id = '{other.Id}'"), StringComparison.Ordinal);
+        Assert.Contains("ck_quizzes_status_fields", _kit.DbError(
+            $"UPDATE assessment.quizzes SET status = 'Published', published_at = now() WHERE id = '{other.Id}'"), StringComparison.Ordinal);
+        Assert.Contains("set only by publishing", _kit.DbError(
+            $"UPDATE assessment.quizzes SET published_by = '{superAdmin.UserId}' WHERE id = '{quiz.Id}'"), StringComparison.Ordinal);
+
+        // Unauthorized callers are still refused before any reviewer rule: outside the class, Students, no quiz.manage.
+        var outsider = await _kit.AdminAsync(Class9);
+        await AssertProblemAsync(await ActionAsync(outsider, other, "publish"), HttpStatusCode.NotFound, AssessmentErrorCodes.QuizNotFound);
+        var student = await _kit.StudentAsync(Class6);
+        await AssertProblemAsync(await ActionAsync(student, other, "publish"), HttpStatusCode.Forbidden, "auth.forbidden");
+        _kit.ResetPermissions();
+        _kit.GrantAcademicAdmin(Permissions.ContentPreview, Permissions.ContentReview);
+        await AssertProblemAsync(await ActionAsync(reviewer, other, "publish"), HttpStatusCode.Forbidden, "auth.forbidden");
+        Assert.Equal("Draft", Api.Db.Single($"SELECT status FROM assessment.quizzes WHERE id = '{other.Id}'"));
+    }
+
+    [Fact]
+    public async Task Quiz_UnpublishAndArchiveClearThePublisher_ARepublishRecordsANewIndependentReviewer_TheDatabaseRequiresIt()
+    {
+        var (author, reviewer) = await _kit.TwoAdminsAsync(Class6);
+        var secondReviewer = await _kit.AdminAsync(Class6); // a third quiz manager (the role's grants)
+        var subject = _kit.PublishedSubject(Class6);
+        await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Subject", subject, $"Q {Guid.NewGuid()}"));
+        var quiz = await CreateQuizAsync(author, "Subject", subject, "Lifecycle", (null, 1));
+        string Publisher() => Api.Db.Single($"SELECT coalesce(published_by::text, '-') FROM assessment.quizzes WHERE id = '{quiz.Id}'");
+
+        // Publish: the reviewer is the current publisher.
+        var first = await ReadAsync<QuizResponse>(await ActionAsync(reviewer, quiz, "publish"));
+        Assert.Equal((Guid?)reviewer.UserId, first.PublishedBy);
+        Assert.Equal(reviewer.UserId.ToString(), Publisher());
+
+        // Unpublish: the publisher is cleared (the audit event keeps who it was).
+        var draft = await ReadAsync<QuizResponse>(await ActionAsync(reviewer, first, "unpublish"));
+        Assert.Equal(("Draft", (Guid?)null), (draft.Status, draft.PublishedBy));
+        Assert.Equal("-", Publisher());
+
+        // A direct republish with only the columns the API may update (status, published_at, updated_at) cannot reuse the
+        // previous approval: the database requires a newly assigned publisher; and never the author.
+        Assert.Contains("ck_quizzes_status_fields", _kit.DbError(
+            $"UPDATE assessment.quizzes SET status = 'Published', published_at = now(), updated_at = now() WHERE id = '{quiz.Id}'"), StringComparison.Ordinal);
+        Assert.Contains("ck_quizzes_publisher_not_author", _kit.DbError(
+            $"UPDATE assessment.quizzes SET status = 'Published', published_at = now(), published_by = created_by WHERE id = '{quiz.Id}'"), StringComparison.Ordinal);
+        // A Draft never holds a publisher.
+        Assert.Contains("set only by publishing", _kit.DbError(
+            $"UPDATE assessment.quizzes SET published_by = '{reviewer.UserId}' WHERE id = '{quiz.Id}'"), StringComparison.Ordinal);
+
+        // The author still cannot republish; a new independent reviewer does and is recorded.
+        await AssertProblemAsync(await ActionAsync(author, draft, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizSelfPublishForbidden);
+        var again = await ReadAsync<QuizResponse>(await ActionAsync(secondReviewer, draft, "publish"));
+        Assert.Equal(("Published", (Guid?)secondReviewer.UserId), (again.Status, again.PublishedBy));
+        Assert.Equal(secondReviewer.UserId.ToString(), Publisher());
+        // While Published the publisher is neither cleared nor replaced outside the lifecycle.
+        Assert.Contains("set only by publishing", _kit.DbError(
+            $"UPDATE assessment.quizzes SET published_by = NULL WHERE id = '{quiz.Id}'"), StringComparison.Ordinal);
+        Assert.Contains("set only by publishing", _kit.DbError(
+            $"UPDATE assessment.quizzes SET published_by = '{reviewer.UserId}' WHERE id = '{quiz.Id}'"), StringComparison.Ordinal);
+
+        // Archive clears it too.
+        var archived = await ReadAsync<QuizResponse>(await ActionAsync(reviewer, again, "archive"));
+        Assert.Equal(("Archived", (Guid?)null), (archived.Status, archived.PublishedBy));
+        Assert.Equal("-", Publisher());
+
+        // The audit history keeps every approval and every cleared publisher.
+        Assert.Equal([reviewer.UserId.ToString(), secondReviewer.UserId.ToString()], Api.Db.Column(
+            $"SELECT actor_user_id::text FROM audit.audit_logs WHERE entity_id = '{quiz.Id}' AND action = 'assessment.quiz_published' ORDER BY occurred_at, id"));
+        Assert.Equal([reviewer.UserId.ToString(), secondReviewer.UserId.ToString()], Api.Db.Column(
+            $"SELECT changes ->> 'publisherCleared' FROM audit.audit_logs WHERE entity_id = '{quiz.Id}' AND action IN ('assessment.quiz_unpublished', 'assessment.quiz_archived') ORDER BY occurred_at, id"));
+    }
+
+    [Fact]
     public async Task Student_ALockedQuizIs403_APreviewOrAnEntitlementOpensIt_OtherClassesAre404()
     {
         var (author, reviewer, subject) = await PoolAsync(Class6, 3);
-        var locked = await PublishedQuizAsync(author, subject, "Locked", (null, 2));
-        var preview = await SetPreviewAsync(author, await PublishedQuizAsync(author, subject, "Free", (null, 2)), true);
+        var locked = await PublishedQuizAsync(author, reviewer, subject, "Locked", (null, 2));
+        var preview = await SetPreviewAsync(author, await PublishedQuizAsync(author, reviewer, subject, "Free", (null, 2)), true);
         await CreateQuizAsync(author, "Subject", subject, "Draft quiz", (null, 1));
         var student = await _kit.StudentAsync(Class6);
         var other = await _kit.StudentAsync(Class9);
@@ -163,7 +273,6 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
         var attempt = await StartAsync(student, preview.Id);
         await ActionAsync(author, await GetQuizAsync(author, preview.Id), "unpublish");
         await AssertProblemAsync(await Api.SendAsync(HttpMethod.Get, $"{Mine}/quiz-attempts/{attempt.Id}", student), HttpStatusCode.NotFound, AssessmentErrorCodes.AttemptNotFound);
-        _ = reviewer;
     }
 
     [Fact]
@@ -172,7 +281,7 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
         var (author, reviewer, subject) = await PoolAsync(Class6, 0);
         var single = await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Subject", subject, $"Single {Guid.NewGuid()}", correct: [2], optionCount: 4));
         var multiple = await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Subject", subject, $"Multiple {Guid.NewGuid()}", correct: [0, 1], optionCount: 3));
-        var quiz = await SetPreviewAsync(author, await PublishedQuizAsync(author, subject, "Graded", (null, 2)), true);
+        var quiz = await SetPreviewAsync(author, await PublishedQuizAsync(author, reviewer, subject, "Graded", (null, 2)), true);
         var student = await _kit.StudentAsync(Class6);
 
         using var started = await StartRawAsync(student, quiz.Id);
@@ -224,8 +333,8 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
     [Fact]
     public async Task Attempt_ConcurrentStartsMakeOneAttempt_ConcurrentSubmitsGradeOnce()
     {
-        var (author, _, subject) = await PoolAsync(Class6, 3);
-        var quiz = await SetPreviewAsync(author, await PublishedQuizAsync(author, subject, "Concurrent", (null, 3)), true);
+        var (author, reviewer, subject) = await PoolAsync(Class6, 3);
+        var quiz = await SetPreviewAsync(author, await PublishedQuizAsync(author, reviewer, subject, "Concurrent", (null, 3)), true);
         var student = await _kit.StudentAsync(Class6);
 
         var starts = await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ => await StartAsync(student, quiz.Id)));
@@ -257,7 +366,7 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
             questions.Add(await _kit.PublishAsync(author, reviewer, await _kit.CreateQuestionAsync(author, "Subject", subject, $"Pool {index} {Guid.NewGuid()}", correct: [0], optionCount: 4)));
         }
 
-        var quiz = await SetPreviewAsync(author, await PublishedQuizAsync(author, subject, "Random", (null, 3)), true);
+        var quiz = await SetPreviewAsync(author, await PublishedQuizAsync(author, reviewer, subject, "Random", (null, 3)), true);
         var orders = new HashSet<string>();
         var picked = new HashSet<Guid>();
         ContentItemDetailResponse? corrected = null;
@@ -318,8 +427,8 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
 
         var quiz = await CreateQuizAsync(author, "Subject", subject, "Easy only", ("Easy", 2));
         Assert.Equal(1, quiz.Rules.Single().Available);
-        await AssertProblemAsync(await ActionAsync(author, quiz, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizNotEnoughQuestions);
-        var one = await ReadAsync<QuizResponse>(await ActionAsync(author, await CreateQuizAsync(author, "Subject", subject, "Easy one", ("Easy", 1)), "publish"));
+        await AssertProblemAsync(await ActionAsync(reviewer, quiz, "publish"), HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizNotEnoughQuestions);
+        var one = await ReadAsync<QuizResponse>(await ActionAsync(reviewer, await CreateQuizAsync(author, "Subject", subject, "Easy one", ("Easy", 1)), "publish"));
         var student = await _kit.StudentAsync(Class6);
         factory.Entitlements.Grant(student.UserId, Class6);
         var attempt = await StartAsync(student, one.Id);
@@ -346,8 +455,10 @@ public sealed class QuizApiTests(StudentContentApiFactory factory) : IClassFixtu
             new CreateQuizRequest(kind, anchor, [new(_kit.DefaultLanguage, title, null)], rules.Select(rule => new QuizRuleInput(rule.Difficulty, rule.Count)).ToList())),
             HttpStatusCode.Created);
 
-    private async Task<QuizResponse> PublishedQuizAsync(TestSessions.SignedIn caller, Guid subject, string title, params (string? Difficulty, int Count)[] rules) =>
-        await ReadAsync<QuizResponse>(await ActionAsync(caller, await CreateQuizAsync(caller, "Subject", subject, title, rules), "publish"));
+    /// <summary>Created by the author, published by the reviewer (reviewer ≠ author).</summary>
+    private async Task<QuizResponse> PublishedQuizAsync(
+        TestSessions.SignedIn author, TestSessions.SignedIn reviewer, Guid subject, string title, params (string? Difficulty, int Count)[] rules) =>
+        await ReadAsync<QuizResponse>(await ActionAsync(reviewer, await CreateQuizAsync(author, "Subject", subject, title, rules), "publish"));
 
     private async Task<QuizResponse> GetQuizAsync(TestSessions.SignedIn caller, Guid quizId) =>
         await ReadAsync<QuizResponse>(await Api.SendAsync(HttpMethod.Get, $"{Quizzes}/{quizId}", caller));

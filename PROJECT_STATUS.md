@@ -442,6 +442,19 @@ grants: `backend-architecture.md` (L4/L5 note after §8.1.15).
   passed, 20 failed, 8 skipped; the 4 genuine L4/L5 failures (spec locators and an expected 422) were fixed and
   `quiz.spec.ts` passes 12 of 12; every other failing spec passed on rerun except `i18n.spec.ts:72` (SEO x-default),
   which already failed in the C.2 runs and is unrelated to L4/L5.
+- **Review correction L-3 (2026-12-14, PR #14, uncommitted):** reviewer ≠ author now applies to quizzes. Only a
+  quiz's author edits its Draft (`403 assessment.quiz.author_only`); publishing needs another `quiz.manage` holder,
+  SuperAdmin included (`422 assessment.quiz.self_publish_forbidden`); `quizzes.published_by` records the reviewer
+  and `ck_quizzes_publisher_not_author` enforces it in the database (folded into the unmerged migration
+  `20261214093204_Assessment_QuestionBank`; never applied to a persistent database). `QuizResponse` gains
+  `createdBy` and `publishedBy`; the admin UI offers Edit only to the author and Publish only to others. Verified:
+  build 0 errors; unit 1178 passed; focused integration (quiz, question bank, migration safety, role permissions,
+  backup/restore, API grants) all passed; frontend typecheck, unit 435, ESLint, Prettier, i18n parity (1216 keys)
+  and `quiz.spec.ts` 12 of 12 passed. The full backend and E2E suites were not rerun for this correction.
+  Follow-up of its read-only review (2026-12-15, uncommitted): `published_by` is held exactly while Published
+  (unpublish and archive clear it; `ck_quizzes_status_fields` and the trigger enforce it), so every republish records
+  a newly assigned reviewer; the cleared publisher is kept in the audit event (`publisherCleared`); the
+  `QuizzesController` API descriptions document the author-only and reviewer rules; `schema.ts` regenerated.
 - **Follow-up (outside L4/L5, needs approval):** the C.2 migration `20261214065352_Content_Preview` `Down` does not
   delete `identity.role_permissions` grants of `content.preview` before removing the permission (FK RESTRICT), so a
   rollback fails once the permission is granted. L4/L5's own `Down` removes `quiz.manage` grants first.

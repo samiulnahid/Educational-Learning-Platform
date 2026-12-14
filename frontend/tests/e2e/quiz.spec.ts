@@ -122,7 +122,7 @@ test.describe("MCQ questions", () => {
 });
 
 test.describe("quizzes (admin)", () => {
-  test("quiz.manage creates and publishes a quiz once enough questions exist; content.preview makes it a free preview", async ({
+  test("quiz.manage creates a quiz that another administrator must publish, and publishes another author's quiz once enough questions exist; content.preview makes it a free preview", async ({
     page,
   }) => {
     // The early publish is refused with a 422 on purpose; the browser logs that failed resource.
@@ -141,8 +141,34 @@ test.describe("quizzes (admin)", () => {
     await quizzes.getByRole("button", { name: en.quiz.admin.createDraft }).click();
     await expect(quizzes.getByRole("status")).toHaveText(en.quiz.done.created);
 
-    const card = quizzes.getByRole("article");
+    // Reviewer ≠ author: the author edits their own Draft but is never offered its publication.
+    const mine = quizzes
+      .getByRole("article")
+      .filter({ has: page.getByRole("heading", { name: "Practice", exact: true }) });
+    await expect(mine.getByText(en.quiz.status.Draft, { exact: true })).toBeVisible();
+    await expect(mine.getByRole("button", { name: en.quiz.admin.edit })).toBeVisible();
+    await expect(mine.getByRole("button", { name: en.quiz.admin.publish })).toHaveCount(0);
+    await expect(mine.getByText(en.quiz.admin.reviewRequired)).toBeVisible();
+
+    // Another administrator's Draft: this administrator reviews and publishes it, but does not edit it.
+    await seedQuiz(world, {
+      anchorKind: "Class",
+      anchorId: CLASS_6,
+      classId: CLASS_6,
+      translations: [
+        { languageCode: "bn", title: "পর্যালোচনার কুইজ" },
+        { languageCode: "en", title: "Quiz to review" },
+      ],
+      rules: [{ questionCount: 2 }],
+      status: "Draft",
+    });
+    await page.reload();
+    const card = quizzes
+      .getByRole("article")
+      .filter({ has: page.getByRole("heading", { name: "Quiz to review", exact: true }) });
     await expect(card.getByText(en.quiz.status.Draft, { exact: true })).toBeVisible();
+    await expect(card.getByRole("button", { name: en.quiz.admin.edit })).toHaveCount(0);
+    await expect(card.getByText(en.quiz.admin.reviewRequired)).toHaveCount(0);
     await expect(
       card.getByText(format(en.quiz.admin.available, { count: String(1) })),
     ).toBeVisible();

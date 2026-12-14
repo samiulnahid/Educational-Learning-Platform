@@ -35,10 +35,15 @@ internal sealed class QuizConfiguration : IEntityTypeConfiguration<Quiz>
                 + " OR (anchor_kind = 'Chapter' AND chapter_id IS NOT NULL AND subject_id IS NULL AND topic_id IS NULL AND subtopic_id IS NULL)"
                 + " OR (anchor_kind = 'Topic' AND topic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND subtopic_id IS NULL)"
                 + " OR (anchor_kind = 'Subtopic' AND subtopic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND topic_id IS NULL)");
+            // published_by is the current approval: set exactly while the quiz is Published (cleared by unpublish and
+            // archive), so every publication records a newly assigned reviewer; the history is in the audit log.
             table.HasCheckConstraint("ck_quizzes_status_fields",
-                "(status = 'Draft' AND archived_at IS NULL)"
-                + " OR (status = 'Published' AND published_at IS NOT NULL AND archived_at IS NULL)"
-                + " OR (status = 'Archived' AND archived_at IS NOT NULL)");
+                "(status = 'Draft' AND archived_at IS NULL AND published_by IS NULL)"
+                + " OR (status = 'Published' AND published_at IS NOT NULL AND published_by IS NOT NULL AND archived_at IS NULL)"
+                + " OR (status = 'Archived' AND archived_at IS NOT NULL AND published_by IS NULL)");
+            // Reviewer ≠ author (I-11), as ck_version_decisions_actor_not_author for content: the publisher of a quiz is
+            // never the administrator who created it, whatever the role.
+            table.HasCheckConstraint("ck_quizzes_publisher_not_author", "published_by IS NULL OR published_by <> created_by");
         });
 
         builder.HasKey(quiz => quiz.Id).HasName("pk_quizzes");
@@ -61,6 +66,8 @@ internal sealed class QuizConfiguration : IEntityTypeConfiguration<Quiz>
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_quizzes_subtopics_subtopic_id");
         builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(quiz => quiz.CreatedBy)
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_quizzes_users_created_by");
+        builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(quiz => quiz.PublishedBy)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_quizzes_users_published_by");
 
         builder.HasIndex(quiz => quiz.ClassId).HasDatabaseName("ix_quizzes_class_id");
         builder.HasIndex(quiz => quiz.SubjectId).HasDatabaseName("ix_quizzes_subject_id");
@@ -68,6 +75,7 @@ internal sealed class QuizConfiguration : IEntityTypeConfiguration<Quiz>
         builder.HasIndex(quiz => quiz.TopicId).HasDatabaseName("ix_quizzes_topic_id");
         builder.HasIndex(quiz => quiz.SubtopicId).HasDatabaseName("ix_quizzes_subtopic_id");
         builder.HasIndex(quiz => quiz.CreatedBy).HasDatabaseName("ix_quizzes_created_by");
+        builder.HasIndex(quiz => quiz.PublishedBy).HasDatabaseName("ix_quizzes_published_by");
     }
 }
 

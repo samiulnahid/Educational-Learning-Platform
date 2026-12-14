@@ -571,6 +571,18 @@
   <data name="assessment.quiz.preview_not_published.detail" xml:space="preserve">
     <value>শুধু প্রকাশিত কুইজ বিনামূল্যের প্রিভিউ হতে পারে। আগে কুইজটি প্রকাশ করুন।</value>
   </data>
+  <data name="assessment.quiz.author_only.title" xml:space="preserve">
+    <value>শুধু লেখক</value>
+  </data>
+  <data name="assessment.quiz.author_only.detail" xml:space="preserve">
+    <value>শুধু যে অ্যাডমিনিস্ট্রেটর এই কুইজটি তৈরি করেছেন তিনিই এর খসড়া সম্পাদনা করতে পারেন।</value>
+  </data>
+  <data name="assessment.quiz.self_publish_forbidden.title" xml:space="preserve">
+    <value>পর্যালোচনা প্রয়োজন</value>
+  </data>
+  <data name="assessment.quiz.self_publish_forbidden.detail" xml:space="preserve">
+    <value>আপনার তৈরি কুইজ আপনি প্রকাশ করতে পারবেন না। অন্য একজন অ্যাডমিনিস্ট্রেটরকে এটি পর্যালোচনা করে প্রকাশ করতে হবে।</value>
+  </data>
   <data name="assessment.attempt.not_found.title" xml:space="preserve">
     <value>প্রচেষ্টা পাওয়া যায়নি</value>
   </data>

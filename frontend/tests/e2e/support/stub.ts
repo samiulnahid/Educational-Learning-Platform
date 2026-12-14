@@ -337,5 +337,9 @@ export const seedQuiz = (
     translations: { languageCode: string; title: string; description?: string | null }[];
     rules: { difficulty?: "Easy" | "Medium" | "Hard" | null; questionCount: number }[];
     isPreview?: boolean;
+    /** Default "Published" (by another administrator); "Draft" waits for review. */
+    status?: "Draft" | "Published";
+    /** Default: a stand-in administrator, never the signed-in user. */
+    createdBy?: string;
   },
 ) => call<{ id: string }>("POST", `/worlds/${encodeURIComponent(world)}/quizzes`, quiz);

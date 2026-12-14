@@ -17,9 +17,12 @@ namespace LearningPlatform.Application.Assessment.Quizzes;
 /// L5 practice quizzes, admin side (owner decisions of 2026-12-14). Writes need <c>quiz.manage</c> (the preview
 /// designation <c>content.preview</c>; both checked by the API); reads need either. Every quiz is in the caller's class
 /// scope or answered as not found. A quiz is rules, never a fixed list: each attempt picks its own questions from the
-/// published pool at or below the anchor. Edits only while Draft; publishing checks that the anchor is publishable, that
-/// a title exists in the platform default language and that the pool can fill the rules now. Unpublish returns it to
-/// Draft; Archived is final. Every change takes the quiz's token and is audited in the same transaction.
+/// published pool at or below the anchor. Edits only while Draft and only by the quiz's author; publishing is the review
+/// step: another <c>quiz.manage</c> holder, never the author (reviewer ≠ author for every role, SuperAdmin included, as
+/// for content; <c>422 assessment.quiz.self_publish_forbidden</c>; the database checks it too). Publishing checks that the
+/// anchor is publishable, that a title exists in the platform default language and that the pool can fill the rules now.
+/// Unpublish returns it to Draft (its author edits it again; another reviewer republishes); Archived is final. Every
+/// change takes the quiz's token and is audited in the same transaction.
 /// </summary>
 public sealed class QuizHandlers(
     ITransactionRunner transactions,
@@ -102,7 +105,7 @@ public sealed class QuizHandlers(
     public Task<Result<QuizResponse>> UpdateAsync(Guid quizId, UpdateQuizRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return RunAsync(quizId, request.Version, async (quiz, now, token) =>
+        return RunAsync(quizId, request.Version, QuizActor.Author, async (quiz, now, token) =>
         {
             if (quiz.Status != QuizStatus.Draft)
             {
@@ -120,7 +123,7 @@ public sealed class QuizHandlers(
     public Task<Result<QuizResponse>> PublishAsync(Guid quizId, QuizActionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return RunAsync(quizId, request.Version, async (quiz, now, token) =>
+        return RunAsync(quizId, request.Version, QuizActor.Reviewer, async (quiz, now, token) =>
         {
             if (quiz.Status != QuizStatus.Draft)
             {
@@ -148,17 +151,21 @@ public sealed class QuizHandlers(
                 return AssessmentErrors.QuizNotEnoughQuestions;
             }
 
-            await quizzes.SetStatusAsync(quiz.Id, QuizStatus.Draft, QuizStatus.Published, now, token);
-            auditLog.Record(Audit(AssessmentAuditEvents.QuizPublished, quiz, new Dictionary<string, object?> { ["questionCount"] = quiz.QuestionCount }));
+            await quizzes.PublishAsync(quiz.Id, access.UserId, now, token);
+            auditLog.Record(Audit(AssessmentAuditEvents.QuizPublished, quiz,
+                new Dictionary<string, object?> { ["questionCount"] = quiz.QuestionCount, ["authorId"] = quiz.CreatedBy }));
             return true;
         }, cancellationToken);
     }
 
-    /// <summary>Back to Draft: Students no longer see it, its preview designation is cleared, submitted results stay.</summary>
+    /// <summary>
+    /// Back to Draft: Students no longer see it, its preview designation and its publisher are cleared (a republish needs
+    /// a new reviewer; the cleared publisher is kept in this audit event), submitted results stay.
+    /// </summary>
     public Task<Result<QuizResponse>> UnpublishAsync(Guid quizId, QuizActionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return RunAsync(quizId, request.Version, async (quiz, now, token) =>
+        return RunAsync(quizId, request.Version, QuizActor.Any, async (quiz, now, token) =>
         {
             if (quiz.Status != QuizStatus.Published)
             {
@@ -166,16 +173,17 @@ public sealed class QuizHandlers(
             }
 
             await quizzes.SetStatusAsync(quiz.Id, QuizStatus.Published, QuizStatus.Draft, now, token);
-            auditLog.Record(Audit(AssessmentAuditEvents.QuizUnpublished, quiz, new Dictionary<string, object?> { ["previewCleared"] = quiz.IsPreview }));
+            auditLog.Record(Audit(AssessmentAuditEvents.QuizUnpublished, quiz,
+                new Dictionary<string, object?> { ["previewCleared"] = quiz.IsPreview, ["publisherCleared"] = quiz.PublishedBy }));
             return true;
         }, cancellationToken);
     }
 
-    /// <summary>Final: the quiz is no longer offered or edited; its attempts and results stay.</summary>
+    /// <summary>Final: the quiz is no longer offered or edited; its publisher is cleared (kept in this audit event); its attempts and results stay.</summary>
     public Task<Result<QuizResponse>> ArchiveAsync(Guid quizId, QuizActionRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return RunAsync(quizId, request.Version, async (quiz, now, token) =>
+        return RunAsync(quizId, request.Version, QuizActor.Any, async (quiz, now, token) =>
         {
             if (quiz.Status == QuizStatus.Archived)
             {
@@ -184,7 +192,7 @@ public sealed class QuizHandlers(
 
             await quizzes.SetStatusAsync(quiz.Id, quiz.Status, QuizStatus.Archived, now, token);
             auditLog.Record(Audit(AssessmentAuditEvents.QuizArchived, quiz,
-                new Dictionary<string, object?> { ["from"] = quiz.Status.ToString(), ["previewCleared"] = quiz.IsPreview }));
+                new Dictionary<string, object?> { ["from"] = quiz.Status.ToString(), ["previewCleared"] = quiz.IsPreview, ["publisherCleared"] = quiz.PublishedBy }));
             return true;
         }, cancellationToken);
     }
@@ -196,7 +204,7 @@ public sealed class QuizHandlers(
     public Task<Result<QuizResponse>> SetPreviewAsync(Guid quizId, SetQuizPreviewRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return RunAsync(quizId, request.Version, async (quiz, now, token) =>
+        return RunAsync(quizId, request.Version, QuizActor.Any, async (quiz, now, token) =>
         {
             if (quiz.Status == QuizStatus.Archived)
             {
@@ -226,10 +234,11 @@ public sealed class QuizHandlers(
 
     /// <summary>
     /// The write path of every change to an existing quiz: locate without a lock (out of scope: 404), then one
-    /// transaction with the class lock first and the quiz row lock second; the token is checked on the locked row.
+    /// transaction with the class lock first and the quiz row lock second; the actor rule and then the token are checked
+    /// on the locked row.
     /// </summary>
     private async Task<Result<QuizResponse>> RunAsync(
-        Guid quizId, string? version, Func<QuizRow, DateTimeOffset, CancellationToken, Task<Result<bool>>> change, CancellationToken cancellationToken)
+        Guid quizId, string? version, QuizActor actor, Func<QuizRow, DateTimeOffset, CancellationToken, Task<Result<bool>>> change, CancellationToken cancellationToken)
     {
         var classId = await quizzes.LocateAsync(quizId, cancellationToken);
         if (classId is null || !await access.CanAccessClassAsync(classId.Value, cancellationToken))
@@ -242,6 +251,17 @@ public sealed class QuizHandlers(
             if (!await anchors.LockClassAsync(classId.Value, token) || await quizzes.LockAsync(quizId, shared: false, token) is not { } quiz)
             {
                 return TransactionOutcome<Result<bool>>.Rollback(AssessmentErrors.QuizNotFound);
+            }
+
+            // The same order as content versions: who may act first, then the token.
+            if (actor == QuizActor.Author && quiz.CreatedBy != access.UserId)
+            {
+                return TransactionOutcome<Result<bool>>.Rollback(AssessmentErrors.QuizAuthorOnly);
+            }
+
+            if (actor == QuizActor.Reviewer && !ContentWorkflowPolicy.IsIndependent(access.UserId, quiz.CreatedBy))
+            {
+                return TransactionOutcome<Result<bool>>.Rollback(AssessmentErrors.QuizSelfPublishForbidden);
             }
 
             if (!ContentVersionToken.Matches(version, quiz.Version))
@@ -279,8 +299,10 @@ public sealed class QuizHandlers(
             quiz.Texts.Select(text => new QuizTranslationResponse(text.LanguageCode, text.Title, text.Description)).ToArray(),
             quiz.Rules.Select((rule, index) => new QuizRuleResponse(index + 1, rule.Difficulty?.ToString(), rule.QuestionCount, available[index])).ToArray(),
             quiz.QuestionCount,
+            quiz.CreatedBy,
             quiz.CreatedAt,
             quiz.PublishedAt,
+            quiz.PublishedBy,
             ContentVersionToken.Format(quiz.Version));
     }
 
@@ -323,4 +345,12 @@ public sealed class QuizHandlers(
             },
             Changes = changes,
         };
+}
+
+/// <summary>Who may make a change: the quiz's author (Draft edits), a reviewer who is not its author (publish), or any holder of the action's permission.</summary>
+internal enum QuizActor
+{
+    Any,
+    Author,
+    Reviewer,
 }

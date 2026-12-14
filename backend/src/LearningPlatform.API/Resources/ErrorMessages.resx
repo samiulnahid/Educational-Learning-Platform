@@ -571,6 +571,18 @@
   <data name="assessment.quiz.preview_not_published.detail" xml:space="preserve">
     <value>Only a published quiz can be a free preview. Publish the quiz first.</value>
   </data>
+  <data name="assessment.quiz.author_only.title" xml:space="preserve">
+    <value>Author only</value>
+  </data>
+  <data name="assessment.quiz.author_only.detail" xml:space="preserve">
+    <value>Only the administrator who created this quiz can edit its Draft.</value>
+  </data>
+  <data name="assessment.quiz.self_publish_forbidden.title" xml:space="preserve">
+    <value>Review required</value>
+  </data>
+  <data name="assessment.quiz.self_publish_forbidden.detail" xml:space="preserve">
+    <value>You cannot publish a quiz you created. Another administrator must review and publish it.</value>
+  </data>
   <data name="assessment.attempt.not_found.title" xml:space="preserve">
     <value>Attempt not found</value>
   </data>

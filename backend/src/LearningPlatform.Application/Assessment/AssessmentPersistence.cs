@@ -22,6 +22,13 @@ public interface IQuizRepository
     /// <summary>Replaces every text and rule of a Draft quiz.</summary>
     Task ReplaceContentAsync(Guid quizId, IReadOnlyList<QuizText> texts, IReadOnlyList<QuizRuleRow> rules, DateTimeOffset at, CancellationToken cancellationToken = default);
 
+    /// <summary>Draft → Published, recording the reviewer who approved it (never the author: the database refuses it).</summary>
+    Task PublishAsync(Guid quizId, Guid publishedBy, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Unpublish (Published → Draft) or archive (→ Archived); both clear the current publisher, so a republish needs a
+    /// new reviewer. Publishing is <see cref="PublishAsync"/>.
+    /// </summary>
     Task SetStatusAsync(Guid quizId, QuizStatus from, QuizStatus to, DateTimeOffset at, CancellationToken cancellationToken = default);
 
     Task SetPreviewAsync(Guid quizId, bool preview, CancellationToken cancellationToken = default);
@@ -101,6 +108,7 @@ public sealed record QuizRow(
     Guid CreatedBy,
     DateTimeOffset CreatedAt,
     DateTimeOffset? PublishedAt,
+    Guid? PublishedBy,
     uint Version,
     IReadOnlyList<QuizText> Texts,
     IReadOnlyList<QuizRuleRow> Rules)

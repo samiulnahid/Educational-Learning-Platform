@@ -51,6 +51,10 @@ public sealed record QuizTranslationResponse(string LanguageCode, string Title, 
 /// <summary>A rule with the number of published questions that match it now (<c>Available</c>).</summary>
 public sealed record QuizRuleResponse(int Position, string? Difficulty, int QuestionCount, int Available);
 
+/// <summary>
+/// A quiz for administrators. <c>CreatedBy</c> is its author (the only one who edits its Draft); <c>PublishedBy</c> is
+/// the different administrator who approved the current publication: set only while the quiz is Published.
+/// </summary>
 public sealed record QuizResponse(
     Guid Id,
     Guid ClassId,
@@ -61,8 +65,10 @@ public sealed record QuizResponse(
     IReadOnlyList<QuizTranslationResponse> Translations,
     IReadOnlyList<QuizRuleResponse> Rules,
     int QuestionCount,
+    Guid CreatedBy,
     DateTimeOffset CreatedAt,
     DateTimeOffset? PublishedAt,
+    Guid? PublishedBy,
     string Version);
 
 // ---- Student ----

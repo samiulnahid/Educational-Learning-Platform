@@ -34,8 +34,10 @@ const quizSchema = z.object({
     }),
   ),
   questionCount: z.number().int().min(0),
+  createdBy: z.string().min(1),
   createdAt: z.string(),
   publishedAt: z.string().nullable().optional(),
+  publishedBy: z.string().nullable().optional(),
   version: z.string().min(1),
 });
 

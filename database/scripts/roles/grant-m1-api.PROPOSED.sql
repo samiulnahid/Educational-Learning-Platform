@@ -297,11 +297,12 @@ LANGUAGE sql IMMUTABLE AS $expected$
         -- published, unpublished, archived, designated as previews; never deleted. xmin is the concurrency token; the
         -- quiz row is locked FOR UPDATE by admin writes and FOR SHARE by attempt starts and the Draft-only triggers.
         ('assessment', 'quizzes', 'SELECT', ARRAY['id', 'class_id', 'anchor_kind', 'subject_id', 'chapter_id', 'topic_id',
-            'subtopic_id', 'status', 'is_preview', 'created_by', 'created_at', 'updated_at', 'published_at', 'archived_at',
-            'xmin']),
+            'subtopic_id', 'status', 'is_preview', 'created_by', 'created_at', 'updated_at', 'published_at', 'published_by',
+            'archived_at', 'xmin']),
         ('assessment', 'quizzes', 'INSERT', ARRAY['id', 'class_id', 'anchor_kind', 'subject_id', 'chapter_id', 'topic_id',
             'subtopic_id', 'status', 'created_by', 'created_at']),
-        ('assessment', 'quizzes', 'UPDATE', ARRAY['status', 'is_preview', 'updated_at', 'published_at', 'archived_at']),
+        ('assessment', 'quizzes', 'UPDATE', ARRAY['status', 'is_preview', 'updated_at', 'published_at', 'published_by',
+            'archived_at']),
         ('assessment', 'quiz_translations', 'SELECT', ARRAY['quiz_id', 'language_code', 'title', 'description']),
         ('assessment', 'quiz_translations', 'INSERT', ARRAY['quiz_id', 'language_code', 'title', 'description']),
         ('assessment', 'quiz_rules', 'SELECT', ARRAY['quiz_id', 'position', 'difficulty', 'question_count']),

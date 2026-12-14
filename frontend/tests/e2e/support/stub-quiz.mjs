@@ -32,6 +32,10 @@ const shuffle = (list) => {
   return copy;
 };
 
+/** Stand-in administrators for seeded quizzes (reviewer ≠ author): never a signed-in stub user. */
+const OTHER_AUTHOR = "00000000-0000-7000-8000-00000000a001";
+const OTHER_REVIEWER = "00000000-0000-7000-8000-00000000a002";
+
 export function createQuizStub({
   worldOf,
   users,
@@ -111,8 +115,10 @@ export function createQuizStub({
         ).length,
       })),
       questionCount: quiz.rules.reduce((sum, rule) => sum + rule.questionCount, 0),
+      createdBy: quiz.createdBy,
       createdAt: quiz.createdAt,
       publishedAt: quiz.publishedAt,
+      publishedBy: quiz.publishedBy,
       version: quiz.token,
     };
   };
@@ -220,8 +226,10 @@ export function createQuizStub({
         isPreview: false,
         translations,
         rules,
+        createdBy: user.id,
         createdAt: new Date(Date.now() + store.quizzes.size).toISOString(),
         publishedAt: null,
+        publishedBy: null,
         token: token(),
       };
       store.quizzes.set(quiz.id, quiz);
@@ -229,6 +237,11 @@ export function createQuizStub({
     }
     const quiz = store.quizzes.get(id);
     if (!quiz) return problem(res, 404, "assessment.quiz.not_found");
+    // The API's order (QuizHandlers.RunAsync): who may act (the author edits; another administrator publishes), then the token.
+    if (!action && req.method === "PUT" && quiz.createdBy !== user.id)
+      return problem(res, 403, "assessment.quiz.author_only");
+    if (action === "publish" && quiz.createdBy === user.id)
+      return problem(res, 422, "assessment.quiz.self_publish_forbidden");
     if (body?.version !== quiz.token) return problem(res, 409, "assessment.quiz.version_conflict");
     if (quiz.status === "Archived") return problem(res, 422, "assessment.quiz.archived");
 
@@ -245,14 +258,14 @@ export function createQuizStub({
         return problem(res, 422, "assessment.quiz.title_required_language");
       if (!select(quiz.rules, pool(user.world, quiz), false))
         return problem(res, 422, "assessment.quiz.not_enough_questions");
-      Object.assign(quiz, { status: "Published", publishedAt: now });
+      Object.assign(quiz, { status: "Published", publishedAt: now, publishedBy: user.id });
     } else if (action === "unpublish") {
       if (quiz.status !== "Published")
         return problem(res, 422, "assessment.quiz.invalid_transition");
-      Object.assign(quiz, { status: "Draft", isPreview: false });
+      // Like the API: leaving Published clears the publisher (a republish needs a reviewer again).
+      Object.assign(quiz, { status: "Draft", isPreview: false, publishedBy: null });
     } else if (action === "archive") {
-      quiz.status = "Archived";
-      quiz.isPreview = false;
+      Object.assign(quiz, { status: "Archived", isPreview: false, publishedBy: null });
     } else {
       if (req.method !== "PUT" || typeof body?.preview !== "boolean")
         return invalid(res, "preview");
@@ -459,25 +472,41 @@ export function createQuizStub({
     return send(res, 200, attemptResponse(attempt));
   }
 
-  /** A Published quiz (optionally a free preview), like direct SQL; the rules are not checked against the pool. */
+  /**
+   * A quiz created by another administrator (`createdBy`, default a fixed stand-in id), like direct SQL: Published by a
+   * third one (optionally a free preview) or, with `status: "Draft"`, waiting for review. The rules are not checked
+   * against the pool.
+   */
   function seed(
     worldName,
-    { anchorKind, anchorId, classId, translations, rules, isPreview = false },
+    {
+      anchorKind,
+      anchorId,
+      classId,
+      translations,
+      rules,
+      isPreview = false,
+      status = "Published",
+      createdBy = OTHER_AUTHOR,
+    },
   ) {
+    const published = status === "Published";
     const quiz = {
       id: randomUUID(),
       classId,
       anchorKind,
       anchorId,
-      status: "Published",
-      isPreview,
+      status,
+      isPreview: published && isPreview,
       translations: translations.map((text) => ({ description: null, ...text })),
       rules: rules.map((rule) => ({
         difficulty: rule.difficulty ?? null,
         questionCount: rule.questionCount,
       })),
+      createdBy,
       createdAt: new Date(Date.now() + state(worldName).quizzes.size).toISOString(),
-      publishedAt: new Date().toISOString(),
+      publishedAt: published ? new Date().toISOString() : null,
+      publishedBy: published ? OTHER_REVIEWER : null,
       token: token(),
     };
     state(worldName).quizzes.set(quiz.id, quiz);
