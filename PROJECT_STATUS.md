@@ -417,6 +417,62 @@ Binding design: the corrected L1-B report with the owner decisions B1–B4 (acce
     - Afterwards the API was stopped, both containers removed, and the throwaway secrets, certificate, accounts file and API log deleted.
 - **Not applied** to the local `learning_platform` database, which was never connected to. The four project containers and three volumes were not changed (checked against a saved baseline). No commit, push or merge.
 
+### G3: backup restore-verification tool (implemented and verified 2026-12-10; not committed)
+
+Approved by the owner on 2026-12-10 as a focused, provider-neutral operator tool. Branch `feature/g3-restore-verification`
+(worktree `D:\My Dream\Educational-Learning-Platform-g3-restore`, base `origin/main` `7f0d6a5`). No application runtime
+code, migration or package change.
+
+- **Added:**
+  - `database/scripts/backup/backup-with-manifest.sh`: the backup and its manifest from one exported snapshot.
+  - `database/scripts/backup/verify-backup.sh`: signature and SHA-256 checks, a disposable `--network none` PG 18.6
+    restore, the comparison, and JSON and text reports.
+  - `database/scripts/backup/inventory.sql`: the read-only inventory of migrations, objects, row counts and content
+    hashes.
+  - `backend/tests/LearningPlatform.IntegrationTests/Operations/BackupRestoreVerificationTests.cs`: 20 tests.
+- **Test helpers:**
+  - `ContainersApiFactory.PublishOnLoopbackOnly` is now `internal`.
+  - `HangfireTestSupport.BackupScripts` was added.
+- **Usage, design and limits:** `docs/handover/DOCKER_AND_LOCAL_ENVIRONMENT.md` §10.2.1. Context:
+  `docs/architecture/operations-governance.md` §3.
+- **Review corrections (2026-12-10, owner-approved), after a read-only security review:**
+  - M1: an interrupted backup (SIGINT, SIGTERM or SIGHUP) now removes its partial files; cleanup uses an explicit
+    completion flag.
+  - M2: CHECK constraints and partial indexes are no longer compared with casts, brackets and whitespace stripped.
+    Only PostgreSQL's own array-cast rewrite is applied; it was verified against every definition of the migrated
+    schema.
+  - L3: a container that was created but never started is removed by its run label.
+  - L4: the archive is checked and restored from one private copy.
+  - L6: duplicate inventory keys are rejected.
+  - L9: JSON escaping is complete; the report shows the observed network mode; the test runner kills the process tree
+    on timeout.
+  - Documented: L1 (the per-table 1 GB text limit), L2 (no backup during migrations: schema definitions are not
+    snapshot-isolated), L5 (manifest binding) and L8 (reports are confidential operational records).
+- **Verified 2026-12-10:** the build passed; the 20 focused tests passed, using disposable Testcontainers sources only.
+  The tests cover:
+  - a successful restore and comparison;
+  - a missing signature;
+  - a changed archive (wrong hash);
+  - a corrupt archive with a matching hash;
+  - a missing migration;
+  - schema and data drift;
+  - a changed CHECK grouping, string literal, or cast type, and a changed partial-index literal (each fails);
+  - a duplicate manifest key;
+  - a backup interrupted by SIGTERM (no partial files remain);
+  - a container created but never started (found and removed);
+  - restore-only mode;
+  - refusal of any restore-target option;
+  - no overwriting of an existing backup or report;
+  - removal of its own partial outputs;
+  - report privacy;
+  - container cleanup on success and failure.
+
+  No tool container remained. The local `learning_platform` database, the project containers and the Docker volumes
+  were not used.
+- **Not decided here:** RPO/RTO (OB-47), retention (OB-48), drill cadence and off-site storage (OB-49), the backup
+  provider, encryption and monitoring. No real backup has been taken with the tool yet. Running it against the local
+  database needs separate approval.
+
 ### OB-61 part 1: secure file storage for content versions (implemented and verified 2026-12-05/10; merged by PR #7 at `7366b6e`; not deployed)
 
 Branch `feature/ob61-file-storage` (base `main` `a030594`), merged by PR #7 (merge commit `7366b6e`; feature commits

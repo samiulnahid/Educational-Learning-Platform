@@ -20,6 +20,9 @@ internal static class HangfireScripts
 
     public static string Roles => Path.Combine(RepositoryRoot.Value, "database", "scripts", "roles", "provision-g1-s4b-roles.sql");
 
+    /// <summary>G3: the backup and restore-verification scripts (database/scripts/backup).</summary>
+    public static string BackupScripts => Path.Combine(RepositoryRoot.Value, "database", "scripts", "backup");
+
     /// <summary>
     /// The superseded NON-FINAL, test-only Worker grants of G1 S4b-1 (D-4). No fixture applies them any more; G1-6a only
     /// proves that the proposed script refuses a database that has them.
