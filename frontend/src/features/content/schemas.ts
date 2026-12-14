@@ -30,6 +30,7 @@ const itemSummarySchema = z.object({
   classId: z.string().min(1),
   status: z.enum(["Active", "Archived"]),
   publishedVersionId: nullableString,
+  isPreview: z.boolean(),
   title: nullableString,
   titleLanguage: nullableString,
   createdAt: z.string(),

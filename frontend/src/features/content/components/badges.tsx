@@ -41,3 +41,9 @@ export function ItemStatusBadge({
     <Badge variant="secondary">{t("NotPublished")}</Badge>
   );
 }
+
+/** C.2: the item is a free preview — Students with approved class access may read its published text. */
+export function PreviewBadge() {
+  const t = useTranslations("content.itemStatus");
+  return <Badge variant="outline">{t("Preview")}</Badge>;
+}

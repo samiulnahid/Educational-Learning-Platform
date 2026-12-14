@@ -143,9 +143,9 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         ("academic.subtopic_translations", "UPDATE", "description name updated_at updated_by"),
         ("academic.subject_groups", "SELECT", "subject_id group_code"),
         ("academic.subject_groups", "INSERT", "subject_id group_code"),
-        ("content.items", "SELECT", "id anchor_kind archived_at archived_by chapter_id class_id content_type created_at created_by published_state published_version_id status subject_id subtopic_id topic_id xmin"),
+        ("content.items", "SELECT", "id anchor_kind archived_at archived_by chapter_id class_id content_type created_at created_by is_preview published_state published_version_id status subject_id subtopic_id topic_id xmin"),
         ("content.items", "INSERT", "id class_id anchor_kind subject_id chapter_id topic_id subtopic_id content_type status created_by created_at"),
-        ("content.items", "UPDATE", "status archived_by archived_at published_version_id"),
+        ("content.items", "UPDATE", "status archived_by archived_at published_version_id is_preview"),
         ("content.versions", "SELECT", "id approval_decision_id approval_kind archived_at archived_by author_id created_at item_id number published_at required_language_code restore_decision_id restore_kind retracted_at revision_decision_id revision_kind source_version_id state submitted_at superseded_at withdrawal_reason withdrawal_reason_category withdrawn_at withdrawn_by xmin"),
         ("content.versions", "INSERT", "id item_id number state author_id source_version_id created_at"),
         ("content.versions", "UPDATE", "state submitted_at required_language_code retracted_at revision_decision_id superseded_at published_at approval_decision_id restore_decision_id withdrawn_by withdrawn_at withdrawal_reason_category withdrawal_reason archived_by archived_at"),
@@ -640,7 +640,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
             revoke: "REVOKE EXECUTE ON FUNCTION content.anchor_class_id(text, uuid, uuid, uuid, uuid, uuid) FROM PUBLIC"));
         // content.versions_before_insert locks the item FOR SHARE, which needs an UPDATE privilege on content.items ...
         Assert.Equal("42501", AsApi(item + version, setup: subject,
-            revoke: "REVOKE UPDATE (status, archived_by, archived_at, published_version_id) ON content.items FROM lp_api"));
+            revoke: "REVOKE UPDATE (status, archived_by, archived_at, published_version_id, is_preview) ON content.items FROM lp_api"));
         // ... and the deferred content.check_item_consistency reads whole item rows (SELECT *).
         Assert.Equal("42501", AsApi(item + version, setup: subject, revoke: "REVOKE SELECT (published_state) ON content.items FROM lp_api"));
 

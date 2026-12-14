@@ -13,8 +13,8 @@ namespace LearningPlatform.API.Controllers.V1.Content;
 
 /// <summary>
 /// Content governance (C0; content-governance.md): TextNote items anchored to the academic structure, their versions
-/// and the review workflow. Admin only; there is no Student endpoint in C0. Writes require the permission named on
-/// each action (<c>content.author</c>, <c>content.review</c> or <c>content.withdraw</c>); reads need any one of them
+/// and the review workflow. Admin only (Students read published content through <c>/api/v1/me/content</c>, C.2). Writes require the permission
+/// named on each action (<c>content.author</c>, <c>content.review</c>, <c>content.withdraw</c> or <c>content.preview</c>); reads need any one of them
 /// (checked in the handler, <c>403 auth.forbidden</c>). Items outside the caller's class scope are answered as not
 /// found. Every write takes the current <c>version</c> token (<c>409 content.version.version_conflict</c> when
 /// stale), needs a frontend Origin and a CSRF token, and is audited in the same transaction. Reviewer ≠ author is
@@ -93,6 +93,23 @@ public sealed class ContentItemsController : ApiControllerBase
     public async Task<ActionResult<ContentItemDetailResponse>> ArchiveItem(
         Guid itemId, ArchiveContentItemRequest request, [FromServices] ContentItemHandlers handler, CancellationToken cancellationToken) =>
         Answer(await handler.ArchiveItemAsync(itemId, request, cancellationToken));
+
+    /// <summary>
+    /// C.2: sets or clears the item's free-preview designation (the item's version token is required). Setting it needs a
+    /// Published version on a publishable anchor (<c>422 content.preview.not_published</c>,
+    /// <c>content.anchor.not_published</c>, <c>content.anchor.edition_not_active</c>); the same value again changes nothing.
+    /// </summary>
+    [HttpPut("{itemId:guid}/preview")]
+    [RequirePermission(Permissions.ContentPreview)]
+    [ProducesResponseType<ContentItemDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<ContentItemDetailResponse>> SetPreview(
+        Guid itemId, SetContentPreviewRequest request, [FromServices] ContentItemHandlers handler, CancellationToken cancellationToken) =>
+        Answer(await handler.SetPreviewAsync(itemId, request, cancellationToken));
 
     /// <summary>A new Draft version copied from a visible earlier version (the item's version token is required).</summary>
     [HttpPost("{itemId:guid}/versions")]

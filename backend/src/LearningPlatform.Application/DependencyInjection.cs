@@ -121,6 +121,8 @@ public static class DependencyInjection
         services.AddScoped<Content.Versions.ContentVersionHandlers>();
         // OB-61: files attached to content versions (private storage, streamed through the API).
         services.AddScoped<Content.Assets.ContentAssetHandlers>();
+        // C.2: Student reads of published content (approved class access; previews or an entitlement).
+        services.AddScoped<Content.Student.StudentContentHandlers>();
 
         // OB-61 object tracking: the budgets are checked once at start-up; the cleanup run is the Worker's hourly job
         // (its persistence and the file store come from Infrastructure).

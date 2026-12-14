@@ -16,11 +16,11 @@ public sealed class PermissionCatalogTests
     }
 
     [Fact]
-    public void All_IsTheS1Catalog_PlusTheTwoL1AcademicPermissions_PlusTheS4ClassAccessPermission_PlusTheThreeC0ContentPermissions()
+    public void All_IsTheS1Catalog_PlusTheTwoL1AcademicPermissions_PlusTheS4ClassAccessPermission_PlusTheThreeC0ContentPermissions_PlusTheC2PreviewPermission()
     {
         Assert.Equal(
             ["users.read", "users.invite", "users.manage-status", "roles.manage", "sessions.manage", "audit.read", "marketing.manage", "settings.manage",
-                "academic.manage", "academic.publish", "users.manage-class-access", "content.author", "content.review", "content.withdraw"],
+                "academic.manage", "academic.publish", "users.manage-class-access", "content.author", "content.review", "content.withdraw", "content.preview"],
             Permissions.All);
     }
 
@@ -43,6 +43,7 @@ public sealed class PermissionCatalogTests
             [Permissions.ContentAuthor] = true, // C0 (OB-36): delegable to AcademicAdmin
             [Permissions.ContentReview] = true,
             [Permissions.ContentWithdraw] = true, // C0 (OB-40)
+            [Permissions.ContentPreview] = true, // C.2: delegable to AcademicAdmin
         };
 
         Assert.Equal(expected, Permissions.Catalog.ToDictionary(entry => entry.Code, entry => entry.IsDelegable));
@@ -69,6 +70,7 @@ public sealed class PermissionCatalogTests
             [Permissions.ContentAuthor] = [SystemRoles.AcademicAdminId], // C0: content permissions to AcademicAdmin only
             [Permissions.ContentReview] = [SystemRoles.AcademicAdminId],
             [Permissions.ContentWithdraw] = [SystemRoles.AcademicAdminId],
+            [Permissions.ContentPreview] = [SystemRoles.AcademicAdminId], // C.2
         };
 
         Assert.Equal(expected.Keys, Permissions.Catalog.Select(entry => entry.Code));
@@ -83,9 +85,9 @@ public sealed class PermissionCatalogTests
     public void Catalog_AcademicPermissions_AreNeverDelegableToMarketing()
     {
         // OB-59: academic structure permissions and the C0 content permissions (author, review, withdraw: the content
-        // group) go to AcademicAdmin only.
+        // group, with the C.2 preview permission) go to AcademicAdmin only.
         var academic = Permissions.Catalog.Where(entry => entry.Group is PermissionGroups.Academic or PermissionGroups.Content).ToArray();
-        Assert.Equal(5, academic.Length);
+        Assert.Equal(6, academic.Length);
 
         Assert.NotEmpty(academic);
         Assert.All(academic, entry => Assert.False(entry.IsDelegableTo(SystemRoles.MarketingId), entry.Code));
@@ -141,6 +143,7 @@ public sealed class PermissionCatalogTests
             [Permissions.ContentAuthor] = new("00000000-0000-7000-8000-000000000112"),
             [Permissions.ContentReview] = new("00000000-0000-7000-8000-000000000113"),
             [Permissions.ContentWithdraw] = new("00000000-0000-7000-8000-000000000114"),
+            [Permissions.ContentPreview] = new("00000000-0000-7000-8000-000000000115"),
         };
 
         Assert.Equal(expected, Permissions.Catalog.ToDictionary(entry => entry.Code, entry => entry.Id));

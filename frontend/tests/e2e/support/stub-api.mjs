@@ -39,7 +39,7 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { DEFAULT_E2E_PORT, DEFAULT_STUB_API_PORT, resolvePort } from "../../../scripts/ports.mjs";
 import { createAcademicStub, createStudentAcademicStub } from "./stub-academic.mjs";
 import { createClassAccessStub } from "./stub-class-access.mjs";
-import { createContentStub } from "./stub-content.mjs";
+import { createContentStub, createStudentContentStub } from "./stub-content.mjs";
 
 if (process.env.LP_STUB_API !== "test-only") {
   console.error(
@@ -97,6 +97,7 @@ const CATALOG = [
   ["content.author", "content", ["AcademicAdmin"]], // C0: content permissions to AcademicAdmin only
   ["content.review", "content", ["AcademicAdmin"]],
   ["content.withdraw", "content", ["AcademicAdmin"]],
+  ["content.preview", "content", ["AcademicAdmin"]], // C.2: free-preview designation
 ].map(([code, group, delegableTo], index) => ({
   id: `00000000-0000-7000-8000-000000000${101 + index}`,
   code,
@@ -1240,6 +1241,13 @@ async function control(req, res, url) {
       if (!Array.isArray(tree.subjects)) return problem(res, 400, "stub.invalid");
       return send(res, 200, studentAcademic.seed(decodeURIComponent(id), tree));
     }
+    if (req.method === "POST" && what === "content-items" && !roleName) {
+      // C.2: a published content item (optionally a free preview), like direct SQL.
+      const spec = (await readJson(req)) ?? {};
+      if (!spec.anchorKind || !spec.anchorId || !spec.classId || !Array.isArray(spec.translations))
+        return problem(res, 400, "stub.invalid");
+      return send(res, 200, { id: content.seed(decodeURIComponent(id), spec) });
+    }
     if (req.method === "POST" && what === "faults" && !roleName) {
       const fault = (await readJson(req)) ?? {};
       if (!fault.method || !fault.path || !FAULT_ACTIONS.includes(fault.action)) {
@@ -1306,6 +1314,17 @@ const studentAcademic = createStudentAcademicStub({
   problem,
 });
 
+// C.2: Student published-content reads (stub-content.mjs), over the content store, scoped like Student browsing.
+const studentContent = createStudentContentStub({
+  users,
+  sessionFromAccess,
+  approvedClassIdsOf: (user) => classAccess.meFields(user)?.approvedClassIds ?? [],
+  anchorClassOf: (...args) => studentAcademic.anchorClassOf(...args),
+  itemsOf: (worldName) => content.itemsOf(worldName),
+  send,
+  problem,
+});
+
 async function handle(req, res) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   if (url.pathname.startsWith("/__stub/")) return control(req, res, url);
@@ -1365,29 +1384,34 @@ async function handle(req, res) {
   const studentAcademicPath = studentAcademic.isPath(url.pathname);
   // C0: content governance.
   const contentPath = content.isPath(url.pathname);
+  // C.2: Student content reads.
+  const studentContentPath = studentContent.isPath(url.pathname);
   const route = contentPath
     ? (target) => content.handle(req, target, cookies, url)
-    : academicPath
-      ? (target) => academic(req, target, cookies, url)
-      : studentAcademicPath
-        ? (target) => studentAcademic.handle(req, target, cookies, url)
-        : classAccessPath
-          ? (target) => classAccess.handle(req, target, cookies, url)
-          : req.method === "PUT" && roleMatch
-            ? (target) =>
-                updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
-            : req.method === "GET" && auditMatch
+    : studentContentPath
+      ? (target) => studentContent.handle(req, target, cookies, url)
+      : academicPath
+        ? (target) => academic(req, target, cookies, url)
+        : studentAcademicPath
+          ? (target) => studentAcademic.handle(req, target, cookies, url)
+          : classAccessPath
+            ? (target) => classAccess.handle(req, target, cookies, url)
+            : req.method === "PUT" && roleMatch
               ? (target) =>
-                  auditMatch[1] === undefined
-                    ? listAuditLogs(req, target, cookies, url)
-                    : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
-              : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
+                  updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
+              : req.method === "GET" && auditMatch
+                ? (target) =>
+                    auditMatch[1] === undefined
+                      ? listAuditLogs(req, target, cookies, url)
+                      : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
+                : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
   if (fault && (await applyFault(fault, req, res, route))) return;
   if (
     (req.method === "PUT" && roleMatch) ||
     (req.method === "GET" && auditMatch) ||
     academicPath ||
     contentPath ||
+    studentContentPath ||
     studentAcademicPath ||
     classAccessPath
   ) {

@@ -100,6 +100,10 @@
       "label": "Review and publish learning content",
       "description": "Review other authors' submitted content, request revisions, approve and publish it, and restore an earlier approved version. Nobody reviews their own content."
     },
+    "content_preview": {
+      "label": "Designate free previews",
+      "description": "Make published content items free previews for students, or remove the designation. Previews open the item's published text only, never its files."
+    },
     "content_withdraw": {
       "label": "Withdraw learning content",
       "description": "Withdraw published content in an emergency, with a reason, and archive content items."

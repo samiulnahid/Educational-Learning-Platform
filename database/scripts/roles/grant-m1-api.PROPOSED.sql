@@ -251,11 +251,12 @@ LANGUAGE sql IMMUTABLE AS $expected$
         -- Content governance: written with explicit SQL (the triggers enforce the state machine); nothing is deleted
         -- except Draft translations. The deferred consistency trigger reads whole item rows (SELECT *).
         ('content', 'items', 'SELECT', ARRAY['id', 'anchor_kind', 'archived_at', 'archived_by', 'chapter_id', 'class_id',
-            'content_type', 'created_at', 'created_by', 'published_state', 'published_version_id', 'status', 'subject_id',
-            'subtopic_id', 'topic_id', 'xmin']),
+            'content_type', 'created_at', 'created_by', 'is_preview', 'published_state', 'published_version_id', 'status',
+            'subject_id', 'subtopic_id', 'topic_id', 'xmin']),
         ('content', 'items', 'INSERT', ARRAY['id', 'class_id', 'anchor_kind', 'subject_id', 'chapter_id', 'topic_id',
             'subtopic_id', 'content_type', 'status', 'created_by', 'created_at']),
-        ('content', 'items', 'UPDATE', ARRAY['status', 'archived_by', 'archived_at', 'published_version_id']),
+        -- C.2: is_preview, the free-preview designation (set and cleared by the API).
+        ('content', 'items', 'UPDATE', ARRAY['status', 'archived_by', 'archived_at', 'published_version_id', 'is_preview']),
         ('content', 'versions', 'SELECT', ARRAY['id', 'approval_decision_id', 'approval_kind', 'archived_at', 'archived_by',
             'author_id', 'created_at', 'item_id', 'number', 'published_at', 'required_language_code', 'restore_decision_id',
             'restore_kind', 'retracted_at', 'revision_decision_id', 'revision_kind', 'source_version_id', 'state',

@@ -48,6 +48,13 @@ public sealed record RestoreContentRequest(string Version, string Reason);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ArchiveContentItemRequest(string Version);
 
+/// <summary>
+/// C.2: sets (<c>true</c>) or clears (<c>false</c>) the item's free-preview designation. <c>Version</c> is the item's.
+/// Setting it needs a Published version on a publishable anchor.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SetContentPreviewRequest([property: JsonRequired] bool Preview, string Version);
+
 /// <summary>The items of one anchor, newest first.</summary>
 public sealed record ContentItemListRequest
 {
@@ -71,6 +78,7 @@ public sealed record ContentItemSummaryResponse(
     Guid ClassId,
     string Status,
     Guid? PublishedVersionId,
+    bool IsPreview,
     string? Title,
     string? TitleLanguage,
     DateTimeOffset CreatedAt,

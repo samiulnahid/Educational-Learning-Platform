@@ -16,7 +16,11 @@ import {
   WITHDRAWAL_CATEGORIES,
   type WithdrawalCategory,
 } from "@/features/content/api";
-import { ItemStatusBadge, VersionStateBadge } from "@/features/content/components/badges";
+import {
+  ItemStatusBadge,
+  PreviewBadge,
+  VersionStateBadge,
+} from "@/features/content/components/badges";
 import { MarkdownPreview } from "@/features/content/components/markdown-preview";
 import { type ActionMessage, TextNoteEditor } from "@/features/content/components/text-note-editor";
 import { VersionFiles } from "@/features/content/components/version-files";
@@ -29,6 +33,7 @@ import {
   useRequestRevision,
   useRestore,
   useSaveDraft,
+  useSetPreview,
   useVersionOperation,
   useWithdraw,
 } from "@/features/content/queries";
@@ -65,6 +70,7 @@ export function ContentItemPage({
   const tApi = useTranslations("common.apiErrors");
   const item = useContentItem(itemId);
   const archive = useArchiveItem();
+  const preview = useSetPreview();
   const [message, setMessage] = useState<ActionMessage>();
 
   if (item.isError && !item.data) {
@@ -106,6 +112,7 @@ export function ContentItemPage({
         aria-label={t("item.stateLabel")}
       >
         <ItemStatusBadge status={summary.status} published={Boolean(summary.publishedVersionId)} />
+        {summary.isPreview ? <PreviewBadge /> : null}
       </div>
       {message ? (
         <Alert
@@ -138,6 +145,48 @@ export function ContentItemPage({
                   .then(() => report({ tone: "success", text: t("done.archiveItem") }), fail)
               }
             />
+          </div>
+        </section>
+      ) : null}
+      {abilities.canPreview && !archived ? (
+        <section
+          aria-labelledby="item-preview-heading"
+          className="grid gap-2 rounded-xl border bg-card p-4"
+        >
+          <h2 id="item-preview-heading" className="text-lg font-semibold">
+            {t("preview.title")}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {summary.isPreview
+              ? t("preview.isPreview")
+              : summary.publishedVersionId
+                ? t("preview.help")
+                : t("preview.needsPublished")}
+          </p>
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={preview.isPending || (!summary.isPreview && !summary.publishedVersionId)}
+              onClick={() =>
+                void preview
+                  .mutateAsync({
+                    itemId,
+                    preview: !summary.isPreview,
+                    version: summary.version,
+                  })
+                  .then(
+                    () =>
+                      report({
+                        tone: "success",
+                        text: t(summary.isPreview ? "done.previewCleared" : "done.previewSet"),
+                      }),
+                    fail,
+                  )
+              }
+            >
+              {summary.isPreview ? t("actions.clearPreview") : t("actions.setPreview")}
+            </Button>
           </div>
         </section>
       ) : null}

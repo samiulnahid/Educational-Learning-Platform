@@ -44,10 +44,17 @@ public static class Permissions
     /// <summary>C0 (OB-40, C5): withdraw a Published version (with a reason; authors included) and archive items.</summary>
     public const string ContentWithdraw = "content.withdraw";
 
+    /// <summary>
+    /// C.2 (owner requirement 2026-11-25; decisions of 2026-12-14): set or clear the free-preview designation of a content
+    /// item. A preview opens only that item's published text to Students with approved class access, never its files,
+    /// other items or the course. Audited; no numeric limit.
+    /// </summary>
+    public const string ContentPreview = "content.preview";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersRead, UsersInvite, UsersManageStatus, RolesManage, SessionsManage, AuditRead, MarketingManage, SettingsManage,
-        AcademicManage, AcademicPublish, UsersManageClassAccess, ContentAuthor, ContentReview, ContentWithdraw,
+        AcademicManage, AcademicPublish, UsersManageClassAccess, ContentAuthor, ContentReview, ContentWithdraw, ContentPreview,
     ];
 
     /// <summary>
@@ -105,6 +112,10 @@ public static class Permissions
             SystemRoles.AcademicAdminId),
         PermissionDefinition.Delegable(
             new Guid("00000000-0000-7000-8000-000000000114"), ContentWithdraw, PermissionGroups.Content, "Withdraw published learning content and archive content items.",
+            SystemRoles.AcademicAdminId),
+        // C.2: like the other content permissions, AcademicAdmin only (OB-59); no role mapping is seeded.
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000115"), ContentPreview, PermissionGroups.Content, "Designate content items as free previews for Students.",
             SystemRoles.AcademicAdminId),
     ];
 }

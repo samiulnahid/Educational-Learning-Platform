@@ -286,6 +286,8 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
                 ("GET", "/{itemId:guid}/versions/{versionId:guid}", () => _api.SendAsync(HttpMethod.Get, $"{Items}/{published.Item.Id}/versions/{Version(published, 1).Id}", caller)),
                 ("POST", "/{itemId:guid}/archive", () => _api.SendAsync(HttpMethod.Post, $"{Items}/{restorable.Item.Id}/archive", caller,
                     new ArchiveContentItemRequest(restorable.Item.Version))),
+                ("PUT", "/{itemId:guid}/preview", () => _api.SendAsync(HttpMethod.Put, $"{Items}/{published.Item.Id}/preview", caller,
+                    new SetContentPreviewRequest(true, published.Item.Version))),
                 ("POST", "/{itemId:guid}/versions", () => _api.SendAsync(HttpMethod.Post, $"{Items}/{published.Item.Id}/versions", caller,
                     new CreateContentVersionRequest(Version(published, 1).Id, published.Item.Version))),
                 ("PUT", "/{itemId:guid}/versions/{versionId:guid}", () => _api.SendAsync(HttpMethod.Put, $"{Items}/{draft.Item.Id}/versions/{Version(draft, 1).Id}", caller,
@@ -309,8 +311,9 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
                 ("DELETE", "/{itemId:guid}/versions/{versionId:guid}/assets/{assetId:guid}", () => _api.SendAsync(HttpMethod.Delete, $"{assets}/{asset.Id}", caller)),
             };
 
-            // Every content endpoint the API maps is exercised, each exactly once (14 C0 endpoints, 4 OB-61 asset endpoints).
-            Assert.Equal(18, calls.Length);
+            // Every content endpoint the API maps is exercised, each exactly once (14 C0 endpoints, 4 OB-61 asset endpoints,
+            // the C.2 preview designation).
+            Assert.Equal(19, calls.Length);
             Assert.Equal(MappedContentEndpoints(), calls.Select(call => $"{call.Method} {ContentRoute}{call.Route}").Order(StringComparer.Ordinal));
 
             var before = ContentSnapshot();
@@ -1202,6 +1205,21 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(100));
+        }
+    }
+
+    // ---------------------------------------------------------------- C.2: the entitlement check before milestone D
+
+    /// <summary>Until the Subscription module exists, the registered entitlement check grants nothing to anyone (fail closed).</summary>
+    [Fact]
+    public async Task SubscriptionEntitlements_GrantNothing_UntilTheSubscriptionModuleExists()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var entitlements = scope.ServiceProvider.GetRequiredService<LearningPlatform.Application.Subscription.ISubscriptionEntitlements>();
+        Assert.Equal("NoSubscriptionEntitlements", entitlements.GetType().Name);
+        foreach (var classId in AcademicReferenceData.Classes.Select(schoolClass => schoolClass.Id))
+        {
+            Assert.False(await entitlements.HasActiveEntitlementAsync(Guid.NewGuid(), classId));
         }
     }
 

@@ -127,7 +127,7 @@ test("the chapter disclosure: a named button that states and controls its region
   const { subjectId } = await student(page);
   const t = catalogs.en.studentAcademic;
   await page.goto(`/student/subjects/${subjectId}`);
-  const toggle = page.getByRole("button", { name: /Numbers/ });
+  const toggle = page.getByRole("button", { name: /^Numbers/ });
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const regionId = await toggle.getAttribute("aria-controls");
   expect(regionId).toBeTruthy();
@@ -181,7 +181,7 @@ for (const theme of ["light", "dark"] as const) {
     const trailLink = page
       .getByRole("navigation", { name: t.studentAcademic.trail.label })
       .getByRole("link", { name: t.academic.classes.grade6 });
-    const toggle = page.getByRole("button", { name: /Numbers/ });
+    const toggle = page.getByRole("button", { name: /^Numbers/ });
     const next = page.getByRole("button", { name: t.academic.list.next });
     for (const [label, target] of [
       ["breadcrumb link", trailLink],

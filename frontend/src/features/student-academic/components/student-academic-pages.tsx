@@ -35,17 +35,18 @@ import {
   useMySubjects,
   useMyTopics,
 } from "@/features/student-academic/queries";
+import { AnchorLessons } from "@/features/student-content/components/student-content";
 import { Link } from "@/i18n/link";
 
 /**
  * Student › My classes (C.1c; API C.1a). The Student's approved classes → a class's published
  * subjects → a subject's chapters, each opening its topics and their subtopics on demand. The panel
  * layout has already checked the session and the Student role on the server; the API checks every
- * request (class scope, published items only), and these pages only display its answers. Names and
- * metadata only: no lessons, videos, notes or other learning content yet.
+ * request (class scope, published items only), and these pages only display its answers. Every level
+ * can open its published lessons on demand (C.2, `AnchorLessons`).
  */
 
-const linkClass =
+export const linkClass =
   "underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none";
 
 // ---- My classes --------------------------------------------------------------------------------------
@@ -130,6 +131,7 @@ export function MyClassPage({ classId }: { classId: string }) {
     <div className="grid gap-6">
       <StudentTrail current={classLabel} />
       <PageHeader title={classLabel} description={t("class.description")} />
+      <AnchorLessons anchorKind="Class" anchorId={classId} name={classLabel} />
       <section aria-labelledby="subjects-heading" className="grid gap-4">
         <h2 id="subjects-heading" className="text-lg font-semibold">
           {t("class.subjectsHeading")}
@@ -238,6 +240,7 @@ export function MySubjectPage({ subjectId }: { subjectId: string }) {
           </>
         }
       />
+      <AnchorLessons anchorKind="Subject" anchorId={subjectId} name={detail.text.name} />
       <section aria-labelledby="chapters-heading" className="grid gap-4">
         <h2 id="chapters-heading" className="text-lg font-semibold">
           {t("subject.chaptersHeading")}
@@ -311,8 +314,13 @@ function ChapterItem({ chapter }: { chapter: MyChapter }) {
         </button>
       </h3>
       <FallbackNote text={chapter.text} />
-      <div id={regionId} hidden={!open}>
-        {open ? <ChapterTopics chapter={chapter} /> : null}
+      <div id={regionId} hidden={!open} className="grid gap-3">
+        {open ? (
+          <>
+            <AnchorLessons anchorKind="Chapter" anchorId={chapter.id} name={chapter.text.name} />
+            <ChapterTopics chapter={chapter} />
+          </>
+        ) : null}
       </div>
     </article>
   );
@@ -368,6 +376,7 @@ function TopicItem({ topic }: { topic: MyTopic }) {
         <ContentName text={topic.text} />
       </p>
       <FallbackNote text={topic.text} />
+      <AnchorLessons anchorKind="Topic" anchorId={topic.id} name={topic.text.name} />
       {topic.subtopics.length > 0 ? (
         <ul
           aria-label={t("subject.subtopicsLabel", { topic: topic.text.name })}
@@ -377,6 +386,11 @@ function TopicItem({ topic }: { topic: MyTopic }) {
             <li key={subtopic.id} data-testid="student-subtopic">
               <ContentName text={subtopic.text} />
               <FallbackNote text={subtopic.text} inline />
+              <AnchorLessons
+                anchorKind="Subtopic"
+                anchorId={subtopic.id}
+                name={subtopic.text.name}
+              />
             </li>
           ))}
         </ul>
@@ -392,8 +406,14 @@ function ContentName({ text }: { text: MyText }) {
   return <span lang={text.language}>{text.name}</span>;
 }
 
-/** Says which language a name is shown in when it is not the interface language (`isFallback`). */
-function FallbackNote({ text, inline = false }: { text: MyText; inline?: boolean }) {
+/** Says which language a name or text is shown in when it is not the interface language (`isFallback`). */
+export function FallbackNote({
+  text,
+  inline = false,
+}: {
+  text: Pick<MyText, "language" | "isFallback">;
+  inline?: boolean;
+}) {
   const t = useTranslations("studentAcademic");
   const tAcademic = useTranslations("academic");
   if (!text.isFallback) return null;
@@ -413,7 +433,7 @@ function FallbackNote({ text, inline = false }: { text: MyText; inline?: boolean
 }
 
 /** My classes › Class › current page. */
-function StudentTrail({
+export function StudentTrail({
   schoolClass,
   current,
 }: {
@@ -458,7 +478,7 @@ function BackToClasses() {
   );
 }
 
-function NotAvailable({ headingLevel = "h1" }: { headingLevel?: "h1" | "h2" | "h3" }) {
+export function NotAvailable({ headingLevel = "h1" }: { headingLevel?: "h1" | "h2" | "h3" }) {
   const t = useTranslations("studentAcademic");
   return (
     <ErrorState
@@ -475,7 +495,7 @@ function NotAvailable({ headingLevel = "h1" }: { headingLevel?: "h1" | "h2" | "h
  * classes, all answered alike), not for this role (`403`), or any other failure with a retry. A
  * `401` that survives the refresh never gets here: it ends the session and returns to sign-in.
  */
-function LoadFailure({
+export function LoadFailure({
   error,
   onRetry,
   title,

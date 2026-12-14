@@ -321,6 +321,7 @@ const version = (overrides: Partial<ContentVersion> = {}): ContentVersion =>
       anchorId: "c",
       classId: "c",
       status: "Active",
+      isPreview: false,
       createdAt: "2026-12-06T00:00:00Z",
       version: "AAAA",
     },

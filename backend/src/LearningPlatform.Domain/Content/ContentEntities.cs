@@ -34,6 +34,12 @@ public sealed class ContentItem
     /// <summary>The current Published version (the source of truth, G4), or <c>null</c>.</summary>
     public Guid? PublishedVersionId { get; private set; }
 
+    /// <summary>
+    /// C.2: a free preview. Students with approved class access may read the item's current published text without a
+    /// subscription; never its files, and never any other item. Effective only while the item is published and visible.
+    /// </summary>
+    public bool IsPreview { get; private set; }
+
     public Guid CreatedBy { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }

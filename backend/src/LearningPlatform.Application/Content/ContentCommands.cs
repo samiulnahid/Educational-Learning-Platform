@@ -126,5 +126,5 @@ public static class ContentAudit
         translations.Select(translation => translation.LanguageCode).Order(StringComparer.Ordinal).ToArray();
 
     public static ContentItemRow AsRow(this NewContentItem item) =>
-        new(item.Id, item.ClassId, item.AnchorKind, item.AnchorId, item.ContentType, ContentItemStatus.Active, null, 0);
+        new(item.Id, item.ClassId, item.AnchorKind, item.AnchorId, item.ContentType, ContentItemStatus.Active, null, 0, false);
 }

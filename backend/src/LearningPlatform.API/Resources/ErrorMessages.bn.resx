@@ -493,4 +493,16 @@
   <data name="content.asset.limit_reached.detail" xml:space="preserve">
     <value>একটি সংস্করণে সর্বোচ্চ 20টি ফাইল রাখা যায়। নতুন ফাইল যোগ করার আগে একটি ফাইল সরান।</value>
   </data>
+  <data name="content.preview.not_published.title" xml:space="preserve">
+    <value>প্রকাশিত নয়</value>
+  </data>
+  <data name="content.preview.not_published.detail" xml:space="preserve">
+    <value>শুধু প্রকাশিত সংস্করণ আছে এমন বিষয়বস্তু বিনামূল্যের প্রিভিউ হতে পারে। আগে একটি সংস্করণ প্রকাশ করুন।</value>
+  </data>
+  <data name="content.subscription_required.title" xml:space="preserve">
+    <value>সাবস্ক্রিপশন প্রয়োজন</value>
+  </data>
+  <data name="content.subscription_required.detail" xml:space="preserve">
+    <value>এই পাঠটি সাবস্ক্রিপশনের অংশ। বিনামূল্যের প্রিভিউ পাঠগুলো সাবস্ক্রিপশন ছাড়াই পড়া যায়।</value>
+  </data>
 </root>

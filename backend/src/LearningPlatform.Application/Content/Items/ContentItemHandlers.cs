@@ -108,6 +108,64 @@ public sealed class ContentItemHandlers(
         return result.IsFailure ? result.Error! : await reads.DetailAsync(itemId, cancellationToken);
     }
 
+    /// <summary>
+    /// C.2: sets or clears the item's free-preview designation (<c>content.preview</c>, checked by the API; class scope).
+    /// Setting it needs an Active item with a Published version whose anchor chain is publishable now (checked under the
+    /// class lock); clearing needs an Active item. The same value again changes and audits nothing. Every change is
+    /// audited in the same transaction. A preview opens only this item's published text to Students (never its files).
+    /// </summary>
+    public async Task<Result<ContentItemDetailResponse>> SetPreviewAsync(Guid itemId, SetContentPreviewRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var result = await commands.RunAsync<bool>(itemId, async (context, token) =>
+        {
+            // An item the caller cannot see (only someone else's Drafts) is answered as missing, as on reads.
+            var viewer = access.Viewer;
+            if (!context.Locked.Versions.Any(version => ContentWorkflowPolicy.CanSee(version.State, version.SubmittedAt is not null, version.AuthorId, viewer)))
+            {
+                return ContentErrors.ItemNotFound;
+            }
+
+            if (context.Item.Status == ContentItemStatus.Archived)
+            {
+                return ContentErrors.ItemArchived;
+            }
+
+            if (!ContentVersionToken.Matches(request.Version, context.Item.Version))
+            {
+                return ContentErrors.VersionConflict;
+            }
+
+            if (request.Preview == context.Item.IsPreview)
+            {
+                return true;
+            }
+
+            if (request.Preview)
+            {
+                if (context.Item.PublishedVersionId is null)
+                {
+                    return ContentErrors.PreviewNotPublished;
+                }
+
+                var anchor = await anchors.CheckPublishableAsync(ContentWorkflowPolicy.NodeKindOf(context.Item.AnchorKind), context.Item.AnchorId, token);
+                if (anchor != AnchorPublishability.Publishable)
+                {
+                    return anchor == AnchorPublishability.EditionNotActive ? ContentErrors.AnchorEditionNotActive : ContentErrors.AnchorNotPublished;
+                }
+            }
+
+            await items.SetPreviewAsync(itemId, request.Preview, token);
+            auditLog.Record(ContentAudit.Item(
+                request.Preview ? ContentAuditEvents.ItemPreviewSet : ContentAuditEvents.ItemPreviewCleared,
+                context.Item,
+                access.Role,
+                new Dictionary<string, object?> { ["preview"] = request.Preview, ["publishedVersionId"] = context.Item.PublishedVersionId }));
+            return true;
+        }, timeProvider, cancellationToken);
+        return result.IsFailure ? result.Error! : await reads.DetailAsync(itemId, cancellationToken);
+    }
+
     /// <summary>The items of one anchor the caller may see (any content permission; class scope; read rules).</summary>
     public async Task<Result<PagedResponse<ContentItemSummaryResponse>>> ListAsync(ContentItemListRequest request, CancellationToken cancellationToken = default)
     {
@@ -273,7 +331,7 @@ public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetR
 
     private static ContentItemSummaryResponse Summary(ContentItem item, (string? Title, string? Language) title) =>
         new(item.Id, item.ContentType.ToString(), item.AnchorKind.ToString(), item.AnchorId, item.ClassId, item.Status.ToString(),
-            item.PublishedVersionId, title.Title, title.Language, item.CreatedAt, ContentVersionToken.Format(item.Version));
+            item.PublishedVersionId, item.IsPreview, title.Title, title.Language, item.CreatedAt, ContentVersionToken.Format(item.Version));
 
     /// <summary>The title of the published version, else of the newest visible version, in the first available language.</summary>
     private static (string? Title, string? Language) Title(

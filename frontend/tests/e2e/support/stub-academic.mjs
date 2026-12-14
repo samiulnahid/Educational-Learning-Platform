@@ -807,5 +807,26 @@ export function createStudentAcademicStub({
     return { subjects: (tree.subjects ?? []).map((spec, i) => add("Subject", spec, undefined, i)) };
   }
 
-  return { handle, seed, isPath: (path) => path.startsWith("/api/v1/me/academic/") };
+  /**
+   * C.2: the class of an academic item when the Student may see it (an approved class; published, with published
+   * ancestors), else undefined — the Student content routes answer 404 then.
+   */
+  function anchorClassOf(worldName, kind, id, approved) {
+    if (kind === "Class")
+      return CLASSES.some((schoolClass) => schoolClass.id === id) && approved.includes(id)
+        ? id
+        : undefined;
+    const nodes = nodesOf(worldName);
+    const node = nodes.get(id);
+    if (node?.kind !== kind) return undefined;
+    const language = Object.keys(node.translations)[0];
+    return language && visible(nodes, node, approved, language) ? node.classId : undefined;
+  }
+
+  return {
+    handle,
+    seed,
+    anchorClassOf,
+    isPath: (path) => path.startsWith("/api/v1/me/academic/"),
+  };
 }
