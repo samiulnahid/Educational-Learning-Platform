@@ -18,8 +18,14 @@ public interface IContentItemRepository
     /// <summary>The class of an item, without a lock; <c>null</c> when it does not exist.</summary>
     Task<Guid?> LocateItemAsync(Guid itemId, CancellationToken cancellationToken = default);
 
-    /// <summary>Locks the item row (<c>SELECT … FOR UPDATE</c>) and returns it with its versions; <c>null</c> when it does not exist.</summary>
+    /// <summary>
+    /// Locks the item row (<c>SELECT … FOR UPDATE</c>) and returns it with its versions and each version's languages,
+    /// never their texts (bounded by the number of versions, not their size); <c>null</c> when it does not exist.
+    /// </summary>
     Task<LockedContentItem?> LockItemAsync(Guid itemId, CancellationToken cancellationToken = default);
+
+    /// <summary>The translations of one version of the locked item (ordered by language), e.g. a new version's source.</summary>
+    Task<IReadOnlyList<TextNoteContent>> GetTranslationsAsync(Guid versionId, CancellationToken cancellationToken = default);
 
     Task InsertItemAsync(NewContentItem item, CancellationToken cancellationToken = default);
 
@@ -84,7 +90,7 @@ public sealed record NewContentVersion(Guid Id, Guid ItemId, int Number, Guid Au
 public sealed record NewContentDecision(
     Guid Id, Guid VersionId, Guid AuthorId, Guid ActorId, ContentDecisionKind Kind, string? Text, DateTimeOffset CreatedAt);
 
-/// <summary>The locked item with its versions (translations included), read inside the write transaction.</summary>
+/// <summary>The locked item with its versions (their languages, not their texts), read inside the write transaction.</summary>
 public sealed record LockedContentItem(ContentItemRow Item, IReadOnlyList<ContentVersionRow> Versions);
 
 public sealed record ContentItemRow(
@@ -93,7 +99,7 @@ public sealed record ContentItemRow(
 
 public sealed record ContentVersionRow(
     Guid Id, int Number, ContentVersionState State, Guid AuthorId, string? RequiredLanguageCode, DateTimeOffset? SubmittedAt,
-    DateTimeOffset? RetractedAt, uint Version, IReadOnlyList<TextNoteContent> Translations);
+    DateTimeOffset? RetractedAt, uint Version, IReadOnlyList<string> LanguageCodes);
 
 public sealed record ContentItemListRow(ContentItem Item, IReadOnlyList<ContentVersionListRow> Versions);
 

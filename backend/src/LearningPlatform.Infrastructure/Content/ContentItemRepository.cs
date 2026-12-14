@@ -37,9 +37,11 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
             .Where(version => version.ItemId == itemId)
             .OrderBy(version => version.Number)
             .ToListAsync(cancellationToken);
+        // Only the languages: a write never needs every version's text (OB-39 keeps every version).
         var versionIds = versions.Select(version => version.Id).ToArray();
-        var translations = await db.Set<TextNoteTranslation>().AsNoTracking()
+        var languages = await db.Set<TextNoteTranslation>().AsNoTracking()
             .Where(translation => versionIds.Contains(translation.VersionId))
+            .Select(translation => new { translation.VersionId, translation.LanguageCode })
             .ToListAsync(cancellationToken);
 
         return new LockedContentItem(
@@ -53,10 +55,20 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
                 version.SubmittedAt,
                 version.RetractedAt,
                 version.Version,
-                translations.Where(translation => translation.VersionId == version.Id)
-                    .OrderBy(translation => translation.LanguageCode, StringComparer.Ordinal)
-                    .Select(translation => new TextNoteContent(translation.LanguageCode, translation.Title, translation.Body))
+                languages.Where(language => language.VersionId == version.Id)
+                    .Select(language => language.LanguageCode)
+                    .Order(StringComparer.Ordinal)
                     .ToArray())).ToArray());
+    }
+
+    public async Task<IReadOnlyList<TextNoteContent>> GetTranslationsAsync(Guid versionId, CancellationToken cancellationToken = default)
+    {
+        RequireTransaction();
+        var translations = await db.Set<TextNoteTranslation>().AsNoTracking()
+            .Where(translation => translation.VersionId == versionId)
+            .Select(translation => new TextNoteContent(translation.LanguageCode, translation.Title, translation.Body))
+            .ToListAsync(cancellationToken);
+        return translations.OrderBy(translation => translation.LanguageCode, StringComparer.Ordinal).ToArray();
     }
 
     public async Task InsertItemAsync(NewContentItem item, CancellationToken cancellationToken = default)

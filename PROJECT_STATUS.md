@@ -1223,8 +1223,13 @@ the database-enforcement convention: backend-architecture.md §6.3.
   - **Independent review:** PASS WITH FINDINGS, no Critical, High or Medium findings. The Low observation that the
     "unchanged" check is time-bounded (a 2-second settling window; a lock-holder or command-interceptor check would be
     deterministic) is informational and does not block the fix.
-- **Follow-ups (review Low findings and limitations):** item reads and locks load every
-  version's text (unbounded with OB-39 retention); navigation for content-only roles; the
+- **Follow-ups (review Low findings and limitations):** item reads load every version's text: the item detail API
+  still returns the full text of every version (unbounded with OB-39 retention); bounding it needs a separate API
+  contract/product decision (for example paged versions or on-demand text), not started. **Write path completed
+  (2026-12-14, `feature/c0-lock-without-version-texts`, implemented and committed):** content writes lock the item without
+  loading any version's title or body (the lock carries each version's languages only); only a new version's source
+  translations are read, in the same transaction and under the same item lock (`IContentItemRepository.GetTranslationsAsync`;
+  `ContentApiTests.ItemLock_CarriesLanguagesOnly_AndANewVersionStillCopiesItsSourcesTexts`). Also open: navigation for content-only roles; the
   L1 soft-delete guard is application-only; the contrast flake above (unrelated to C0). (Resolved 2026-12-14 on
   `feature/c0-reject-unknown-json-fields`, implemented and committed: the API rejects unknown JSON fields in the 9 content request
   bodies, nested translations included, as an unreadable body, `400 validation.failed`, before any handler runs;

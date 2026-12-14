@@ -876,6 +876,51 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
     }
 
+    // ---------------------------------------------------------------- the item lock carries languages, not texts (C0 follow-up)
+
+    /// <summary>
+    /// The lock returns each version's languages only (a write never needs every version's text); the one text a write
+    /// needs, a new version's source, is read on its own inside the transaction. Creating a version still copies the
+    /// source's texts in every language, and submit still checks the default language.
+    /// </summary>
+    [Fact]
+    public async Task ItemLock_CarriesLanguagesOnly_AndANewVersionStillCopiesItsSourcesTexts()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var created = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, Items, author,
+            new CreateTextNoteRequest("Class", Class6, [new(OtherLanguage, "Other title", "Other body"), new(DefaultLanguage, "Default title", "Default body")])),
+            HttpStatusCode.Created);
+        var v1 = Version(created, 1);
+        string[] languages = [.. new[] { DefaultLanguage, OtherLanguage }.Order(StringComparer.Ordinal)];
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var repository = scope.ServiceProvider.GetRequiredService<IContentItemRepository>();
+            await Assert.ThrowsAsync<InvalidOperationException>(() => repository.GetTranslationsAsync(v1.Id, CancellationToken.None));
+            await scope.ServiceProvider.GetRequiredService<ITransactionRunner>().ExecuteAsync(async token =>
+            {
+                var locked = await repository.LockItemAsync(created.Item.Id, token);
+                Assert.Equal(languages, Assert.Single(locked!.Versions).LanguageCodes);
+                var texts = await repository.GetTranslationsAsync(v1.Id, token);
+                Assert.Equal(languages, texts.Select(text => text.LanguageCode));
+                Assert.Equal(("Default title", "Default body"), texts.Where(text => text.LanguageCode == DefaultLanguage).Select(text => (text.Title, text.Body)).Single());
+            });
+        }
+
+        var published = await ActAsync(reviewer, await ActAsync(author, created, v1, "submit"), null, "approve-and-publish");
+        var withV2 = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{published.Item.Id}/versions", author,
+            new CreateContentVersionRequest(v1.Id, published.Item.Version)), HttpStatusCode.Created);
+
+        Assert.Equal(
+            Version(withV2, 1).Translations.Select(text => (text.LanguageCode, text.Title, text.Body)),
+            Version(withV2, 2).Translations.Select(text => (text.LanguageCode, text.Title, text.Body)));
+        Assert.Equal(2, Version(withV2, 2).Translations.Count);
+        Assert.Equal(
+            string.Join(",", languages),
+            _api.Db.Single($"SELECT string_agg(l, ',' ORDER BY l COLLATE \"C\") FROM audit.audit_logs, jsonb_array_elements_text(changes -> 'languages') l " +
+                           $"WHERE action = 'content.version_created' AND entity_id = '{Version(withV2, 2).Id}'"));
+    }
+
     // ---------------------------------------------------------------- repository transaction guard (C0 follow-up)
 
     /// <summary>The repository writes whose only transaction check ran inside <c>Update</c>, after their statement started.</summary>

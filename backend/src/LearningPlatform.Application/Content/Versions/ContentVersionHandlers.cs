@@ -249,13 +249,15 @@ public sealed class ContentVersionHandlers(
         var version = new NewContentVersion(
             versionId, context.Item.Id, context.Locked.Versions.Max(existing => existing.Number) + 1, access.UserId, source.Id, context.Now);
         await items.InsertVersionAsync(version, token);
-        await items.ReplaceTranslationsAsync(version.Id, source.Translations, context.Now, token);
+        // The source's texts are read only now, under the item lock (the lock itself carries languages only).
+        var texts = await items.GetTranslationsAsync(source.Id, token);
+        await items.ReplaceTranslationsAsync(version.Id, texts, context.Now, token);
         foreach (var file in files)
         {
             await assets.InsertAsync(file, token);
         }
 
-        var changes = new Dictionary<string, object?> { ["sourceVersionId"] = source.Id, ["languages"] = ContentAudit.Languages(source.Translations) };
+        var changes = new Dictionary<string, object?> { ["sourceVersionId"] = source.Id, ["languages"] = ContentAudit.Languages(texts) };
         if (files.Count > 0)
         {
             changes["assetCount"] = files.Count;
@@ -298,14 +300,14 @@ public sealed class ContentVersionHandlers(
             }
 
             var required = (await localization.GetAsync(token)).DefaultLanguage;
-            if (!version.Translations.Any(translation => translation.LanguageCode == required))
+            if (!version.LanguageCodes.Contains(required, StringComparer.Ordinal))
             {
                 return ContentErrors.TranslationRequiredLanguage;
             }
 
             await items.SubmitAsync(version.Id, required, context.Now, token);
             auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionSubmitted, context.Item, version.Id, version.Number, access.Role,
-                new Dictionary<string, object?> { ["requiredLanguage"] = required, ["languages"] = ContentAudit.Languages(version.Translations) }));
+                new Dictionary<string, object?> { ["requiredLanguage"] = required, ["languages"] = version.LanguageCodes.ToArray() }));
             return true;
         }, cancellationToken);
     }
