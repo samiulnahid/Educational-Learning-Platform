@@ -114,7 +114,9 @@ type Version = {
   state: string;
   authorId: string;
   version: string;
-  translations: { languageCode: string; title: string; body: string }[];
+  languages: string[];
+  /** Only for the open (Draft/Submitted) and the Published version; null for the others (C0 read path). */
+  translations: { languageCode: string; title: string; body: string }[] | null;
   decisions: { kind: string; text: string | null }[];
   withdrawalCategory: string | null;
   withdrawalReason: string | null;
@@ -563,7 +565,7 @@ test("two tabs of one session: the newer save wins, the stale save gets the real
     await expect(alertOf(aa)).toHaveText(c.editor.conflict);
     await expect(titleField(aa)).toHaveValue(`C0 ${RUN} প্রথম ট্যাব`);
 
-    expect(versionOf(await item(aa, id), 1).translations[0]!.title).toBe(
+    expect(versionOf(await item(aa, id), 1).translations![0]!.title).toBe(
       `C0 ${RUN} দ্বিতীয় ট্যাব`,
     );
     await aa.reload();

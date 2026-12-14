@@ -10,6 +10,7 @@ import {
   createVersion,
   deleteAsset,
   getItem,
+  getVersion,
   listItems,
   requestRevision,
   restoreVersion,
@@ -33,6 +34,9 @@ export const contentKeys = {
   list: (anchorKind: AnchorKind, anchorId: string, page: number) =>
     ["content", "list", anchorKind, anchorId, page] as const,
   item: (itemId: string) => ["content", "item", itemId] as const,
+  // Under the item's key, so every reload of the item (after each write) reloads its version texts too.
+  version: (itemId: string, versionId: string) =>
+    ["content", "item", itemId, "version", versionId] as const,
 };
 
 export function useContentItems(anchorKind: AnchorKind, anchorId: string, page: number) {
@@ -47,6 +51,18 @@ export function useContentItem(itemId: string) {
   return useQuery({
     queryKey: contentKeys.item(itemId),
     queryFn: ({ signal }) => getItem(apiClient, itemId, { signal }),
+  });
+}
+
+/**
+ * One version's full text, read on demand (only when `enabled`): the item response carries the text of the open and
+ * the Published version only.
+ */
+export function useContentVersion(itemId: string, versionId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: contentKeys.version(itemId, versionId),
+    queryFn: ({ signal }) => getVersion(apiClient, itemId, versionId, { signal }),
+    enabled,
   });
 }
 

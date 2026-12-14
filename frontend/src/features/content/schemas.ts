@@ -68,9 +68,13 @@ const versionSchema = z.object({
     .optional(),
   withdrawalReason: nullableString,
   archivedAt: nullableString,
-  translations: z.array(
-    z.object({ languageCode: z.string().min(1), title: z.string(), body: z.string() }),
-  ),
+  // The languages the version has text in; always sent.
+  languages: z.array(z.string().min(1)),
+  // The full text: in an item response only for the open (Draft, Submitted) and the Published version, `null` for
+  // the others (read on demand with GET …/versions/{versionId}, which always sends it).
+  translations: z
+    .array(z.object({ languageCode: z.string().min(1), title: z.string(), body: z.string() }))
+    .nullable(),
   decisions: z.array(
     z.object({
       id: z.string().min(1),
@@ -103,6 +107,7 @@ export type ContentItemPage = z.infer<typeof itemPageSchema>;
 export type ContentAsset = z.infer<typeof assetSchema>;
 
 export const parseItemDetail = (data: unknown) => parseOrThrow(itemDetailSchema, data);
+export const parseVersion = (data: unknown) => parseOrThrow(versionSchema, data);
 export const parseAsset = (data: unknown) => parseOrThrow(assetSchema, data);
 export const parseItemPage = (data: unknown) => parseOrThrow(itemPageSchema, data);
 

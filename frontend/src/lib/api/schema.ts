@@ -3206,6 +3206,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/items/{itemId}/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One version of an item with its full text (title and body in every language), review decisions and file metadata.
+         *     The same read rules as the item: any content permission, the class scope, and only a version the caller may see;
+         *     a version of another item, or one the caller may not see, is `404 content.version.not_found`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVersionResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /** Replaces the translations of the caller's own Draft. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.SaveTextNoteDraftRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.SaveTextNoteDraftRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.SaveTextNoteDraftRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentItemDetailResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/content/items/{itemId}": {
         parameters: {
             query?: never;
@@ -3213,7 +3357,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One item with the versions the caller may see (translations and review decisions included). */
+        /**
+         * One item with the versions the caller may see: every version's metadata, languages and review decisions; the full
+         *     text (`translations`) only for the open (Draft or Submitted) and the Published version, `null` otherwise.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -3443,96 +3590,6 @@ export interface paths {
                 };
             };
         };
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/content/items/{itemId}/versions/{versionId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Replaces the translations of the caller's own Draft. */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    itemId: string;
-                    versionId: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: {
-                content: {
-                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.SaveTextNoteDraftRequest"];
-                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.SaveTextNoteDraftRequest"];
-                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.SaveTextNoteDraftRequest"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentItemDetailResponse"];
-                    };
-                };
-                /** @description Bad Request */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
-                    };
-                };
-                /** @description Forbidden */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
-                    };
-                };
-                /** @description Not Found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
-                    };
-                };
-                /** @description Conflict */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
-                    };
-                };
-                /** @description Unprocessable Content */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
-                    };
-                };
-            };
-        };
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7653,7 +7710,12 @@ export interface components {
         "LearningPlatform.Contracts.Content.ContentVersionActionRequest": {
             version: string;
         };
-        /** @description A version with its translations, review history and file metadata (OB-61; never bytes, paths or storage keys). */
+        /**
+         * @description A version with its languages, review history and file metadata (OB-61; never bytes, paths or storage keys).
+         *     `Translations` (title and body) is filled for the item's open (Draft or Submitted) and Published versions in an
+         *     item response, and always by `GET …/versions/{versionId}`; otherwise it is `null` (load it on demand).
+         *     `Languages` is always filled.
+         */
         "LearningPlatform.Contracts.Content.ContentVersionResponse": {
             /** Format: uuid */
             id: string;
@@ -7683,7 +7745,8 @@ export interface components {
             withdrawalReason?: string | null;
             /** Format: date-time */
             archivedAt?: string | null;
-            translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationResponse"][];
+            languages: string[];
+            translations?: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationResponse"][] | null;
             decisions: components["schemas"]["LearningPlatform.Contracts.Content.ContentDecisionResponse"][];
             version: string;
             assets: components["schemas"]["LearningPlatform.Contracts.Content.ContentAssetResponse"][];

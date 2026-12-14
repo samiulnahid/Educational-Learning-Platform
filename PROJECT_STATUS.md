@@ -1223,9 +1223,14 @@ the database-enforcement convention: backend-architecture.md §6.3.
   - **Independent review:** PASS WITH FINDINGS, no Critical, High or Medium findings. The Low observation that the
     "unchanged" check is time-bounded (a 2-second settling window; a lock-holder or command-interceptor check would be
     deterministic) is informational and does not block the fix.
-- **Follow-ups (review Low findings and limitations):** item reads load every version's text: the item detail API
-  still returns the full text of every version (unbounded with OB-39 retention); bounding it needs a separate API
-  contract/product decision (for example paged versions or on-demand text), not started. **Write path completed
+- **Follow-ups (review Low findings and limitations):** item reads loaded every version's text. **Read path implemented
+  (2026-12-14, `feature/c0-version-text-on-demand`, Option 2 hybrid approved by the owner; uncommitted):** the item detail
+  and every write response keep the metadata of every visible version, add an always-present `languages` list, and carry
+  `translations` only for the visible open (Draft/Submitted) and the Published version (`null` for the others); the new
+  `GET /api/v1/content/items/{itemId}/versions/{versionId}` (same permission, class scope, item ownership and visibility
+  rules, `404` otherwise, `no-store`) serves one version's full text, which the item page loads on demand ("Show text").
+  The number of queries is fixed whatever the number of versions
+  (`ContentApiTests.ItemAndVersionReads_UseAFixedNumberOfQueries_WhateverTheNumberOfVersions`). **Write path completed
   (2026-12-14, `feature/c0-lock-without-version-texts`, implemented and committed):** content writes lock the item without
   loading any version's title or body (the lock carries each version's languages only); only a new version's source
   translations are read, in the same transaction and under the same item lock (`IContentItemRepository.GetTranslationsAsync`;

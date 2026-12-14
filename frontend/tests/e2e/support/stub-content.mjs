@@ -100,6 +100,22 @@ export function createContentStub({
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the bytes are dropped on purpose
   const publicAsset = ({ bytes, ...asset }) => asset;
 
+  /**
+   * A version as the API sends it: its languages always; its full text (`translations`) only when `withText` (in an
+   * item response the open and the Published version; GET …/versions/{versionId} always), `null` otherwise.
+   */
+  const versionResponse = ({ assets, ...version }, withText) => ({
+    ...version,
+    languages: version.translations
+      .map((translation) => translation.languageCode)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    translations: withText ? version.translations : null,
+    version: version.token,
+    assets: assets.map(publicAsset),
+  });
+  const carriesText = (version) =>
+    version.state === "Draft" || version.state === "Submitted" || version.state === "Published";
+
   const detail = (item, viewer) => {
     const versions = item.versions
       .filter((version) => visible(version, viewer))
@@ -123,11 +139,7 @@ export function createContentStub({
         createdAt: item.createdAt,
         version: item.token,
       },
-      versions: versions.map(({ assets, ...version }) => ({
-        ...version,
-        version: version.token,
-        assets: assets.map(publicAsset),
-      })),
+      versions: versions.map((version) => versionResponse(version, carriesText(version))),
     };
   };
 
@@ -237,6 +249,14 @@ export function createContentStub({
       const item = content.items.get(itemId);
       if (!item || !item.versions.some((version) => visible(version, viewer)))
         return problem(res, 404, "content.item.not_found");
+      if (sub === "versions" && versionId && !operation) {
+        // One version with its full text: only a version of this item the caller may see.
+        const one = item.versions.find(
+          (version) => version.id === versionId && visible(version, viewer),
+        );
+        if (!one) return problem(res, 404, "content.version.not_found");
+        return send(res, 200, versionResponse(one, true));
+      }
       return send(res, 200, detail(item, viewer));
     }
 

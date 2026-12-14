@@ -118,7 +118,8 @@ ones (`404`). Every write is audited in the same transaction (`content.*` action
 |---|---|---|---|---|
 | GET | `/api/v1/content/items?anchorKind=&anchorId=&page=&pageSize=` | any content permission | `PagedResponse<ContentItemSummaryResponse>` | Items of one Class, Subject, Chapter, Topic or Subtopic with a visible version, newest first. `404 content.anchor.not_found` |
 | POST | `/api/v1/content/items` | `content.author` | `201 ContentItemDetailResponse` | Body `CreateTextNoteRequest`: a TextNote item and its first Draft. The anchor need not be published yet |
-| GET | `/{itemId}` | any content permission | `ContentItemDetailResponse` | The item with its visible versions, translations and review decisions |
+| GET | `/{itemId}` | any content permission | `ContentItemDetailResponse` | The item with its visible versions (each with `languages` and its review decisions); `translations` only for the open (Draft/Submitted) and the Published version, `null` for the others. Write responses have the same shape |
+| GET | `/{itemId}/versions/{versionId}` | any content permission | `ContentVersionResponse` | One visible version of this item with its full text (`Cache-Control: no-store`). A version of another item, or one the caller may not see: `404 content.version.not_found` |
 | POST | `/{itemId}/archive` | `content.withdraw` | `ContentItemDetailResponse` | Final. `422 content.item.has_open_version`, `422 content.item.has_published_version` |
 | POST | `/{itemId}/versions` | `content.author` | `201 ContentItemDetailResponse` | Body `{ sourceVersionId, version }` (the item's token): a new Draft copied from a visible version. `409 content.item.open_version_exists`, `422 content.item.archived` |
 | PUT | `/{itemId}/versions/{versionId}` | `content.author`, the author | `ContentItemDetailResponse` | Body `{ version, translations }`: replaces the Draft's translations. `422 content.version.not_editable` |

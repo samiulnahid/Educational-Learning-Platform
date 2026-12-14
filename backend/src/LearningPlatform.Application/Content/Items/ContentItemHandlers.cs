@@ -127,6 +127,20 @@ public sealed class ContentItemHandlers(
         return await reads.ListAsync(anchorKind, request.AnchorId!.Value, request.Page, request.PageSize, cancellationToken);
     }
 
+    /// <summary>One version of an item with its full text (any content permission; class scope; read rules).</summary>
+    public async Task<Result<ContentVersionResponse>> GetVersionAsync(Guid itemId, Guid versionId, CancellationToken cancellationToken = default)
+    {
+        if (!access.HasAnyContentPermission)
+        {
+            return ContentErrors.Forbidden;
+        }
+
+        var classId = await items.LocateItemAsync(itemId, cancellationToken);
+        return classId is null || !await access.CanAccessClassAsync(classId.Value, cancellationToken)
+            ? ContentErrors.ItemNotFound
+            : await reads.VersionAsync(itemId, versionId, cancellationToken);
+    }
+
     /// <summary>One item with the versions the caller may see.</summary>
     public async Task<Result<ContentItemDetailResponse>> GetAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
@@ -167,7 +181,52 @@ public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetR
         // OB-61: the file metadata of the visible versions only, in one query (never bytes or storage keys).
         var files = (await assets.ListForVersionsAsync(visible.Select(version => version.Id).ToArray(), cancellationToken))
             .ToLookup(asset => asset.VersionId);
-        var versions = visible.Select(version => new ContentVersionResponse(
+
+        // Full text only for the open (Draft or Submitted) and the Published version, so the response does not grow
+        // with the text of every kept version (OB-39); any other version's text is read on demand (VersionAsync).
+        var withText = visible.Where(CarriesText).Select(version => version.Id).ToArray();
+        var texts = (await queries.GetTranslationsAsync(withText, cancellationToken)).ToLookup(text => text.VersionId, text => text.Text);
+        var titles = detail.Titles.ToLookup(title => title.VersionId);
+        var decisions = detail.Decisions.ToLookup(decision => decision.VersionId);
+        var versions = visible.Select(version => ToResponse(
+            version,
+            titles[version.Id].Select(title => title.LanguageCode),
+            withText.Contains(version.Id) ? texts[version.Id] : null,
+            decisions[version.Id],
+            files[version.Id])).ToArray();
+        var titled = Title(visible.Select(version => (version.Id, version.State,
+            titles[version.Id].Select(title => new TextNoteContent(title.LanguageCode, title.Title, string.Empty)).ToArray() as IReadOnlyList<TextNoteContent>)),
+            detail.Item.PublishedVersionId, languages);
+        return new ContentItemDetailResponse(Summary(detail.Item, titled), versions);
+    }
+
+    /// <summary>
+    /// One version of the item with its full text, when the caller may see it (the read rules); a version of another
+    /// item, or one the caller may not see, is answered as not found. The caller checked permission and class scope.
+    /// </summary>
+    public async Task<Result<ContentVersionResponse>> VersionAsync(Guid itemId, Guid versionId, CancellationToken cancellationToken = default)
+    {
+        if (await queries.GetVersionAsync(itemId, versionId, cancellationToken) is not { } row
+            || !ContentWorkflowPolicy.CanSee(row.Version.State, row.Version.SubmittedAt is not null, row.Version.AuthorId, access.Viewer))
+        {
+            return ContentErrors.VersionNotFound;
+        }
+
+        var files = await assets.ListForVersionsAsync([versionId], cancellationToken);
+        return ToResponse(row.Version, row.Translations.Select(text => text.LanguageCode), row.Translations, row.Decisions, files);
+    }
+
+    /// <summary>Whether an item response carries the version's full text: the open (Draft or Submitted) and the Published version.</summary>
+    internal static bool CarriesText(ContentVersion version) =>
+        ContentWorkflowPolicy.IsOpen(version.State) || version.State == ContentVersionState.Published;
+
+    private static ContentVersionResponse ToResponse(
+        ContentVersion version,
+        IEnumerable<string> languages,
+        IEnumerable<TextNoteContent>? texts,
+        IEnumerable<ContentVersionDecision> decisions,
+        IEnumerable<ContentAssetRow> files) =>
+        new(
             version.Id,
             version.Number,
             version.State.ToString(),
@@ -184,21 +243,15 @@ public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetR
             version.WithdrawalReasonCategory?.ToString(),
             version.WithdrawalReason,
             version.ArchivedAt,
-            detail.Translations.Where(translation => translation.VersionId == version.Id)
-                .OrderBy(translation => translation.LanguageCode, StringComparer.Ordinal)
-                .Select(translation => new TextNoteTranslationResponse(translation.LanguageCode, translation.Title, translation.Body))
+            languages.Order(StringComparer.Ordinal).ToArray(),
+            texts?.OrderBy(text => text.LanguageCode, StringComparer.Ordinal)
+                .Select(text => new TextNoteTranslationResponse(text.LanguageCode, text.Title, text.Body))
                 .ToArray(),
-            detail.Decisions.Where(decision => decision.VersionId == version.Id)
-                .OrderBy(decision => decision.CreatedAt)
+            decisions.OrderBy(decision => decision.CreatedAt)
                 .Select(decision => new ContentDecisionResponse(decision.Id, decision.Kind.ToString(), decision.ActorId, decision.Text, decision.CreatedAt))
                 .ToArray(),
             ContentVersionToken.Format(version.Version),
-            files[version.Id].Select(ContentAssetHandlers.ToResponse).ToArray())).ToArray();
-        var titled = Title(visible.Select(version => (version.Id, version.State,
-            detail.Translations.Where(translation => translation.VersionId == version.Id)
-                .Select(translation => new TextNoteContent(translation.LanguageCode, translation.Title, translation.Body)).ToArray() as IReadOnlyList<TextNoteContent>)), detail.Item.PublishedVersionId, languages);
-        return new ContentItemDetailResponse(Summary(detail.Item, titled), versions);
-    }
+            files.Select(ContentAssetHandlers.ToResponse).ToArray());
 
     public async Task<PagedResponse<ContentItemSummaryResponse>> ListAsync(
         ContentAnchorKind anchorKind, Guid anchorId, int page, int pageSize, CancellationToken cancellationToken = default)

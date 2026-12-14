@@ -8,6 +8,7 @@ import {
   CONTENT_PATHS,
   createTextNote,
   createVersion,
+  getVersion,
   requestRevision,
   restoreVersion,
   runVersionOperation,
@@ -248,6 +249,7 @@ test("OB-61: a version's file metadata is parsed, defaults to none, and is check
     state: "Draft",
     authorId: "u1",
     createdAt: "2026-12-06T00:00:00Z",
+    languages: [],
     translations: [],
     decisions: [],
     version: "AAAA",
@@ -263,11 +265,61 @@ test("OB-61: a version's file metadata is parsed, defaults to none, and is check
     createdAt: "2026-12-06T00:00:00Z",
   };
   expect(parseItemDetail({ item, versions: [version] }).versions[0]?.assets).toEqual([]);
-  const parsed = parseItemDetail({ item, versions: [{ ...version, assets: [{ ...asset, storageKey: "x" }] }] });
+  const parsed = parseItemDetail({
+    item,
+    versions: [{ ...version, assets: [{ ...asset, storageKey: "x" }] }],
+  });
   expect(parsed.versions[0]?.assets).toEqual([asset]);
   expect(() =>
     parseItemDetail({ item, versions: [{ ...version, assets: [{ ...asset, kind: "Svg" }] }] }),
   ).toThrow(ApiError);
+});
+
+test("C0 read path: a version without its text in the item detail parses; getVersion loads one version's full text", async () => {
+  const item = {
+    id: "i1",
+    contentType: "TextNote",
+    anchorKind: "Class",
+    anchorId: "c1",
+    classId: "c1",
+    status: "Active",
+    createdAt: "2026-12-06T00:00:00Z",
+    version: "AAAA",
+  };
+  const superseded = {
+    id: "v1",
+    number: 1,
+    state: "Superseded",
+    authorId: "u1",
+    createdAt: "2026-12-06T00:00:00Z",
+    languages: ["bn", "en"],
+    translations: null,
+    decisions: [],
+    version: "AAAA",
+  };
+  const parsed = parseItemDetail({ item, versions: [superseded] });
+  expect(parsed.versions[0]?.translations).toBeNull();
+  expect(parsed.versions[0]?.languages).toEqual(["bn", "en"]);
+  // `languages` is always present; `translations` is present or null, never omitted.
+  for (const missing of ["languages", "translations"]) {
+    const version = Object.fromEntries(
+      Object.entries(superseded).filter(([key]) => key !== missing),
+    );
+    expect(() => parseItemDetail({ item, versions: [version] }), missing).toThrow(ApiError);
+  }
+
+  const requested: string[] = [];
+  const text = [{ languageCode: "bn", title: "প্রথম সংস্করণ", body: "লেখা" }];
+  const client = {
+    get: async (path: string) => {
+      requested.push(path);
+      return { ...superseded, languages: ["bn"], translations: text };
+    },
+  } as unknown as Pick<ApiClient, "get">;
+  const version = await getVersion(client, ITEM_ID, VERSION_ID);
+  expect(requested).toEqual([`/api/v1/content/items/${ITEM_ID}/versions/${VERSION_ID}`]);
+  expect(version.translations).toEqual(text);
+  expect(contentKeys.version(ITEM_ID, VERSION_ID).slice(0, 3)).toEqual(contentKeys.item(ITEM_ID));
 });
 
 // ---------------------------------------------------------------- labels, keys, permissions, messages

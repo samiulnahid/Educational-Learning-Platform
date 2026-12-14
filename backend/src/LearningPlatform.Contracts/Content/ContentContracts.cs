@@ -81,7 +81,12 @@ public sealed record ContentItemDetailResponse(
     ContentItemSummaryResponse Item,
     IReadOnlyList<ContentVersionResponse> Versions);
 
-/// <summary>A version with its translations, review history and file metadata (OB-61; never bytes, paths or storage keys).</summary>
+/// <summary>
+/// A version with its languages, review history and file metadata (OB-61; never bytes, paths or storage keys).
+/// <c>Translations</c> (title and body) is filled for the item's open (Draft or Submitted) and Published versions in an
+/// item response, and always by <c>GET …/versions/{versionId}</c>; otherwise it is <c>null</c> (load it on demand).
+/// <c>Languages</c> is always filled.
+/// </summary>
 public sealed record ContentVersionResponse(
     Guid Id,
     int Number,
@@ -99,7 +104,8 @@ public sealed record ContentVersionResponse(
     string? WithdrawalCategory,
     string? WithdrawalReason,
     DateTimeOffset? ArchivedAt,
-    IReadOnlyList<TextNoteTranslationResponse> Translations,
+    IReadOnlyList<string> Languages,
+    IReadOnlyList<TextNoteTranslationResponse>? Translations,
     IReadOnlyList<ContentDecisionResponse> Decisions,
     string Version,
     IReadOnlyList<ContentAssetResponse> Assets);

@@ -1,5 +1,6 @@
-using System.Net;
+using System.Data.Common;
 using System.Diagnostics;
+using System.Net;
 using System.Text.Json;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Content;
@@ -10,10 +11,14 @@ using LearningPlatform.Contracts.Identity;
 using LearningPlatform.Domain.Academic;
 using LearningPlatform.Domain.Content;
 using LearningPlatform.Domain.Identity;
+using LearningPlatform.Infrastructure.Persistence;
 using LearningPlatform.IntegrationTests.Academic;
 using LearningPlatform.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static LearningPlatform.IntegrationTests.Academic.AcademicTestClient;
@@ -28,11 +33,15 @@ public sealed class ContentApiFactory : ContainersApiFactory
 {
     public string StorageRoot { get; } = Path.Combine(Path.GetTempPath(), "lp-tests-storage-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>Counts the SQL statements that read or write the content schema (test host only).</summary>
+    public ContentQueryCounter ContentQueries { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("FileStorage:Provider", "Local");
         builder.UseSetting("FileStorage:Local:RootPath", StorageRoot);
+        builder.ConfigureTestServices(services => services.ConfigureDbContext<AppDbContext>(options => options.AddInterceptors(ContentQueries)));
     }
 
     public override async ValueTask DisposeAsync()
@@ -44,6 +53,37 @@ public sealed class ContentApiFactory : ContainersApiFactory
         }
 
         GC.SuppressFinalize(this);
+    }
+}
+
+/// <summary>Counts the SQL statements that touch the <c>content</c> schema (test host only).</summary>
+public sealed class ContentQueryCounter : DbCommandInterceptor
+{
+    private int _count;
+
+    public int Count => Volatile.Read(ref _count);
+
+    public void Reset() => Interlocked.Exchange(ref _count, 0);
+
+    public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+    {
+        Record(command);
+        return base.ReaderExecuting(command, eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+        DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        Record(command);
+        return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    private void Record(DbCommand command)
+    {
+        if (command.CommandText.Contains("content.", StringComparison.Ordinal))
+        {
+            Interlocked.Increment(ref _count);
+        }
     }
 }
 
@@ -91,7 +131,7 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         var saved = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Put, $"{Items}/{withV2.Item.Id}/versions/{draft2.Id}", author,
             new SaveTextNoteDraftRequest(draft2.Version, [new(DefaultLanguage, "  Revised  ", "# Revised\n\nBody")])));
         Assert.NotEqual(draft2.Version, Version(saved, 2).Version);
-        Assert.Equal("Revised", Assert.Single(Version(saved, 2).Translations).Title);
+        Assert.Equal("Revised", Assert.Single(Version(saved, 2).Translations!).Title);
         var second = await ActAsync(reviewer, await ActAsync(author, saved, Version(saved, 2), "submit"), null, "approve-and-publish", number: 2);
         Assert.Equal(("Superseded", "Published"), (Version(second, 1).State, Version(second, 2).State));
         Assert.Equal(Version(second, 2).Id, second.Item.PublishedVersionId);
@@ -243,6 +283,7 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
                 ("GET", "", () => _api.SendAsync(HttpMethod.Get, $"{Items}?anchorKind=Class&anchorId={Class6}", caller)),
                 ("POST", "", () => _api.SendAsync(HttpMethod.Post, Items, caller, NewNote("Class", Class6))),
                 ("GET", "/{itemId:guid}", () => _api.SendAsync(HttpMethod.Get, $"{Items}/{published.Item.Id}", caller)),
+                ("GET", "/{itemId:guid}/versions/{versionId:guid}", () => _api.SendAsync(HttpMethod.Get, $"{Items}/{published.Item.Id}/versions/{Version(published, 1).Id}", caller)),
                 ("POST", "/{itemId:guid}/archive", () => _api.SendAsync(HttpMethod.Post, $"{Items}/{restorable.Item.Id}/archive", caller,
                     new ArchiveContentItemRequest(restorable.Item.Version))),
                 ("POST", "/{itemId:guid}/versions", () => _api.SendAsync(HttpMethod.Post, $"{Items}/{published.Item.Id}/versions", caller,
@@ -268,8 +309,8 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
                 ("DELETE", "/{itemId:guid}/versions/{versionId:guid}/assets/{assetId:guid}", () => _api.SendAsync(HttpMethod.Delete, $"{assets}/{asset.Id}", caller)),
             };
 
-            // Every content endpoint the API maps is exercised, each exactly once (13 C0 endpoints, 4 OB-61 asset endpoints).
-            Assert.Equal(17, calls.Length);
+            // Every content endpoint the API maps is exercised, each exactly once (14 C0 endpoints, 4 OB-61 asset endpoints).
+            Assert.Equal(18, calls.Length);
             Assert.Equal(MappedContentEndpoints(), calls.Select(call => $"{call.Method} {ContentRoute}{call.Route}").Order(StringComparer.Ordinal));
 
             var before = ContentSnapshot();
@@ -405,7 +446,7 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         var withDefault = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Put, $"{Items}/{item.Item.Id}/versions/{Version(item, 1).Id}", author,
             new SaveTextNoteDraftRequest(Version(item, 1).Version, [new(OtherLanguage, "Other", "Body"), new(DefaultLanguage, "Default", "Body")])));
         var submitted = await ActAsync(author, withDefault, Version(withDefault, 1), "submit");
-        Assert.Equal(2, Version(submitted, 1).Translations.Count);
+        Assert.Equal(2, Version(submitted, 1).Translations!.Count);
         await AssertProblemAsync(await ActRawAsync(colleague, submitted, Version(submitted, 1), "retract"), HttpStatusCode.Forbidden, ContentErrorCodes.AuthorOnly);
     }
 
@@ -813,7 +854,7 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
             new CreateTextNoteRequest("Class", Class6, [new(DefaultLanguage, "<b>Title</b>", hostile)])), HttpStatusCode.Created);
 
         // The API stores and returns the text unchanged (the admin preview renders it safely; nothing is HTML here).
-        Assert.Equal(hostile, Assert.Single(Version(item, 1).Translations).Body);
+        Assert.Equal(hostile, Assert.Single(Version(item, 1).Translations!).Body);
         using var tooLong = await _api.SendAsync(HttpMethod.Post, Items, author,
             new CreateTextNoteRequest("Class", Class6, [new(DefaultLanguage, "T", new string('a', 50_001))]));
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
@@ -876,6 +917,123 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
     }
 
+    // ---------------------------------------------------------------- version text on demand (C0 read path)
+
+    /// <summary>
+    /// An item response carries every visible version's metadata and languages, but the full text only for the open
+    /// (Draft or Submitted) and the Published version; any other version's text comes from GET …/versions/{versionId}.
+    /// The write responses follow the same rule, and the item's title is unchanged.
+    /// </summary>
+    [Fact]
+    public async Task ItemDetail_CarriesTextOnlyForTheOpenAndPublishedVersions_AndTheVersionEndpointServesTheRest()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var created = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, Items, author,
+            new CreateTextNoteRequest("Class", Class6, [new(DefaultLanguage, "V1 title", "V1 body"), new(OtherLanguage, "V1 other", "V1 other body")])),
+            HttpStatusCode.Created);
+        var first = await ActAsync(reviewer, await ActAsync(author, created, null, "submit"), null, "approve-and-publish");
+        var withV2 = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{first.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(first, 1).Id, first.Item.Version)), HttpStatusCode.Created);
+        var saved = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Put, $"{Items}/{first.Item.Id}/versions/{Version(withV2, 2).Id}", author,
+            new SaveTextNoteDraftRequest(Version(withV2, 2).Version, [new(DefaultLanguage, "V2 title", "V2 body")])));
+        var second = await ActAsync(reviewer, await ActAsync(author, saved, null, "submit", number: 2), null, "approve-and-publish", number: 2);
+
+        // A write response (create version): v3 Draft and v2 Published carry text, the Superseded v1 does not.
+        var withV3 = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{second.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(second, 2).Id, second.Item.Version)), HttpStatusCode.Created);
+        Assert.NotNull(Version(withV3, 3).Translations);
+        Assert.NotNull(Version(withV3, 2).Translations);
+        Assert.Null(Version(withV3, 1).Translations);
+
+        var detail = await GetAsync(author, first.Item.Id);
+        Assert.Equal(["Draft", "Published", "Superseded"], detail.Versions.Select(version => version.State));
+        Assert.Equal(("V2 title", "V2 body"), Version(detail, 3).Translations!.Select(text => (text.Title, text.Body)).Single());
+        Assert.Equal(("V2 title", "V2 body"), Version(detail, 2).Translations!.Select(text => (text.Title, text.Body)).Single());
+        Assert.Null(Version(detail, 1).Translations);
+        string[] both = [.. new[] { DefaultLanguage, OtherLanguage }.Order(StringComparer.Ordinal)];
+        Assert.Equal(both, Version(detail, 1).Languages);
+        Assert.Equal([DefaultLanguage], Version(detail, 2).Languages);
+        Assert.Equal("Approved", Assert.Single(Version(detail, 1).Decisions).Kind);
+        Assert.Equal("V2 title", detail.Item.Title);
+
+        // The Superseded version's full text, on demand; never cached.
+        using var response = await _api.SendAsync(HttpMethod.Get, $"{Items}/{first.Item.Id}/versions/{Version(detail, 1).Id}", reviewer);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var v1 = await ReadAsync<ContentVersionResponse>(response);
+        Assert.Equal(("Superseded", 1), (v1.State, v1.Number));
+        Assert.Equal(both, v1.Languages);
+        Assert.Equal(
+            new[] { (DefaultLanguage, "V1 title", "V1 body"), (OtherLanguage, "V1 other", "V1 other body") }.OrderBy(text => text.Item1, StringComparer.Ordinal),
+            v1.Translations!.Select(text => (text.LanguageCode, text.Title, text.Body)));
+        Assert.Equal(Version(detail, 1).Version, v1.Version);
+    }
+
+    /// <summary>
+    /// The version endpoint applies the item's read rules: a content permission (403), the class scope (404 item), the
+    /// version belonging to that item and being visible to the caller (404 version, the same as a missing one).
+    /// </summary>
+    [Fact]
+    public async Task VersionEndpoint_KeepsTheReadRules_AndNeverServesAVersionOfAnotherItem()
+    {
+        var (author, colleague) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Class", Class6);
+        var other = await CreateAsync(author, "Class", Class6);
+        var outsider = await AdminAsync(Class9);
+        var path = $"{Items}/{draft.Item.Id}/versions/{Version(draft, 1).Id}";
+
+        Assert.Equal(Version(draft, 1).Id, (await ReadAsync<ContentVersionResponse>(await _api.SendAsync(HttpMethod.Get, path, author))).Id);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{draft.Item.Id}/versions/{Version(other, 1).Id}", author),
+            HttpStatusCode.NotFound, ContentErrorCodes.VersionNotFound);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{draft.Item.Id}/versions/{Guid.NewGuid()}", author),
+            HttpStatusCode.NotFound, ContentErrorCodes.VersionNotFound);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"{Items}/{Guid.NewGuid()}/versions/{Version(draft, 1).Id}", author),
+            HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        // Another author's Draft is invisible to a colleague with every content permission.
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, path, colleague), HttpStatusCode.NotFound, ContentErrorCodes.VersionNotFound);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, path, outsider), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+
+        ResetPermissions();
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, path, author), HttpStatusCode.Forbidden, "auth.forbidden");
+    }
+
+    /// <summary>The item and version reads use the same number of content queries for 2 versions as for 6 (no N+1).</summary>
+    [Fact]
+    public async Task ItemAndVersionReads_UseAFixedNumberOfQueries_WhateverTheNumberOfVersions()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var small = await PublishedVersionsAsync(author, reviewer, 2);
+        var large = await PublishedVersionsAsync(author, reviewer, 6);
+
+        async Task<int> CountAsync(string path)
+        {
+            factory.ContentQueries.Reset();
+            using var response = await _api.SendAsync(HttpMethod.Get, path, author);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return factory.ContentQueries.Count;
+        }
+
+        var smallItem = await CountAsync($"{Items}/{small.Item.Id}");
+        Assert.Equal(smallItem, await CountAsync($"{Items}/{large.Item.Id}"));
+        Assert.InRange(smallItem, 1, 8);
+        var smallVersion = await CountAsync($"{Items}/{small.Item.Id}/versions/{Version(small, 1).Id}");
+        Assert.Equal(smallVersion, await CountAsync($"{Items}/{large.Item.Id}/versions/{Version(large, 1).Id}"));
+        Assert.Equal(6, (await GetAsync(author, large.Item.Id)).Versions.Count);
+    }
+
+    /// <summary>An item whose versions 1…<paramref name="count"/> were each published in turn (all but the last Superseded).</summary>
+    private async Task<ContentItemDetailResponse> PublishedVersionsAsync(TestSessions.SignedIn author, TestSessions.SignedIn reviewer, int count)
+    {
+        var item = await ActAsync(reviewer, await ActAsync(author, await CreateAsync(author, "Class", Class6), null, "submit"), null, "approve-and-publish");
+        for (var number = 2; number <= count; number++)
+        {
+            var withNext = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{item.Item.Id}/versions", author,
+                new CreateContentVersionRequest(Version(item, number - 1).Id, item.Item.Version)), HttpStatusCode.Created);
+            item = await ActAsync(reviewer, await ActAsync(author, withNext, null, "submit", number), null, "approve-and-publish", number);
+        }
+
+        return item;
+    }
+
     // ---------------------------------------------------------------- the item lock carries languages, not texts (C0 follow-up)
 
     /// <summary>
@@ -912,9 +1070,9 @@ public sealed class ContentApiTests(ContentApiFactory factory) : IClassFixture<C
             new CreateContentVersionRequest(v1.Id, published.Item.Version)), HttpStatusCode.Created);
 
         Assert.Equal(
-            Version(withV2, 1).Translations.Select(text => (text.LanguageCode, text.Title, text.Body)),
-            Version(withV2, 2).Translations.Select(text => (text.LanguageCode, text.Title, text.Body)));
-        Assert.Equal(2, Version(withV2, 2).Translations.Count);
+            Version(withV2, 1).Translations!.Select(text => (text.LanguageCode, text.Title, text.Body)),
+            Version(withV2, 2).Translations!.Select(text => (text.LanguageCode, text.Title, text.Body)));
+        Assert.Equal(2, Version(withV2, 2).Translations!.Count);
         Assert.Equal(
             string.Join(",", languages),
             _api.Db.Single($"SELECT string_agg(l, ',' ORDER BY l COLLATE \"C\") FROM audit.audit_logs, jsonb_array_elements_text(changes -> 'languages') l " +
