@@ -28,6 +28,7 @@ export const CATALOG = [
   ["content.review", "content", true, ["AcademicAdmin"]],
   ["content.withdraw", "content", true, ["AcademicAdmin"]],
   ["content.preview", "content", true, ["AcademicAdmin"]], // C.2
+  ["quiz.manage", "quiz", true, ["AcademicAdmin"]], // L5
 ] as const;
 
 /** Whether SuperAdmin may grant `code` to `role` (OB-59). */
@@ -45,6 +46,7 @@ export const GROUPS = [
   "settings",
   "academic",
   "content",
+  "quiz",
 ] as const;
 export const NOT_EFFECTIVE_YET = ["users.read", "users.manage-status", "marketing.manage"];
 

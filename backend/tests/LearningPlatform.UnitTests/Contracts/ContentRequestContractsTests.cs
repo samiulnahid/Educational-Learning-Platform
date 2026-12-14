@@ -18,7 +18,7 @@ public sealed class ContentRequestContractsTests
     {
         var data = new TheoryData<Type>();
         foreach (var type in typeof(CreateTextNoteRequest).Assembly.GetTypes()
-                     .Where(type => type.Namespace == typeof(CreateTextNoteRequest).Namespace)
+                     .Where(type => type.Namespace == typeof(CreateTextNoteRequest).Namespace || type.Namespace == typeof(LearningPlatform.Contracts.Assessment.CreateQuizRequest).Namespace)
                      .Where(type => type.Name.EndsWith("Request", StringComparison.Ordinal) || type.Name.EndsWith("Input", StringComparison.Ordinal))
                      .Where(type => !type.Name.EndsWith("ListRequest", StringComparison.Ordinal))
                      .OrderBy(type => type.Name, StringComparer.Ordinal))
@@ -32,7 +32,7 @@ public sealed class ContentRequestContractsTests
     [Fact]
     public void BodyContracts_AreDiscovered()
     {
-        Assert.Equal(10, BodyContracts().Count);
+        Assert.Equal(22, BodyContracts().Count); // C0–C.2 (10), L4 questions (4), L5 quizzes and attempts (8)
     }
 
     [Theory]

@@ -101,6 +101,13 @@
     "academic_node_updated": "একাডেমিক আইটেম পরিবর্তন করা হয়েছে",
     "academic_translation_removed": "অনুবাদ সরানো হয়েছে",
     "academic_translation_saved": "অনুবাদ সংরক্ষণ করা হয়েছে",
+    "assessment_quiz_archived": "কুইজ আর্কাইভ করা হয়েছে",
+    "assessment_quiz_created": "কুইজ তৈরি হয়েছে",
+    "assessment_quiz_preview_cleared": "কুইজের ফ্রি প্রিভিউ সরানো হয়েছে",
+    "assessment_quiz_preview_set": "কুইজ ফ্রি প্রিভিউ করা হয়েছে",
+    "assessment_quiz_published": "কুইজ প্রকাশিত হয়েছে",
+    "assessment_quiz_unpublished": "কুইজের প্রকাশ বাতিল হয়েছে",
+    "assessment_quiz_updated": "কুইজ হালনাগাদ হয়েছে",
     "auth_lockout": "ব্যর্থ লগ ইনের পর অ্যাকাউন্ট লক হয়েছে",
     "auth_other_sessions_revoked": "অন্যান্য সেশন বন্ধ করা হয়েছে",
     "auth_password_changed": "পাসওয়ার্ড পরিবর্তন করা হয়েছে",
@@ -152,6 +159,7 @@
     "subtopic": "সাব-টপিক",
     "class": "শ্রেণি",
     "content_item": "কনটেন্ট আইটেম",
-    "content_version": "কনটেন্ট সংস্করণ"
+    "content_version": "কনটেন্ট সংস্করণ",
+    "quiz": "কুইজ"
   }
 }

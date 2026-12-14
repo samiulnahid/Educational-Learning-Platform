@@ -35,6 +35,7 @@ const NAMESPACES = [
   "classAccess",
   "studentAcademic",
   "content",
+  "quiz",
   "dev",
 ] as const;
 

@@ -10,10 +10,24 @@ public enum ContentAnchorKind
     Subtopic,
 }
 
-/// <summary>The content types. C0 implements only <see cref="TextNote"/> (title and Markdown body). Stored as text.</summary>
+/// <summary>
+/// The content types. Stored as text. <see cref="TextNote"/> (C0): a title and a Markdown body. <see cref="McqQuestion"/>
+/// (L4): a multiple-choice question; its translations carry a short admin label (title) and the question stem (body), and
+/// its options, answer key, explanations, difficulty and tags belong to the version (content.question_* tables). Students
+/// never read a question as a lesson: only through a quiz attempt (L5), never with its key before submitting.
+/// </summary>
 public enum ContentType
 {
     TextNote,
+    McqQuestion,
+}
+
+/// <summary>The difficulty of a question (L4). Stored as text.</summary>
+public enum QuestionDifficulty
+{
+    Easy,
+    Medium,
+    Hard,
 }
 
 /// <summary>An item is Active until it is archived; archiving is final (C5). Stored as text.</summary>

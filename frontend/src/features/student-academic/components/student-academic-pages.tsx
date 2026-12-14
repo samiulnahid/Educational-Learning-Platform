@@ -36,6 +36,7 @@ import {
   useMyTopics,
 } from "@/features/student-academic/queries";
 import { AnchorLessons } from "@/features/student-content/components/student-content";
+import { AnchorQuizzesForStudent } from "@/features/quiz/components/student-quizzes";
 import { Link } from "@/i18n/link";
 
 /**
@@ -132,6 +133,7 @@ export function MyClassPage({ classId }: { classId: string }) {
       <StudentTrail current={classLabel} />
       <PageHeader title={classLabel} description={t("class.description")} />
       <AnchorLessons anchorKind="Class" anchorId={classId} name={classLabel} />
+      <AnchorQuizzesForStudent anchorKind="Class" anchorId={classId} name={classLabel} />
       <section aria-labelledby="subjects-heading" className="grid gap-4">
         <h2 id="subjects-heading" className="text-lg font-semibold">
           {t("class.subjectsHeading")}
@@ -241,6 +243,7 @@ export function MySubjectPage({ subjectId }: { subjectId: string }) {
         }
       />
       <AnchorLessons anchorKind="Subject" anchorId={subjectId} name={detail.text.name} />
+      <AnchorQuizzesForStudent anchorKind="Subject" anchorId={subjectId} name={detail.text.name} />
       <section aria-labelledby="chapters-heading" className="grid gap-4">
         <h2 id="chapters-heading" className="text-lg font-semibold">
           {t("subject.chaptersHeading")}
@@ -318,6 +321,11 @@ function ChapterItem({ chapter }: { chapter: MyChapter }) {
         {open ? (
           <>
             <AnchorLessons anchorKind="Chapter" anchorId={chapter.id} name={chapter.text.name} />
+            <AnchorQuizzesForStudent
+              anchorKind="Chapter"
+              anchorId={chapter.id}
+              name={chapter.text.name}
+            />
             <ChapterTopics chapter={chapter} />
           </>
         ) : null}
@@ -377,6 +385,7 @@ function TopicItem({ topic }: { topic: MyTopic }) {
       </p>
       <FallbackNote text={topic.text} />
       <AnchorLessons anchorKind="Topic" anchorId={topic.id} name={topic.text.name} />
+      <AnchorQuizzesForStudent anchorKind="Topic" anchorId={topic.id} name={topic.text.name} />
       {topic.subtopics.length > 0 ? (
         <ul
           aria-label={t("subject.subtopicsLabel", { topic: topic.text.name })}
@@ -387,6 +396,11 @@ function TopicItem({ topic }: { topic: MyTopic }) {
               <ContentName text={subtopic.text} />
               <FallbackNote text={subtopic.text} inline />
               <AnchorLessons
+                anchorKind="Subtopic"
+                anchorId={subtopic.id}
+                name={subtopic.text.name}
+              />
+              <AnchorQuizzesForStudent
                 anchorKind="Subtopic"
                 anchorId={subtopic.id}
                 name={subtopic.text.name}

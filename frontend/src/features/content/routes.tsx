@@ -11,21 +11,29 @@ import { ContentItemPage } from "@/features/content/components/item-page";
 import { anchorKindOfSegment, type ContentAbilities } from "@/features/content/labels";
 import { enableStaticLocale } from "@/i18n/server";
 import { authenticatedServerApiClient } from "@/lib/api/server";
-import { hasAnyContentPermission, hasPermission, PERMISSIONS } from "@/lib/auth/permissions";
+import {
+  hasAnyContentPermission,
+  hasContentOrQuizAccess,
+  hasPermission,
+  PERMISSIONS,
+} from "@/lib/auth/permissions";
 import { requirePanel } from "@/lib/auth/session.server";
 import { getLocalizationSettings } from "@/services/localization";
 
 /**
  * Shared server parts of the admin content routes (C0). Every route needs one of the four content
- * permissions (C0 §6); without any of them the route renders the localized 404 page and fetches nothing.
+ * permissions (C0 §6) or, for the quizzes of an anchor, `quiz.manage` (L5); without any of them the route renders the
+ * localized 404 page and fetches nothing.
  * The other permissions only decide which actions are offered — the API authorizes every request (and the
  * class scope and the read rules: what the caller may not see is answered like a missing item).
  */
 async function requireContentAccess(): Promise<ContentAbilities> {
   const user = await requirePanel("admin");
-  if (!hasAnyContentPermission(user)) notFound();
+  if (!hasContentOrQuizAccess(user)) notFound();
   return {
     userId: user.id,
+    canReadContent: hasAnyContentPermission(user),
+    canManageQuizzes: hasPermission(user, PERMISSIONS.quizManage),
     canAuthor: hasPermission(user, PERMISSIONS.contentAuthor),
     canReview: hasPermission(user, PERMISSIONS.contentReview),
     canWithdraw: hasPermission(user, PERMISSIONS.contentWithdraw),

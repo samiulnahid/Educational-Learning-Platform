@@ -6,7 +6,11 @@ import {
   type AnchorKind,
   archiveItem,
   setPreview,
+  createQuestion,
   createTextNote,
+  getQuestionDuplicates,
+  type QuestionInput,
+  saveQuestionDraft,
   assetDownloadPath,
   createVersion,
   deleteAsset,
@@ -38,6 +42,7 @@ export const contentKeys = {
   // Under the item's key, so every reload of the item (after each write) reloads its version texts too.
   version: (itemId: string, versionId: string) =>
     ["content", "item", itemId, "version", versionId] as const,
+  duplicates: (itemId: string) => ["content", "item", itemId, "duplicates"] as const,
 };
 
 export function useContentItems(anchorKind: AnchorKind, anchorId: string, page: number) {
@@ -84,6 +89,30 @@ export const useCreateTextNote = () =>
     (variables: { anchorKind: AnchorKind; anchorId: string; translations: TranslationInput[] }) =>
       createTextNote(apiClient, variables),
   );
+
+export const useCreateQuestion = () =>
+  useContentMutation((variables: QuestionInput & { anchorKind: AnchorKind; anchorId: string }) =>
+    createQuestion(apiClient, variables),
+  );
+
+/** As useSaveDraft: the saved item goes into the cache before the save resolves (C0 Defect A). */
+export const useSaveQuestionDraft = () => {
+  const queryClient = useQueryClient();
+  return useContentMutation(
+    (variables: QuestionInput & { itemId: string; versionId: string; version: string }) =>
+      saveQuestionDraft(apiClient, variables.itemId, variables.versionId, variables),
+    (detail) => queryClient.setQueryData(contentKeys.item(detail.item.id), detail),
+  );
+};
+
+/** OB-41 duplicate warning of one question (reloaded with the item after every write). */
+export function useQuestionDuplicates(itemId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: contentKeys.duplicates(itemId),
+    queryFn: ({ signal }) => getQuestionDuplicates(apiClient, itemId, { signal }),
+    enabled,
+  });
+}
 
 export const useCreateVersion = () =>
   useContentMutation((variables: { itemId: string; sourceVersionId: string; version: string }) =>

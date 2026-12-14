@@ -1,6 +1,7 @@
 using LearningPlatform.Application.Academic;
 using LearningPlatform.Application.Content;
 using LearningPlatform.Domain.Academic;
+using LearningPlatform.Domain.Assessment;
 using LearningPlatform.Domain.Content;
 using LearningPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -11,12 +12,16 @@ namespace LearningPlatform.Infrastructure.Content;
 internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors anchors) : IContentReadQueries
 {
     public async Task<(IReadOnlyList<ContentItemListRow> Items, int TotalCount)> ListItemsAsync(
-        ContentAnchorKind anchorKind, Guid anchorId, ContentViewer viewer, int page, int pageSize, CancellationToken cancellationToken = default)
+        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, ContentViewer viewer, int page, int pageSize, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(viewer);
         var versions = Visible(db.Set<ContentVersion>().AsNoTracking(), viewer);
         var items = Anchored(db.Set<ContentItem>().AsNoTracking(), anchorKind, anchorId)
             .Where(item => versions.Any(version => version.ItemId == item.Id));
+        if (contentType is { } type)
+        {
+            items = items.Where(item => item.ContentType == type);
+        }
 
         var total = await items.CountAsync(cancellationToken);
         var pageItems = await items
@@ -117,7 +122,8 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
         var published = await (
             from item in db.Set<ContentItem>().AsNoTracking()
             join version in db.Set<ContentVersion>().AsNoTracking() on item.PublishedVersionId equals version.Id
-            where item.Id == itemId && item.Status == ContentItemStatus.Active
+            // L4: only lessons; a question is never read on its own by a Student (its key is part of it).
+            where item.Id == itemId && item.Status == ContentItemStatus.Active && item.ContentType == ContentType.TextNote
                 && version.ItemId == item.Id && version.State == ContentVersionState.Published
             select new
             {
@@ -161,7 +167,8 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
         var published =
             from item in Anchored(db.Set<ContentItem>().AsNoTracking(), anchorKind, anchorId)
             join version in db.Set<ContentVersion>().AsNoTracking() on item.PublishedVersionId equals version.Id
-            where item.Status == ContentItemStatus.Active && version.ItemId == item.Id && version.State == ContentVersionState.Published
+            where item.Status == ContentItemStatus.Active && item.ContentType == ContentType.TextNote
+                && version.ItemId == item.Id && version.State == ContentVersionState.Published
             select new { item.Id, item.ClassId, item.ContentType, item.IsPreview, item.CreatedAt, VersionId = version.Id };
 
         var total = await published.CountAsync(cancellationToken);
@@ -217,20 +224,25 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
 }
 
 /// <summary>
-/// L1 deletion is refused while any content item (any status, archived ones included: their history is kept) is
-/// anchored to the node (<see cref="IAcademicReferenceCheck"/>; the foreign keys would refuse a hard delete too).
+/// L1 deletion is refused while any content item or quiz (L5) (any status, archived ones included: their history is
+/// kept) is anchored to the node (<see cref="IAcademicReferenceCheck"/>; the foreign keys would refuse a hard delete too).
 /// </summary>
 internal sealed class ContentAcademicReferenceCheck(AppDbContext db) : IAcademicReferenceCheck
 {
-    public Task<bool> IsReferencedAsync(AcademicNodeKind kind, Guid id, CancellationToken cancellationToken = default)
+    public async Task<bool> IsReferencedAsync(AcademicNodeKind kind, Guid id, CancellationToken cancellationToken = default)
     {
         var items = db.Set<ContentItem>().AsNoTracking();
+        var quizzes = db.Set<Quiz>().AsNoTracking();
         return kind switch
         {
-            AcademicNodeKind.Subject => items.AnyAsync(item => item.SubjectId == id, cancellationToken),
-            AcademicNodeKind.Chapter => items.AnyAsync(item => item.ChapterId == id, cancellationToken),
-            AcademicNodeKind.Topic => items.AnyAsync(item => item.TopicId == id, cancellationToken),
-            _ => items.AnyAsync(item => item.SubtopicId == id, cancellationToken),
+            AcademicNodeKind.Subject => await items.AnyAsync(item => item.SubjectId == id, cancellationToken)
+                || await quizzes.AnyAsync(quiz => quiz.SubjectId == id, cancellationToken),
+            AcademicNodeKind.Chapter => await items.AnyAsync(item => item.ChapterId == id, cancellationToken)
+                || await quizzes.AnyAsync(quiz => quiz.ChapterId == id, cancellationToken),
+            AcademicNodeKind.Topic => await items.AnyAsync(item => item.TopicId == id, cancellationToken)
+                || await quizzes.AnyAsync(quiz => quiz.TopicId == id, cancellationToken),
+            _ => await items.AnyAsync(item => item.SubtopicId == id, cancellationToken)
+                || await quizzes.AnyAsync(quiz => quiz.SubtopicId == id, cancellationToken),
         };
     }
 }

@@ -24,7 +24,8 @@ const versionState = z.enum([
 
 const itemSummarySchema = z.object({
   id: z.string().min(1),
-  contentType: z.literal("TextNote"),
+  // L4: a question is a content item too (its label is the title); every other type is refused.
+  contentType: z.enum(["TextNote", "McqQuestion"]),
   anchorKind,
   anchorId: z.string().min(1),
   classId: z.string().min(1),
@@ -47,6 +48,24 @@ const assetSchema = z.object({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   createdBy: z.string().min(1),
   createdAt: z.string(),
+});
+
+/** L4: a text in one language of a question part (option, explanation). */
+const questionTextSchema = z.object({ languageCode: z.string().min(1), text: z.string() });
+
+/** L4: the question part of a version (admin only: it carries the answer key). */
+const questionSchema = z.object({
+  difficulty: z.enum(["Easy", "Medium", "Hard"]),
+  tags: z.array(z.string()),
+  options: z.array(
+    z.object({
+      id: z.string().min(1),
+      position: z.number().int().min(1),
+      isCorrect: z.boolean(),
+      texts: z.array(questionTextSchema),
+    }),
+  ),
+  explanations: z.array(questionTextSchema),
 });
 
 const versionSchema = z.object({
@@ -88,6 +107,8 @@ const versionSchema = z.object({
   version: z.string().min(1),
   // OB-61: file metadata only (never bytes or storage locations). Absent in answers from an older API.
   assets: z.array(assetSchema).default([]),
+  // L4: the question of an McqQuestion version (null for a TextNote, and for a version whose text is not sent).
+  question: questionSchema.nullable().optional(),
 });
 
 const itemDetailSchema = z.object({ item: itemSummarySchema, versions: z.array(versionSchema) });
@@ -106,6 +127,13 @@ export type ContentItemDetail = z.infer<typeof itemDetailSchema>;
 export type ContentItemPage = z.infer<typeof itemPageSchema>;
 
 export type ContentAsset = z.infer<typeof assetSchema>;
+export type McqQuestion = z.infer<typeof questionSchema>;
+
+const duplicatesSchema = z.array(
+  z.object({ itemId: z.string().min(1), title: nullableString, languageCode: z.string().min(1) }),
+);
+export type QuestionDuplicate = z.infer<typeof duplicatesSchema>[number];
+export const parseDuplicates = (data: unknown) => parseOrThrow(duplicatesSchema, data);
 
 export const parseItemDetail = (data: unknown) => parseOrThrow(itemDetailSchema, data);
 export const parseVersion = (data: unknown) => parseOrThrow(versionSchema, data);

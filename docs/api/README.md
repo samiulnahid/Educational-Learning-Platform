@@ -150,6 +150,53 @@ interface language, else the platform default, else the first available (`isFall
 | GET | `/api/v1/me/content?anchorKind=&anchorId=&page=&pageSize=` | session, `StudentOnly` | `PagedResponse<StudentContentItemResponse>` | The Active items with a Published version on one visible anchor of an approved class, oldest first: `id`, `contentType`, `anchorKind`, `anchorId`, `access` (`Preview`, `Subscribed`, `Locked`) and `text` (`title`, `language`, `isFallback`); never a body. An anchor that is missing, hidden or outside the Student's classes: `404 content.anchor.not_found` |
 | GET | `/api/v1/me/content/items/{itemId}` | session, `StudentOnly` | `StudentContentItemDetailResponse` | The published text of a readable item (`title`, `body`, `language`, `isFallback`, `classId`, `publishedAt`, `access`). A locked item: `403 content.subscription_required` (OB-7, no partial content). Missing, unpublished, withdrawn, archived, hidden or outside the Student's classes: `404 content.item.not_found` |
 
+### MCQ questions (L4, admin only)
+
+A question is a content item (`contentType: "McqQuestion"`) with the C0 workflow (Draft → Submitted → Published,
+reviewer ≠ author, withdraw, restore, new versions). The translation `title` is the admin label and `body` the stem;
+each version carries `question` (`difficulty` `Easy|Medium|Hard`, `tags`, 2–8 `options` with `isCorrect` (one or
+several correct), `explanations`). Only Draft rows change (database triggers). Correcting a key means a new version;
+historical attempts are never re-graded. Questions are never previews and have no files (`422
+content.preview.not_supported`, `422 content.item.wrong_content_type`). Submitting needs every option in the platform
+default language (`422 content.question.incomplete`). `GET /api/v1/content/items?contentType=` filters by type.
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| POST | `/api/v1/content/questions` | `content.author` | `201 ContentItemDetailResponse` | A new question with its first Draft (`anchorKind`, `anchorId`, `translations`, `difficulty`, `tags`, `options`, `explanations`) |
+| PUT | `/api/v1/content/questions/{itemId}/versions/{versionId}` | `content.author`, author only | `ContentItemDetailResponse` | Replaces the whole question of the caller's Draft (`version` token) |
+| GET | `/api/v1/content/questions/{itemId}/duplicates` | any content permission | `QuestionDuplicateResponse[]` | OB-41: other questions of the class whose stem is exactly the same normalized text (NFC, case, whitespace). A warning only; nothing is merged |
+
+### Practice quizzes (L5)
+
+Admin (class-scoped; outside the scope `404`): `quiz.manage` writes; `content.preview` sets the free-preview
+designation; reads need either. Status `Draft → Published ⇄ Draft`, any → `Archived` (final). Texts and rules change
+only in Draft. Publishing needs a visible anchor, a title in the platform default language and enough published
+questions for the rules (`422 assessment.quiz.not_enough_questions`); each rule reports `available`.
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/quizzes?anchorKind=&anchorId=&page=&pageSize=` | `quiz.manage` or `content.preview` | `PagedResponse<QuizResponse>` | The quizzes of one anchor, newest first |
+| GET | `/api/v1/quizzes/{quizId}` | `quiz.manage` or `content.preview` | `QuizResponse` | One quiz with its rules and `available` counts |
+| POST | `/api/v1/quizzes` | `quiz.manage` | `201 QuizResponse` | A Draft quiz: `anchorKind`, `anchorId`, `translations` (`title`, `description`), `rules` (1–10; `difficulty` or null for any; 1–50 each; ≤ 100 in all) |
+| PUT | `/api/v1/quizzes/{quizId}` | `quiz.manage` | `QuizResponse` | Replaces the texts and rules of a Draft (`version`); only its author (`403 assessment.quiz.author_only`) |
+| POST | `/api/v1/quizzes/{quizId}/publish` | `quiz.manage` | `QuizResponse` | The review step (`version`): another administrator, never the quiz's author, SuperAdmin included (`422 assessment.quiz.self_publish_forbidden`); records `publishedBy`, which unpublish and archive clear (a republish needs a reviewer again) |
+| POST | `/api/v1/quizzes/{quizId}/unpublish` \| `/archive` | `quiz.manage` | `QuizResponse` | Lifecycle (`version`); unpublishing clears the preview |
+| PUT | `/api/v1/quizzes/{quizId}/preview` | `content.preview` | `QuizResponse` | Sets or clears the free preview of a Published quiz (`preview`, `version`) |
+
+Student (`StudentOnly`; the C.2 rules: approved class first, then a free preview or an entitlement, else `403
+content.subscription_required`; until milestone D every non-preview quiz is `Locked`):
+
+| Method | Path | Response | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/me/quizzes?anchorKind=&anchorId=&page=&pageSize=` | `PagedResponse<StudentQuizResponse>` | Published quizzes of one visible anchor: `access`, title, `questionCount`, `inProgressAttemptId`, `lastResult` |
+| POST | `/api/v1/me/quizzes/{quizId}/attempts` | `StudentQuizAttemptResponse` | Starts an attempt (a random selection from the published pool at or below the anchor, random question and option order, the exact versions pinned), or answers the one already in progress |
+| GET | `/api/v1/me/quiz-attempts/{attemptId}` | `StudentQuizAttemptResponse` | The Student's own attempt. In progress: stems and options only (`selectMultiple`), never the key or explanations. Submitted: selections, `isCorrect`, `correctOptionIds`, `explanation`, `correctCount` |
+| POST | `/api/v1/me/quiz-attempts/{attemptId}/submit` | `StudentQuizAttemptResponse` | All answers at once (`answers`: `position`, `optionIds`); graded on the server once and final. Again: `409 assessment.attempt.already_submitted`; an answer that does not fit: `400 assessment.attempt.invalid_answer` |
+
+Quiz error codes: `assessment.quiz.not_found` (404), `.not_editable`, `.invalid_transition`, `.not_enough_questions`,
+`.title_required_language`, `.archived`, `.preview_not_published` (422), `.version_conflict` (409);
+`assessment.attempt.not_found` (404), `.already_submitted` (409), `.invalid_answer` (400), `.questions_changed` (409).
+
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 
 Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, every unusable reset or invitation link: unknown, expired, used, superseded, other purpose, or an account that can no longer use it), `auth.email_unavailable` (503, email delivery is not configured; returned for every request), `identity.account.email_taken` (409), `identity.invitation.type_forbidden` (403), `identity.invitation.not_found` (404). Sessions and password (S1.6): `auth.session_not_found` (404), `auth.password_incorrect` (400; the same answer for a wrong password and a locked-out account). User management (S1.5): `identity.user.not_found` (404), `identity.user.self_change_forbidden` (422), `identity.user.last_superadmin` (422), `identity.user.superadmin_protected` (422), `identity.user.unblock_forbidden` (403). A password rejected by the policy is `400 validation.failed` with the message on `newPassword` / `password`. Full behavior: [security-zone.md §5.8](../modules/security-zone.md#58-as-implemented-in-s14cs14e-account-tokens-email-password-reset-invitations).

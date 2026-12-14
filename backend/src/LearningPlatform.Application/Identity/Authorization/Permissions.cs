@@ -51,10 +51,18 @@ public static class Permissions
     /// </summary>
     public const string ContentPreview = "content.preview";
 
+    /// <summary>
+    /// L4/L5 (approved 2026-12-14): create, edit, publish, unpublish and archive rule-based practice quizzes. Questions
+    /// themselves are governed content (<see cref="ContentAuthor"/>, <see cref="ContentReview"/>); the free-preview
+    /// designation of a quiz still needs <see cref="ContentPreview"/>. Delegable to AcademicAdmin only (OB-59).
+    /// </summary>
+    public const string QuizManage = "quiz.manage";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersRead, UsersInvite, UsersManageStatus, RolesManage, SessionsManage, AuditRead, MarketingManage, SettingsManage,
         AcademicManage, AcademicPublish, UsersManageClassAccess, ContentAuthor, ContentReview, ContentWithdraw, ContentPreview,
+        QuizManage,
     ];
 
     /// <summary>
@@ -117,6 +125,10 @@ public static class Permissions
         PermissionDefinition.Delegable(
             new Guid("00000000-0000-7000-8000-000000000115"), ContentPreview, PermissionGroups.Content, "Designate content items as free previews for Students.",
             SystemRoles.AcademicAdminId),
+        // L4/L5: AcademicAdmin only (OB-59); no role mapping is seeded.
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000116"), QuizManage, PermissionGroups.Quiz, "Configure and publish practice quizzes.",
+            SystemRoles.AcademicAdminId),
     ];
 }
 
@@ -131,8 +143,9 @@ public static class PermissionGroups
     public const string Settings = "settings";
     public const string Academic = "academic";
     public const string Content = "content";
+    public const string Quiz = "quiz";
 
-    public static IReadOnlyList<string> All { get; } = [Users, Sessions, Roles, Audit, Marketing, Settings, Academic, Content];
+    public static IReadOnlyList<string> All { get; } = [Users, Sessions, Roles, Audit, Marketing, Settings, Academic, Content, Quiz];
 }
 
 /// <summary>

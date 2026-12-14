@@ -17,6 +17,8 @@ export const PERMISSIONS = {
   contentWithdraw: "content.withdraw",
   /** C.2: designate published items as free previews for Students (audited). */
   contentPreview: "content.preview",
+  /** L5: configure, publish, unpublish and archive practice quizzes (AcademicAdmin only; audited). */
+  quizManage: "quiz.manage",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -41,4 +43,14 @@ export function hasAnyContentPermission(
   user: { permissions?: readonly string[] | null } | null | undefined,
 ): boolean {
   return CONTENT_PERMISSIONS.some((code) => hasPermission(user, code));
+}
+
+/**
+ * L5: whether the admin learning-content pages open at all — any content permission, or `quiz.manage` (quizzes are
+ * listed on the same anchor pages). What each section offers is decided per permission; the API decides every request.
+ */
+export function hasContentOrQuizAccess(
+  user: { permissions?: readonly string[] | null } | null | undefined,
+): boolean {
+  return hasAnyContentPermission(user) || hasPermission(user, PERMISSIONS.quizManage);
 }

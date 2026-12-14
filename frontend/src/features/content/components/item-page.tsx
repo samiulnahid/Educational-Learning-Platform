@@ -22,6 +22,11 @@ import {
   VersionStateBadge,
 } from "@/features/content/components/badges";
 import { MarkdownPreview } from "@/features/content/components/markdown-preview";
+import {
+  DuplicateWarning,
+  QuestionEditor,
+  QuestionView,
+} from "@/features/content/components/question-editor";
 import { type ActionMessage, TextNoteEditor } from "@/features/content/components/text-note-editor";
 import { VersionFiles } from "@/features/content/components/version-files";
 import { type ContentAbilities, contentErrorMessage } from "@/features/content/labels";
@@ -30,9 +35,11 @@ import {
   useContentItem,
   useContentVersion,
   useCreateVersion,
+  useQuestionDuplicates,
   useRequestRevision,
   useRestore,
   useSaveDraft,
+  useSaveQuestionDraft,
   useSetPreview,
   useVersionOperation,
   useWithdraw,
@@ -43,6 +50,7 @@ import {
   createDecisionTextSchema,
   DECISION_TEXT_MAX_LENGTH,
 } from "@/features/content/schemas";
+import { questionFormOf, type QuestionFormValues } from "@/features/content/question-form";
 import type { Locale } from "@/i18n/locales";
 import { formatDate } from "@/lib/format";
 import { isApiError } from "@/lib/api/errors";
@@ -72,6 +80,8 @@ export function ContentItemPage({
   const archive = useArchiveItem();
   const preview = useSetPreview();
   const [message, setMessage] = useState<ActionMessage>();
+  const isQuestion = item.data?.item.contentType === "McqQuestion";
+  const duplicates = useQuestionDuplicates(itemId, isQuestion);
 
   if (item.isError && !item.data) {
     const notFound = isApiError(item.error) && item.error.status === 404;
@@ -104,8 +114,11 @@ export function ContentItemPage({
             {summary.title ?? t("list.untitled")}
           </span>
         }
-        description={t("item.description", { kind: t(`anchorKinds.${summary.anchorKind}`) })}
+        description={t(isQuestion ? "item.questionDescription" : "item.description", {
+          kind: t(`anchorKinds.${summary.anchorKind}`),
+        })}
       />
+      {isQuestion && duplicates.data ? <DuplicateWarning duplicates={duplicates.data} /> : null}
       <div
         className="flex flex-wrap items-center gap-2"
         role="group"
@@ -148,7 +161,7 @@ export function ContentItemPage({
           </div>
         </section>
       ) : null}
-      {abilities.canPreview && !archived ? (
+      {abilities.canPreview && !archived && !isQuestion ? (
         <section
           aria-labelledby="item-preview-heading"
           className="grid gap-2 rounded-xl border bg-card p-4"
@@ -241,6 +254,11 @@ function VersionCard({
   // accepted save; after a 409 the session stays as it was (every retry is refused too) until the user cancels and
   // reopens the editor on the latest data. Only a Draft can have an editor; a version that left Draft has none.
   const [session, setSession] = useState<EditingSession>();
+  const isQuestion = detail.item.contentType === "McqQuestion";
+  const ordered = [
+    defaultLanguage,
+    ...languages.filter((language) => language !== defaultLanguage),
+  ];
   const editing = version.state === "Draft" ? session : undefined;
   // An editor was open, but the version left Draft elsewhere (submitted or archived in another tab or by a refetch):
   // the editor is closed and its unsaved text is gone, so say so instead of closing it silently (C0 Defect A, L3).
@@ -249,6 +267,7 @@ function VersionCard({
   const [form, setForm] = useState<"revision" | "withdraw" | "restore">();
   const operation = useVersionOperation();
   const save = useSaveDraft();
+  const saveQuestion = useSaveQuestionDraft();
   const createVersion = useCreateVersion();
   const revision = useRequestRevision();
   const withdraw = useWithdraw();
@@ -259,6 +278,7 @@ function VersionCard({
   const busy =
     operation.isPending ||
     save.isPending ||
+    saveQuestion.isPending ||
     createVersion.isPending ||
     revision.isPending ||
     withdraw.isPending ||
@@ -353,7 +373,35 @@ function VersionCard({
         </Alert>
       ) : null}
 
-      {editing ? (
+      {editing && isQuestion ? (
+        <QuestionEditor
+          idPrefix={`edit-${version.id}`}
+          languages={languages}
+          defaultLanguage={defaultLanguage}
+          initial={editing.question ?? questionFormOf(version, ordered)}
+          submitLabel={t("actions.saveDraft")}
+          busy={busy}
+          onCancel={() => setSession(undefined)}
+          onSubmit={async (input) => {
+            try {
+              await saveQuestion.mutateAsync({
+                ...input,
+                itemId,
+                versionId: version.id,
+                version: editing.token,
+              });
+              setSession(undefined);
+              onDone({ tone: "success", text: t("done.saveDraft") });
+            } catch (error) {
+              if (isApiError(error) && error.code === VERSION_CONFLICT) {
+                onDone({ tone: "error", text: t("editor.conflict") });
+              } else {
+                onError(error);
+              }
+            }
+          }}
+        />
+      ) : editing ? (
         <TextNoteEditor
           idPrefix={`edit-${version.id}`}
           languages={languages}
@@ -382,7 +430,7 @@ function VersionCard({
           }}
         />
       ) : (
-        <VersionText itemId={itemId} version={version} />
+        <VersionText itemId={itemId} version={version} question={isQuestion} />
       )}
 
       {version.decisions.length > 0 ? (
@@ -403,13 +451,15 @@ function VersionCard({
         </section>
       ) : null}
 
-      <VersionFiles
-        itemId={itemId}
-        version={version}
-        canManage={state === "Draft" && mine && abilities.canAuthor}
-        onDone={onDone}
-        onError={onError}
-      />
+      {isQuestion ? null : (
+        <VersionFiles
+          itemId={itemId}
+          version={version}
+          canManage={state === "Draft" && mine && abilities.canAuthor}
+          onDone={onDone}
+          onError={onError}
+        />
+      )}
 
       {!editing ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label={t("version.actions")}>
@@ -421,7 +471,11 @@ function VersionCard({
                 disabled={busy}
                 onClick={() =>
                   // A Draft always carries its text (the item response includes the open version's text).
-                  setSession({ token: version.version, translations: version.translations ?? [] })
+                  setSession({
+                    token: version.version,
+                    translations: version.translations ?? [],
+                    question: isQuestion ? questionFormOf(version, ordered) : undefined,
+                  })
                 }
                 className="focus-visible:ring-ring"
               >
@@ -585,7 +639,7 @@ function VersionCard({
 }
 
 /** What an open editor works on: the version token and the text as they were when editing began. */
-type EditingSession = { token: string; translations: Translations };
+type EditingSession = { token: string; translations: Translations; question?: QuestionFormValues };
 
 type Translations = NonNullable<ContentVersion["translations"]>;
 
@@ -594,11 +648,24 @@ type Translations = NonNullable<ContentVersion["translations"]>;
  * those show at once; any other version's text is read on demand (C0 read path), with its own loading, error and
  * empty states. Its key sits under the item's, so the reload after every write refreshes it too.
  */
-function VersionText({ itemId, version }: { itemId: string; version: ContentVersion }) {
+function VersionText({
+  itemId,
+  version,
+  question = false,
+}: {
+  itemId: string;
+  version: ContentVersion;
+  question?: boolean;
+}) {
   const t = useTranslations("content");
   const [open, setOpen] = useState(false);
   const loaded = useContentVersion(itemId, version.id, open && version.translations === null);
-  if (version.translations) return <TranslationList translations={version.translations} />;
+  if (version.translations)
+    return question ? (
+      <QuestionView version={version} />
+    ) : (
+      <TranslationList translations={version.translations} />
+    );
 
   return (
     <div className="grid gap-2">
@@ -635,6 +702,8 @@ function VersionText({ itemId, version }: { itemId: string; version: ContentVers
         <p aria-live="polite" className="text-sm text-muted-foreground">
           {t("version.textLoading")}
         </p>
+      ) : question ? (
+        <QuestionView version={loaded.data} />
       ) : (
         <TranslationList translations={loaded.data.translations ?? []} />
       )}

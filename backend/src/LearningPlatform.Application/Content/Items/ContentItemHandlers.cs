@@ -3,6 +3,7 @@ using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Auditing;
 using LearningPlatform.Application.Common.Results;
 using LearningPlatform.Application.Content.Assets;
+using LearningPlatform.Application.Content.Questions;
 using LearningPlatform.Application.Content.Versions;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Contracts.Common;
@@ -136,6 +137,12 @@ public sealed class ContentItemHandlers(
                 return ContentErrors.VersionConflict;
             }
 
+            if (context.Item.ContentType != ContentType.TextNote)
+            {
+                // L4: questions are never previews on their own (answer keys); a preview quiz opens practice instead.
+                return ContentErrors.PreviewNotSupported;
+            }
+
             if (request.Preview == context.Item.IsPreview)
             {
                 return true;
@@ -182,7 +189,8 @@ public sealed class ContentItemHandlers(
             return ContentErrors.AnchorNotFound;
         }
 
-        return await reads.ListAsync(anchorKind, request.AnchorId!.Value, request.Page, request.PageSize, cancellationToken);
+        ContentType? contentType = ContentWorkflowPolicy.TryParseContentType(request.ContentType, out var parsed) ? parsed : null;
+        return await reads.ListAsync(anchorKind, request.AnchorId!.Value, contentType, request.Page, request.PageSize, cancellationToken);
     }
 
     /// <summary>One version of an item with its full text (any content permission; class scope; read rules).</summary>
@@ -215,7 +223,8 @@ public sealed class ContentItemHandlers(
 }
 
 /// <summary>Maps the content rows to responses, applying the read-access rules for the caller (C0 §6).</summary>
-public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetRepository assets, ContentAccess access, ILocalizationSettingsReader localization)
+public sealed class ContentItemReads(
+    IContentReadQueries queries, IContentAssetRepository assets, ContentAccess access, ILocalizationSettingsReader localization, IQuestionReadQueries questions)
 {
     public async Task<Result<ContentItemDetailResponse>> DetailAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
@@ -244,6 +253,10 @@ public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetR
         // with the text of every kept version (OB-39); any other version's text is read on demand (VersionAsync).
         var withText = visible.Where(CarriesText).Select(version => version.Id).ToArray();
         var texts = (await queries.GetTranslationsAsync(withText, cancellationToken)).ToLookup(text => text.VersionId, text => text.Text);
+        // L4: a question version carries its question (with the key: admin only) exactly when it carries its text.
+        var questionsOf = detail.Item.ContentType == ContentType.McqQuestion
+            ? await questions.GetAsync(withText, cancellationToken)
+            : new Dictionary<Guid, QuestionContent>();
         var titles = detail.Titles.ToLookup(title => title.VersionId);
         var decisions = detail.Decisions.ToLookup(decision => decision.VersionId);
         var versions = visible.Select(version => ToResponse(
@@ -251,7 +264,8 @@ public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetR
             titles[version.Id].Select(title => title.LanguageCode),
             withText.Contains(version.Id) ? texts[version.Id] : null,
             decisions[version.Id],
-            files[version.Id])).ToArray();
+            files[version.Id],
+            questionsOf.GetValueOrDefault(version.Id))).ToArray();
         var titled = Title(visible.Select(version => (version.Id, version.State,
             titles[version.Id].Select(title => new TextNoteContent(title.LanguageCode, title.Title, string.Empty)).ToArray() as IReadOnlyList<TextNoteContent>)),
             detail.Item.PublishedVersionId, languages);
@@ -271,7 +285,8 @@ public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetR
         }
 
         var files = await assets.ListForVersionsAsync([versionId], cancellationToken);
-        return ToResponse(row.Version, row.Translations.Select(text => text.LanguageCode), row.Translations, row.Decisions, files);
+        var question = (await questions.GetAsync([versionId], cancellationToken)).GetValueOrDefault(versionId);
+        return ToResponse(row.Version, row.Translations.Select(text => text.LanguageCode), row.Translations, row.Decisions, files, question);
     }
 
     /// <summary>Whether an item response carries the version's full text: the open (Draft or Submitted) and the Published version.</summary>
@@ -283,7 +298,8 @@ public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetR
         IEnumerable<string> languages,
         IEnumerable<TextNoteContent>? texts,
         IEnumerable<ContentVersionDecision> decisions,
-        IEnumerable<ContentAssetRow> files) =>
+        IEnumerable<ContentAssetRow> files,
+        QuestionContent? question) =>
         new(
             version.Id,
             version.Number,
@@ -309,13 +325,22 @@ public sealed class ContentItemReads(IContentReadQueries queries, IContentAssetR
                 .Select(decision => new ContentDecisionResponse(decision.Id, decision.Kind.ToString(), decision.ActorId, decision.Text, decision.CreatedAt))
                 .ToArray(),
             ContentVersionToken.Format(version.Version),
-            files.Select(ContentAssetHandlers.ToResponse).ToArray());
+            files.Select(ContentAssetHandlers.ToResponse).ToArray(),
+            question is null ? null : ToResponse(question));
+
+    internal static McqQuestionResponse ToResponse(QuestionContent question) =>
+        new(
+            question.Difficulty.ToString(),
+            question.Tags.ToArray(),
+            question.Options.Select((option, index) => new McqOptionResponse(
+                option.Id, index + 1, option.IsCorrect, option.Texts.Select(text => new QuestionTextResponse(text.LanguageCode, text.Text)).ToArray())).ToArray(),
+            question.Explanations.Select(text => new QuestionTextResponse(text.LanguageCode, text.Text)).ToArray());
 
     public async Task<PagedResponse<ContentItemSummaryResponse>> ListAsync(
-        ContentAnchorKind anchorKind, Guid anchorId, int page, int pageSize, CancellationToken cancellationToken = default)
+        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, int page, int pageSize, CancellationToken cancellationToken = default)
     {
         var viewer = access.Viewer;
-        var (rows, total) = await queries.ListItemsAsync(anchorKind, anchorId, viewer, page, pageSize, cancellationToken);
+        var (rows, total) = await queries.ListItemsAsync(anchorKind, anchorId, contentType, viewer, page, pageSize, cancellationToken);
         var languages = await LanguagesAsync(cancellationToken);
         var pageItems = rows
             .Select(row => Summary(row.Item, Title(

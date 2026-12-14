@@ -51,7 +51,7 @@ import bnNavigation from "../../messages/bn/navigation.json";
 import enNavigation from "../../messages/en/navigation.json";
 import { BASE_URL } from "./support/fake-api";
 
-/** The 47 action codes recorded in PROJECT_STATUS.md (S2.3, L1.2, S4.3, C0, OB-61, C.2; test fixture, not production data). */
+/** The 54 action codes recorded in PROJECT_STATUS.md (S2.3, L1.2, S4.3, C0, OB-61, C.2, L5; test fixture, not production data). */
 const BACKEND_ACTIONS = [
   "academic.children_reordered",
   "academic.node_archived",
@@ -63,6 +63,13 @@ const BACKEND_ACTIONS = [
   "academic.node_updated",
   "academic.translation_removed",
   "academic.translation_saved",
+  "assessment.quiz_archived",
+  "assessment.quiz_created",
+  "assessment.quiz_preview_cleared",
+  "assessment.quiz_preview_set",
+  "assessment.quiz_published",
+  "assessment.quiz_unpublished",
+  "assessment.quiz_updated",
   "auth.lockout",
   "auth.other_sessions_revoked",
   "auth.password_changed",
@@ -142,7 +149,7 @@ const invalid = (error: unknown) =>
 test.describe("action, outcome and entity-type labels", () => {
   test("the frontend knows exactly the 47 backend action codes", () => {
     expect([...AUDIT_ACTIONS]).toEqual(BACKEND_ACTIONS);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(47);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(54);
   });
 
   test("every action has a label in both languages, and nothing else is in the catalog", () => {
@@ -153,8 +160,8 @@ test.describe("action, outcome and entity-type labels", () => {
       for (const value of Object.values(catalog.actions)) expect(value.trim()).not.toBe("");
     }
     // Labels are distinct, so the filter's options and the list never show two equal names.
-    expect(new Set(Object.values(enAudit.actions)).size).toBe(47);
-    expect(new Set(Object.values(bnAudit.actions)).size).toBe(47);
+    expect(new Set(Object.values(enAudit.actions)).size).toBe(54);
+    expect(new Set(Object.values(bnAudit.actions)).size).toBe(54);
     // Bangla labels are in Bangla script; English labels have none.
     for (const value of Object.values(bnAudit.actions)) expect(value).toMatch(/[ঀ-৿]/);
     for (const value of Object.values(enAudit.actions)) expect(value).not.toMatch(/[ঀ-৿]/);

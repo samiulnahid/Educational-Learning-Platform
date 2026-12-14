@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { ClassPage } from "@/features/academic/components/academic-pages";
 import { academicMetadata, assertGuid } from "@/features/academic/routes";
 import { enableStaticLocale } from "@/i18n/server";
-import { hasAnyContentPermission, PERMISSIONS } from "@/lib/auth/permissions";
+import { hasContentOrQuizAccess, PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePermission } from "@/lib/auth/session.server";
 
 export function generateMetadata({
@@ -23,5 +23,5 @@ export default async function AdminAcademicClassPage({
   await enableStaticLocale(params);
   const user = await requirePermission("admin", PERMISSIONS.academicManage);
   const { classId } = await params;
-  return <ClassPage classId={assertGuid(classId)} canSeeContent={hasAnyContentPermission(user)} />;
+  return <ClassPage classId={assertGuid(classId)} canSeeContent={hasContentOrQuizAccess(user)} />;
 }

@@ -7,8 +7,10 @@ import {
   type ContentVersion,
   parseAsset,
   parseItemDetail,
+  parseDuplicates,
   parseItemPage,
   parseVersion,
+  type QuestionDuplicate,
 } from "@/features/content/schemas";
 
 /**
@@ -71,7 +73,17 @@ export const CONTENT_ERROR_CODES = [
   "content.asset.too_large",
   "content.asset.limit_reached",
   "content.asset.storage_unavailable",
+  "content.question.incomplete",
+  "content.preview.not_supported",
+  "content.item.wrong_content_type",
 ] as const;
+
+/** L4: the content types; a question's answer key is visible to administrators only. */
+export const CONTENT_TYPES = ["TextNote", "McqQuestion"] as const;
+export type ContentType = (typeof CONTENT_TYPES)[number];
+
+export const QUESTION_DIFFICULTIES = ["Easy", "Medium", "Hard"] as const;
+export type QuestionDifficulty = (typeof QUESTION_DIFFICULTIES)[number];
 
 export const CONTENT_PATHS = {
   items: "/api/v1/content/items",
@@ -82,6 +94,9 @@ export const CONTENT_PATHS = {
   version: "/api/v1/content/items/{itemId}/versions/{versionId}",
   assets: "/api/v1/content/items/{itemId}/versions/{versionId}/assets",
   asset: "/api/v1/content/items/{itemId}/versions/{versionId}/assets/{assetId}",
+  questions: "/api/v1/content/questions",
+  questionVersion: "/api/v1/content/questions/{itemId}/versions/{versionId}",
+  questionDuplicates: "/api/v1/content/questions/{itemId}/duplicates",
 } as const satisfies Record<string, keyof paths>;
 
 /** The version actions that take only the version token. */
@@ -109,12 +124,19 @@ export async function listItems(
   anchorKind: AnchorKind,
   anchorId: string,
   page: number,
-  options?: Signal,
+  options?: Signal & { contentType?: ContentType },
 ): Promise<ContentItemPage> {
+  const { contentType, ...signal } = options ?? {};
   return parseItemPage(
     await client.get<unknown>(CONTENT_PATHS.items, {
-      query: { anchorKind, anchorId, page, pageSize: CONTENT_PAGE_SIZE },
-      ...options,
+      query: {
+        anchorKind,
+        anchorId,
+        page,
+        pageSize: CONTENT_PAGE_SIZE,
+        ...(contentType ? { contentType } : {}),
+      },
+      ...signal,
     }),
   );
 }
@@ -258,6 +280,78 @@ export async function setPreview(
       preview: input.preview,
       version: input.version,
     }),
+  );
+}
+
+// ---------------------------------------------------------------- MCQ questions (L4)
+
+/** One answer option in display order; `isCorrect` marks the key (single or multiple correct options). */
+export type QuestionOptionInput = {
+  isCorrect: boolean;
+  texts: { languageCode: string; text: string }[];
+};
+
+/** A whole question: labels and stems (as translations: title = label, body = stem), difficulty, tags, options, explanations. */
+export type QuestionInput = {
+  translations: TranslationInput[];
+  difficulty: QuestionDifficulty;
+  tags: string[];
+  options: QuestionOptionInput[];
+  explanations: { languageCode: string; text: string }[];
+};
+
+const questionBody = (input: QuestionInput) => ({
+  translations: translationsBody(input.translations),
+  difficulty: input.difficulty,
+  tags: [...input.tags],
+  options: input.options.map((option) => ({
+    isCorrect: option.isCorrect,
+    texts: option.texts.map(({ languageCode, text }) => ({ languageCode, text })),
+  })),
+  explanations: input.explanations.map(({ languageCode, text }) => ({ languageCode, text })),
+});
+
+export async function createQuestion(
+  client: Pick<ApiClient, "post">,
+  input: QuestionInput & { anchorKind: AnchorKind; anchorId: string },
+): Promise<ContentItemDetail> {
+  return parseItemDetail(
+    await client.post<unknown>(CONTENT_PATHS.questions, {
+      anchorKind: input.anchorKind,
+      anchorId: input.anchorId,
+      ...questionBody(input),
+    }),
+  );
+}
+
+/** Replaces the whole question of the caller's Draft. */
+export async function saveQuestionDraft(
+  client: Pick<ApiClient, "put">,
+  itemId: string,
+  versionId: string,
+  input: QuestionInput & { version: string },
+): Promise<ContentItemDetail> {
+  return parseItemDetail(
+    await client.put<unknown>(
+      CONTENT_PATHS.questionVersion
+        .replace("{itemId}", enc(itemId))
+        .replace("{versionId}", enc(versionId)),
+      { version: input.version, ...questionBody(input) },
+    ),
+  );
+}
+
+/** OB-41: other questions of the class whose stem is exactly the same text (a warning; nothing is merged). */
+export async function getQuestionDuplicates(
+  client: Pick<ApiClient, "get">,
+  itemId: string,
+  options?: Signal,
+): Promise<QuestionDuplicate[]> {
+  return parseDuplicates(
+    await client.get<unknown>(
+      CONTENT_PATHS.questionDuplicates.replace("{itemId}", enc(itemId)),
+      options,
+    ),
   );
 }
 

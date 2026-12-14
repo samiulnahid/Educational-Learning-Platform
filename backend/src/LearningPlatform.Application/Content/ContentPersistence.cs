@@ -68,7 +68,7 @@ public interface IContentReadQueries
     /// versions only (newest first). The count is exact for the same rules.
     /// </summary>
     Task<(IReadOnlyList<ContentItemListRow> Items, int TotalCount)> ListItemsAsync(
-        ContentAnchorKind anchorKind, Guid anchorId, ContentViewer viewer, int page, int pageSize, CancellationToken cancellationToken = default);
+        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, ContentViewer viewer, int page, int pageSize, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// One item with all its versions, every version's languages and titles (never bodies) and decisions; <c>null</c>
@@ -89,12 +89,12 @@ public interface IContentReadQueries
     /// I-12: the current published version of an item, only when the item is Active, its pointer names a Published
     /// version and its whole anchor chain is visible now (an L1 node and every ancestor Published, edition Active), so
     /// a later L1 unpublish hides it. <c>null</c> otherwise. The Student read (C.2) uses it; the caller checks class
-    /// access and entitlement.
+    /// access and entitlement. Only TextNote items: a question (L4) is never read on its own by a Student.
     /// </summary>
     Task<PublishedTextNote?> GetVisiblePublishedAsync(Guid itemId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// C.2: the Active items anchored exactly to one anchor that have a Published version, oldest first, paged in SQL,
+    /// C.2: the Active TextNote items (never questions, L4) anchored exactly to one anchor that have a Published version, oldest first, paged in SQL,
     /// each with its published version's titles (never bodies, never any other version). The caller has already
     /// checked that the anchor is visible (published chain) and in the Student's approved classes. A fixed number of
     /// queries.

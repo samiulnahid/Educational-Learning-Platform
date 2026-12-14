@@ -40,6 +40,7 @@ import { DEFAULT_E2E_PORT, DEFAULT_STUB_API_PORT, resolvePort } from "../../../s
 import { createAcademicStub, createStudentAcademicStub } from "./stub-academic.mjs";
 import { createClassAccessStub } from "./stub-class-access.mjs";
 import { createContentStub, createStudentContentStub } from "./stub-content.mjs";
+import { createQuizStub } from "./stub-quiz.mjs";
 
 if (process.env.LP_STUB_API !== "test-only") {
   console.error(
@@ -98,6 +99,7 @@ const CATALOG = [
   ["content.review", "content", ["AcademicAdmin"]],
   ["content.withdraw", "content", ["AcademicAdmin"]],
   ["content.preview", "content", ["AcademicAdmin"]], // C.2: free-preview designation
+  ["quiz.manage", "quiz", ["AcademicAdmin"]], // L5: practice quizzes
 ].map(([code, group, delegableTo], index) => ({
   id: `00000000-0000-7000-8000-000000000${101 + index}`,
   code,
@@ -1248,6 +1250,20 @@ async function control(req, res, url) {
         return problem(res, 400, "stub.invalid");
       return send(res, 200, { id: content.seed(decodeURIComponent(id), spec) });
     }
+    if (req.method === "POST" && what === "quizzes" && !roleName) {
+      // L5: a quiz of another administrator, like direct SQL: Published (optionally a free preview) or a Draft.
+      const spec = (await readJson(req)) ?? {};
+      if (
+        !spec.anchorKind ||
+        !spec.anchorId ||
+        !spec.classId ||
+        !Array.isArray(spec.translations) ||
+        !Array.isArray(spec.rules) ||
+        (spec.status !== undefined && !["Draft", "Published"].includes(spec.status))
+      )
+        return problem(res, 400, "stub.invalid");
+      return send(res, 200, { id: quizzes.seed(decodeURIComponent(id), spec) });
+    }
     if (req.method === "POST" && what === "faults" && !roleName) {
       const fault = (await readJson(req)) ?? {};
       if (!fault.method || !fault.path || !FAULT_ACTIONS.includes(fault.action)) {
@@ -1325,6 +1341,21 @@ const studentContent = createStudentContentStub({
   problem,
 });
 
+// L5: practice quizzes (stub-quiz.mjs), over the content store's published questions, scoped like Student browsing.
+const quizzes = createQuizStub({
+  worldOf,
+  users,
+  sessionFromAccess,
+  verifyStateChange,
+  permissionsOf,
+  approvedClassIdsOf: (user) => classAccess.meFields(user)?.approvedClassIds ?? [],
+  anchorClassOf: (...args) => studentAcademic.anchorClassOf(...args),
+  itemsOf: (worldName) => content.itemsOf(worldName),
+  send,
+  problem,
+  readJson,
+});
+
 async function handle(req, res) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   if (url.pathname.startsWith("/__stub/")) return control(req, res, url);
@@ -1386,31 +1417,36 @@ async function handle(req, res) {
   const contentPath = content.isPath(url.pathname);
   // C.2: Student content reads.
   const studentContentPath = studentContent.isPath(url.pathname);
-  const route = contentPath
-    ? (target) => content.handle(req, target, cookies, url)
-    : studentContentPath
-      ? (target) => studentContent.handle(req, target, cookies, url)
-      : academicPath
-        ? (target) => academic(req, target, cookies, url)
-        : studentAcademicPath
-          ? (target) => studentAcademic.handle(req, target, cookies, url)
-          : classAccessPath
-            ? (target) => classAccess.handle(req, target, cookies, url)
-            : req.method === "PUT" && roleMatch
-              ? (target) =>
-                  updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
-              : req.method === "GET" && auditMatch
+  // L5: quizzes (admin and Student).
+  const quizPath = quizzes.isPath(url.pathname);
+  const route = quizPath
+    ? (target) => quizzes.handle(req, target, cookies, url)
+    : contentPath
+      ? (target) => content.handle(req, target, cookies, url)
+      : studentContentPath
+        ? (target) => studentContent.handle(req, target, cookies, url)
+        : academicPath
+          ? (target) => academic(req, target, cookies, url)
+          : studentAcademicPath
+            ? (target) => studentAcademic.handle(req, target, cookies, url)
+            : classAccessPath
+              ? (target) => classAccess.handle(req, target, cookies, url)
+              : req.method === "PUT" && roleMatch
                 ? (target) =>
-                    auditMatch[1] === undefined
-                      ? listAuditLogs(req, target, cookies, url)
-                      : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
-                : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
+                    updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
+                : req.method === "GET" && auditMatch
+                  ? (target) =>
+                      auditMatch[1] === undefined
+                        ? listAuditLogs(req, target, cookies, url)
+                        : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
+                  : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
   if (fault && (await applyFault(fault, req, res, route))) return;
   if (
     (req.method === "PUT" && roleMatch) ||
     (req.method === "GET" && auditMatch) ||
     academicPath ||
     contentPath ||
+    quizPath ||
     studentContentPath ||
     studentAcademicPath ||
     classAccessPath

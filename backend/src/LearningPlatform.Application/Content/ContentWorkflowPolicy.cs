@@ -83,6 +83,12 @@ public static class ContentWorkflowPolicy
     public static bool TryParseCategory(string? value, out WithdrawalReasonCategory category) =>
         ExactName(value, out category);
 
+    public static bool TryParseContentType(string? value, out ContentType contentType) =>
+        ExactName(value, out contentType);
+
+    public static bool TryParseDifficulty(string? value, out QuestionDifficulty difficulty) =>
+        ExactName(value, out difficulty);
+
     /// <summary>Only an exact member name: no numbers, no case or whitespace variants, no comma-combined names.</summary>
     private static bool ExactName<TEnum>(string? value, out TEnum result) where TEnum : struct, Enum
     {

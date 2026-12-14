@@ -31,6 +31,9 @@ public static class ContentErrorCodes
     public const string AssetLimitReached = "content.asset.limit_reached";
     public const string PreviewNotPublished = "content.preview.not_published";
     public const string SubscriptionRequired = "content.subscription_required";
+    public const string QuestionIncomplete = "content.question.incomplete";
+    public const string PreviewNotSupported = "content.preview.not_supported";
+    public const string WrongContentType = "content.item.wrong_content_type";
     public const string Forbidden = "auth.forbidden";
 }
 
@@ -63,6 +66,11 @@ public static class ContentErrors
     public static readonly Error PreviewNotPublished = Error.BusinessRule(ContentErrorCodes.PreviewNotPublished, "Only an item with a published version can be a free preview.");
     /// <summary>OB-7 (a), owner decision 2026-12-14: in-scope content without an entitlement or a preview; nothing of it is sent.</summary>
     public static readonly Error SubscriptionRequired = Error.Forbidden(ContentErrorCodes.SubscriptionRequired, "This lesson needs a subscription.");
+    /// <summary>L4: an MCQ version needs a difficulty, 2–8 options with at least one correct, and every option in the default language.</summary>
+    public static readonly Error QuestionIncomplete = Error.BusinessRule(ContentErrorCodes.QuestionIncomplete, "The question needs at least two options, at least one correct option, and every option text in the platform default language.");
+    /// <summary>L4: questions are never previews on their own; free preview of practice goes through a preview quiz.</summary>
+    public static readonly Error PreviewNotSupported = Error.BusinessRule(ContentErrorCodes.PreviewNotSupported, "Only lessons can be free previews; designate a quiz instead.");
+    public static readonly Error WrongContentType = Error.BusinessRule(ContentErrorCodes.WrongContentType, "This action does not apply to this kind of content.");
     public static readonly Error AssetStorageUnavailable = Error.Unavailable(ContentErrorCodes.AssetStorageUnavailable, "File storage is not available. Try again later.");
     /// <summary>The shared 403 code; its title is the framework default, so the API localizes it like every other 403.</summary>
     public static readonly Error Forbidden = Error.Forbidden(ContentErrorCodes.Forbidden, "Forbidden");

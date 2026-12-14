@@ -505,4 +505,106 @@
   <data name="content.subscription_required.detail" xml:space="preserve">
     <value>This lesson is part of a subscription. Free preview lessons can be read without one.</value>
   </data>
+  <data name="content.question.incomplete.title" xml:space="preserve">
+    <value>Question incomplete</value>
+  </data>
+  <data name="content.question.incomplete.detail" xml:space="preserve">
+    <value>The question needs two to eight options, at least one correct option, and every option text in the platform default language.</value>
+  </data>
+  <data name="content.preview.not_supported.title" xml:space="preserve">
+    <value>Preview not available</value>
+  </data>
+  <data name="content.preview.not_supported.detail" xml:space="preserve">
+    <value>Only lessons can be free previews. To open practice for free, designate a quiz as a preview.</value>
+  </data>
+  <data name="content.item.wrong_content_type.title" xml:space="preserve">
+    <value>Not available for this content</value>
+  </data>
+  <data name="content.item.wrong_content_type.detail" xml:space="preserve">
+    <value>This action does not apply to this kind of content.</value>
+  </data>
+  <data name="assessment.quiz.not_found.title" xml:space="preserve">
+    <value>Quiz not found</value>
+  </data>
+  <data name="assessment.quiz.not_found.detail" xml:space="preserve">
+    <value>The quiz was not found.</value>
+  </data>
+  <data name="assessment.quiz.not_editable.title" xml:space="preserve">
+    <value>Quiz not editable</value>
+  </data>
+  <data name="assessment.quiz.not_editable.detail" xml:space="preserve">
+    <value>Only a draft quiz can be changed. Unpublish it first.</value>
+  </data>
+  <data name="assessment.quiz.invalid_transition.title" xml:space="preserve">
+    <value>Action not possible</value>
+  </data>
+  <data name="assessment.quiz.invalid_transition.detail" xml:space="preserve">
+    <value>This action is not possible in the quiz's current state.</value>
+  </data>
+  <data name="assessment.quiz.version_conflict.title" xml:space="preserve">
+    <value>Quiz changed</value>
+  </data>
+  <data name="assessment.quiz.version_conflict.detail" xml:space="preserve">
+    <value>The quiz was changed by someone else. Reload it and try again.</value>
+  </data>
+  <data name="assessment.quiz.not_enough_questions.title" xml:space="preserve">
+    <value>Not enough questions</value>
+  </data>
+  <data name="assessment.quiz.not_enough_questions.detail" xml:space="preserve">
+    <value>Not enough published questions match the quiz's rules. Publish more questions or change the rules.</value>
+  </data>
+  <data name="assessment.quiz.title_required_language.title" xml:space="preserve">
+    <value>Title missing</value>
+  </data>
+  <data name="assessment.quiz.title_required_language.detail" xml:space="preserve">
+    <value>The quiz needs a title in the platform default language.</value>
+  </data>
+  <data name="assessment.quiz.archived.title" xml:space="preserve">
+    <value>Quiz archived</value>
+  </data>
+  <data name="assessment.quiz.archived.detail" xml:space="preserve">
+    <value>The quiz is archived and can no longer be changed.</value>
+  </data>
+  <data name="assessment.quiz.preview_not_published.title" xml:space="preserve">
+    <value>Not published</value>
+  </data>
+  <data name="assessment.quiz.preview_not_published.detail" xml:space="preserve">
+    <value>Only a published quiz can be a free preview. Publish the quiz first.</value>
+  </data>
+  <data name="assessment.quiz.author_only.title" xml:space="preserve">
+    <value>Author only</value>
+  </data>
+  <data name="assessment.quiz.author_only.detail" xml:space="preserve">
+    <value>Only the administrator who created this quiz can edit its Draft.</value>
+  </data>
+  <data name="assessment.quiz.self_publish_forbidden.title" xml:space="preserve">
+    <value>Review required</value>
+  </data>
+  <data name="assessment.quiz.self_publish_forbidden.detail" xml:space="preserve">
+    <value>You cannot publish a quiz you created. Another administrator must review and publish it.</value>
+  </data>
+  <data name="assessment.attempt.not_found.title" xml:space="preserve">
+    <value>Attempt not found</value>
+  </data>
+  <data name="assessment.attempt.not_found.detail" xml:space="preserve">
+    <value>The quiz attempt was not found.</value>
+  </data>
+  <data name="assessment.attempt.already_submitted.title" xml:space="preserve">
+    <value>Already submitted</value>
+  </data>
+  <data name="assessment.attempt.already_submitted.detail" xml:space="preserve">
+    <value>This attempt has already been submitted. Start a new attempt to practise again.</value>
+  </data>
+  <data name="assessment.attempt.invalid_answer.title" xml:space="preserve">
+    <value>Invalid answer</value>
+  </data>
+  <data name="assessment.attempt.invalid_answer.detail" xml:space="preserve">
+    <value>An answer names a question or an option that is not part of this attempt.</value>
+  </data>
+  <data name="assessment.attempt.questions_changed.title" xml:space="preserve">
+    <value>Questions changed</value>
+  </data>
+  <data name="assessment.attempt.questions_changed.detail" xml:space="preserve">
+    <value>The quiz's questions changed while the attempt was starting. Try again.</value>
+  </data>
 </root>

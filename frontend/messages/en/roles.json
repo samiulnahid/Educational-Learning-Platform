@@ -45,7 +45,8 @@
     "marketing": "Marketing",
     "settings": "Settings",
     "academic": "Academic",
-    "content": "Content"
+    "content": "Content",
+    "quiz": "Quizzes"
   },
   "permissions": {
     "users_read": {
@@ -107,6 +108,10 @@
     "content_withdraw": {
       "label": "Withdraw learning content",
       "description": "Withdraw published content in an emergency, with a reason, and archive content items."
+    },
+    "quiz_manage": {
+      "label": "Manage practice quizzes",
+      "description": "Create practice quizzes from published questions, edit Draft quizzes, and publish, unpublish and archive them."
     }
   },
   "badges": {
