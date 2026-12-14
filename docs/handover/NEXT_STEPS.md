@@ -254,8 +254,8 @@ _First written at the S1 pause (2026-11-07); updated to the verified state of 20
   is on the academic pages, which need `academic.manage`); L1 soft deletes are guarded by the application reference
   check, not re-checked by the database; the submit-time default-language snapshot can lag a settings change by up to
   60 seconds (approved C1); the review's Low findings (PROJECT_STATUS "C0: Content governance"; the targeted
-  backend test gaps from the C0 audit are now covered); the API silently ignores unknown JSON fields in content request bodies (backend rejection not
-  implemented). Defect B, the Restore offer on an archived item and the three Defect A Low findings are fixed in
+  backend test gaps from the C0 audit are now covered). Unknown JSON fields in content request bodies are rejected with
+  `400 validation.failed` since 2026-12-14 (`feature/c0-reject-unknown-json-fields`, implemented and committed). Defect B, the Restore offer on an archived item and the three Defect A Low findings are fixed in
   `a20f2b3` (2026-11-30). Redis on 6379 can be blocked again by a Windows port reservation after a reboot or WinNAT restart.
   Unrelated to C0: `student-academic-a11y.spec.ts` "every text reaches the AA contrast
   minimum (dark, …)" fails intermittently (PROJECT_STATUS "C0: Content governance").

@@ -182,7 +182,8 @@ model and the read rules) are implemented without change. Files, schema details 
   cleanup, conflict wording, unsaved text when a version leaves Draft), fixed later in `a20f2b3` (below).
 - **Frontend hardening (2026-11-30; committed and pushed as `a20f2b3`, `fix(content): harden frontend content
   workflows`; frontend only):** content request bodies hold exactly their contract's fields, with the item and version
-  ids in the URL only (Defect B; the API still ignores unknown fields, backend rejection not implemented); Restore and
+  ids in the URL only (Defect B; since 2026-12-14 the API also rejects unknown fields in content request bodies with
+  `400 validation.failed`, on `feature/c0-reject-unknown-json-fields`, implemented and committed); Restore and
   an open Restore form are offered only while the client-known restore conditions hold, so never on an archived item
   (the API stays the authority); Defect A L1 (test context cleanup after failures), L2 (the conflict text says the
   version was changed elsewhere, in Bangla and English) and L3 (a dismissible notice when a version leaves Draft while
