@@ -45,6 +45,23 @@ legal-compliance claim. They are open decisions (§9).
   - off-site or separate-account storage.
 - **Retention:** by policy (OB-48).
 - **Targets:** **RPO and RTO proposals** are to be set by the owner. No values are assumed (OB-47).
+- **Restore-verification tool (G3; committed as `f715c54`, PR #9 open and under review; not merged or deployed):**
+  `database/scripts/backup/`. It has not been run against the local or any production database, and no backup or
+  restore has been deployed with it.
+  - `backup-with-manifest.sh` writes a custom-format backup and an inventory manifest. Rows and migration history
+    come from one consistent snapshot. Schema definitions are not snapshot-isolated, so backups must not run while a
+    migration or other DDL can run.
+  - `verify-backup.sh` checks the signature and SHA-256 and restores into a disposable, network-isolated PostgreSQL
+    18.6 container with bounded resources (defaults: 2048 MiB tmpfs, 4096 MiB memory). A backup that does not fit
+    fails closed.
+  - Both scripts create private files (umask 077).
+  - It then compares migrations, the schema inventory, row counts and per-table content hashes with the manifest. It
+    fails closed and removes only its own container.
+  - Its reports and manifests contain no row contents or secrets, but they are confidential operational records (object
+    names, row counts, digests): they are kept with the backups under the same access rules.
+  - Usage and limits: `docs/handover/DOCKER_AND_LOCAL_ENVIRONMENT.md` §10.2.1.
+  - It is the verification step of a restore drill. It sets no cadence, retention, provider, encryption, RPO or RTO,
+    and it is not an application smoke test.
 - **Restore drills:** at a regular cadence (OB-49), restored into isolated disposable infrastructure, verified (schema,
   row counts, application smoke test), with **evidence recorded**. The S1.8b backup and disposable-restore procedure is
   the existing precedent.

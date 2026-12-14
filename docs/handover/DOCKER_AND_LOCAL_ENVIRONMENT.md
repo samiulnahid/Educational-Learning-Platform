@@ -131,7 +131,73 @@ set +C
 ### 10.2 Verify a backup (read-only)
 
 - Table of contents (verified 2026-11-11; the archive is streamed into the container, nothing is copied or left there): `docker exec -i learning-platform-postgres-1 pg_restore --list < "$DEST/$NAME" | head`. A readable archive starts with the `PGDMP` signature (`head -c 5 "$DEST/$NAME"`).
-- Full check (done in A1): restore into a **disposable** `postgres:18.6-alpine` container with `--network none`, a tmpfs data directory and a random password, using `pg_restore --no-owner --no-privileges --single-transaction --exit-on-error`, then compare migrations, row counts and the schema dump. Then remove only that disposable container.
+- Full check (done by hand in A1; automated since G3 by the restore-verification tool below): restore into a **disposable** `postgres:18.6-alpine` container with `--network none`, a tmpfs data directory and a random password, using `pg_restore --no-owner --no-privileges --single-transaction --exit-on-error`, then compare migrations, row counts and the schema. Then remove only that disposable container.
+
+#### 10.2.1 Restore-verification tool (G3, committed as `f715c54`; PR #9 open and under review; not merged or deployed)
+
+It has never been run against the local `learning_platform` database or any production system; doing so needs separate approval.
+
+The tool is two Git Bash scripts in `database/scripts/backup/`. They need only Docker. They use no application credentials and never touch a Docker volume or a persistent container.
+
+```bash
+export MSYS_NO_PATHCONV=1
+DEST="/d/My Dream/backups/learning-platform"
+NAME="learning_platform-$(date -u +%Y%m%dT%H%M%SZ)"
+
+# 1. Backup plus manifest, both from ONE consistent snapshot (read-only)
+database/scripts/backup/backup-with-manifest.sh --container learning-platform-postgres-1 --out-dir "$DEST" --name "$NAME"
+
+# 2. Verify: restore into a disposable container and compare with the manifest
+database/scripts/backup/verify-backup.sh --archive "$DEST/$NAME.dump" --manifest "$DEST/$NAME.manifest.tsv" --report "$DEST/$NAME.verify"
+
+# Older backups without a manifest: restore only (proves the archive restores; nothing is compared)
+database/scripts/backup/verify-backup.sh --archive "$DEST/<old>.dump" --restore-only --sha256 <recorded hash> --report "$DEST/<old>.verify"
+```
+
+- **Snapshot strategy.** `backup-with-manifest.sh` opens one `REPEATABLE READ, READ ONLY` transaction in the source container and exports its snapshot. It runs `pg_dump --snapshot` on that snapshot and builds the manifest (`inventory.sql`) in the same transaction. Table rows and the migration history in the manifest therefore come from exactly the data in the archive, even while the application writes. The verification never compares against the live database.
+- **Restriction: no schema changes during a backup.** Schema definitions are **not** snapshot-isolated: PostgreSQL's `pg_get_*def` functions read the latest committed catalog, and `pg_dump`'s table locks end before the inventory runs. Never run a backup while a migration or any other DDL can run. If a schema change does happen concurrently, the verification fails, or the backup itself fails; it never wrongly passes.
+- **Outputs:**
+  - `NAME.dump` (custom format);
+  - `NAME.dump.sha256`;
+  - `NAME.manifest.tsv`: the migration history, the object inventory as SHA-256 digests, and per-table row counts and content hashes (no row contents);
+  - `NAME.verify.json` and `NAME.verify.txt`.
+
+  Every file is private by default: both scripts set `umask 077`, so new files are mode 0600 on Linux. (On Windows NTFS the folder's ACLs decide; Git Bash shows 0644 whatever the umask.) Every file is created exclusively: an existing backup or report is never overwritten (exit 2). A backup that fails, or is interrupted by SIGINT, SIGTERM or SIGHUP (exit 130, 143 or 129), removes only the partial files that run created. Its read-only session in the source container then ends at its next output.
+- **Checks, in order, failing closed:**
+  1. the `PGDMP` signature, checked on a private copy of the archive in the run's temporary directory (the copy that is checked is the copy that is restored; it briefly needs the archive's size in temporary disk space);
+  2. the SHA-256, against the manifest (or `--sha256`), plus unique inventory keys in the manifest (and later in the restore);
+  3. the restore (`--single-transaction --exit-on-error`);
+  4. every inventory line: migrations, schemas, extensions, relations, columns, constraints, indexes, triggers, functions, views, enums, sequences, the large-object count, and per-table row counts and content hashes.
+
+  Each difference is reported as `missing in restore`, `unexpected in restore` or `different`, with only the kind and the object name.
+- **Result and exit code:**
+  - `PASS`: 0;
+  - `RESTORED_ONLY`: 0 (restore-only mode; nothing compared);
+  - `FAIL`: 1 (also when interrupted by SIGINT, SIGTERM or SIGHUP; the report then says so);
+  - usage error or refused overwrite: 2.
+- **Disposable target only.** The restore target is always a container the tool creates: `--network none`, a size-limited tmpfs, a memory limit, a random password, and the labels `org.learning-platform.tool=restore-verify` and `org.learning-platform.run=<run id>`. Any option naming another target is refused.
+  - **Resource limits** keep a large restore from exhausting the Docker VM that the persistent project containers share:
+    - defaults: tmpfs (the restored data directory, held in memory) **2048 MiB**, and container memory **4096 MiB** with no swap;
+    - tmpfs pages count against the memory limit, so memory must exceed tmpfs by at least 1024 MiB;
+    - the limits are read back with `docker inspect` before the restore; a mismatch fails, and the report records the limits and whether they were observed;
+    - a backup that does not fit **fails closed**: pg_restore runs out of space, or the container is killed at its memory limit. The result is FAIL, and only the container is removed.
+  - **Raising the limits deliberately:** pass `--tmpfs-mib N` and `--memory-mib N`. Values are whole MiB only, tmpfs 256–65536 and memory 512–131072, and memory must exceed tmpfs by at least 1024. For example, `--tmpfs-mib 8192 --memory-mib 10240`. Anything else is refused (exit 2), and no Docker option text is ever passed through. Before raising them, check the Docker VM's free memory: the limits cap the restore, they do not reserve memory for it.
+  - Cleanup removes only the container with this run's label, after an identity check (label, run ID, network mode `none`). It runs on success, on failure and on interruption, also for a container that was created but never started.
+  - The report records whether the container was removed, and the network mode actually observed (`null` if no container was checked).
+- **Privacy.** Reports and manifests contain only names, counts, digests and file names: no row contents, credentials, token hashes or Data Protection key XML.
+  - They are still **confidential operational records**: object names, row counts, sequence values and per-table content digests reveal, for example, how many users exist. Keep them with the backups, under the same access rules, and never publish them.
+  - While the disposable container exists (seconds to minutes), its random password is visible to `docker inspect` on this machine. That password protects nothing persistent: the tool connects only through `docker exec`, which already gives full access to that container.
+- **Known limits:**
+  - **CHECK constraints and partial indexes.** On restore, PostgreSQL rewrites an IN list on a varchar column, `(ARRAY['a'::character varying, …])::text[]`, into the equivalent `ARRAY[('a'::character varying)::text, …]` (NEXT_STEPS C8). For CHECK constraints and partial indexes only, the tool applies exactly that rewrite before hashing. Everything else is compared byte for byte: grouping, whitespace, operators, literals and every other cast.
+    - This was verified on 2026-12-10 against the full migrated schema: 24 CHECK constraints and 4 partial indexes change on restore, all in exactly this way, and a second restore changes nothing.
+    - A changed grouping, literal or cast type fails (tested). Any other re-rendering that a future PostgreSQL version or schema might introduce would also fail (a false FAIL, never a false PASS) until it is analysed.
+  - **Table size.** Each table's rows are hashed as one text value. A table whose text form exceeds about 1 GB (PostgreSQL's text limit) makes the inventory, and therefore the **backup**, fail. It fails closed; replace it with a streaming digest before any table can grow that large.
+  - Ownership and privileges are not compared, because the restore uses `--no-owner --no-privileges`.
+  - Not compared (none exist in the schema today): RLS policies, domains, composite and range types, aggregates, rules, comments, column collations, table storage options, sequence parameters other than the last value, large-object contents and materialized-view contents.
+  - The manifest is bound to the archive by its SHA-256. That detects corruption and mix-ups, but not deliberate replacement of both files: protecting the backup store is part of the backup policy (operations-governance.md §3).
+  - Not part of the tool: an application smoke test against the restore, retention, encryption, off-site copies, RPO/RTO and scheduling (operations-governance.md §3).
+- **Tests:** `backend/tests/LearningPlatform.IntegrationTests/Operations/BackupRestoreVerificationTests.cs` (26 tests; Docker required). The file-mode check (0600) runs only on Linux.
+- **Git:** both scripts must be committed as executable (`100755`). The repository has `core.fileMode=false`, so stage them with `git add --chmod=+x`.
 
 ### 10.3 Existing backups
 

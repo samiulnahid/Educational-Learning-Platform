@@ -42,7 +42,7 @@ public class ContainersApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     /// Publishes every port of a test container on <see cref="LoopbackHostIp"/> only. Testcontainers' port API has no
     /// host-IP parameter, so the Docker create parameters are adjusted after the builder's own configuration.
     /// </summary>
-    private static void PublishOnLoopbackOnly(Docker.DotNet.Models.CreateContainerParameters parameters)
+    internal static void PublishOnLoopbackOnly(Docker.DotNet.Models.CreateContainerParameters parameters)
     {
         foreach (var bindings in parameters.HostConfig?.PortBindings?.Values ?? [])
         {
