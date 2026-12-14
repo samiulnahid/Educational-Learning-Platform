@@ -45,12 +45,16 @@ legal-compliance claim. They are open decisions (§9).
   - off-site or separate-account storage.
 - **Retention:** by policy (OB-48).
 - **Targets:** **RPO and RTO proposals** are to be set by the owner. No values are assumed (OB-47).
-- **Restore-verification tool (G3, implemented 2026-12-10; not committed):** `database/scripts/backup/`.
+- **Restore-verification tool (G3; committed as `f715c54`, PR #9 open and under review; not merged or deployed):**
+  `database/scripts/backup/`. It has not been run against the local or any production database, and no backup or
+  restore has been deployed with it.
   - `backup-with-manifest.sh` writes a custom-format backup and an inventory manifest. Rows and migration history
     come from one consistent snapshot. Schema definitions are not snapshot-isolated, so backups must not run while a
     migration or other DDL can run.
   - `verify-backup.sh` checks the signature and SHA-256 and restores into a disposable, network-isolated PostgreSQL
-    18.6 container.
+    18.6 container with bounded resources (defaults: 2048 MiB tmpfs, 4096 MiB memory). A backup that does not fit
+    fails closed.
+  - Both scripts create private files (umask 077).
   - It then compares migrations, the schema inventory, row counts and per-table content hashes with the manifest. It
     fails closed and removes only its own container.
   - Its reports and manifests contain no row contents or secrets, but they are confidential operational records (object

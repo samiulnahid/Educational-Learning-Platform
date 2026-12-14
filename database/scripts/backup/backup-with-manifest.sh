@@ -25,8 +25,10 @@
 # overwritten; on any failure or interruption (SIGINT, SIGTERM, SIGHUP) the partial outputs of THIS run are removed.
 # After an interruption the read-only session in the source container ends at its next output or when its statement
 # finishes. Exit: 0 success, 1 failure, 2 usage or refusal, 128+n on signal n.
+# Every output is private by default (umask 077: files 0600): the archive is a full copy of the database.
 # =====================================================================================================================
 set -euo pipefail
+umask 077
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' LC_ALL=C
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -29,6 +29,10 @@ public sealed class BackupRestoreVerificationTests(BackupSourceFixture source) :
         Assert.Equal("PASS", root.GetProperty("result").GetString());
         Assert.Equal("manifest", root.GetProperty("mode").GetString());
         Assert.Equal("none", root.GetProperty("network").GetString());
+        var limits = root.GetProperty("limits"); // the defaults, observed on the container with docker inspect
+        Assert.Equal(2048, limits.GetProperty("tmpfsMiB").GetInt32());
+        Assert.Equal(4096, limits.GetProperty("memoryMiB").GetInt32());
+        Assert.True(limits.GetProperty("observed").GetBoolean());
         Assert.Equal("ok", root.GetProperty("archive").GetProperty("signature").GetString());
         Assert.Equal(0, root.GetProperty("restore").GetProperty("exitCode").GetInt32());
         Assert.True(root.GetProperty("restore").GetProperty("containerRemoved").GetBoolean());
@@ -41,6 +45,16 @@ public sealed class BackupRestoreVerificationTests(BackupSourceFixture source) :
 
         // Privacy: the markers (key XML, a key name) are only in the (compressed) archive, never in a text output.
         AssertNoMarker(backup, verify, "full.manifest.tsv", "full.dump.sha256", "full.verify.json", "full.verify.txt");
+
+        // Every output is private (umask 077). Only checkable where the file system keeps POSIX modes: Git Bash on
+        // NTFS reports 0644 whatever the umask, so on Windows this check does not apply.
+        if (!OperatingSystem.IsWindows())
+        {
+            foreach (var file in new[] { "full.dump", "full.dump.sha256", "full.manifest.tsv", "full.verify.json", "full.verify.txt" })
+            {
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(Path.Combine(_dir, file)));
+            }
+        }
     }
 
     [Fact]
@@ -293,13 +307,18 @@ public sealed class BackupRestoreVerificationTests(BackupSourceFixture source) :
         await BackupAsync("legacy");
         var hash = File.ReadAllText(Path.Combine(_dir, "legacy.dump.sha256")).Split(' ')[0];
 
+        // Also: explicitly chosen resource limits reach the container (checked with docker inspect before the restore).
         var verify = await RunAsync("verify-backup.sh", "--archive", Bash(Path.Combine(_dir, "legacy.dump")), "--restore-only",
-            "--sha256", hash, "--report", Bash(Path.Combine(_dir, "legacy.verify")));
+            "--sha256", hash, "--report", Bash(Path.Combine(_dir, "legacy.verify")), "--tmpfs-mib", "1024", "--memory-mib", "2048");
 
         Assert.Equal(0, verify.Exit);
         using var report = Report("legacy.verify");
         Assert.Equal("RESTORED_ONLY", report.RootElement.GetProperty("result").GetString());
         Assert.Equal("restore-only", report.RootElement.GetProperty("mode").GetString());
+        var limits = report.RootElement.GetProperty("limits");
+        Assert.Equal(1024, limits.GetProperty("tmpfsMiB").GetInt32());
+        Assert.Equal(2048, limits.GetProperty("memoryMiB").GetInt32());
+        Assert.True(limits.GetProperty("observed").GetBoolean());
         Assert.Contains("NOT compared", File.ReadAllText(Path.Combine(_dir, "legacy.verify.txt")), StringComparison.Ordinal);
     }
 
@@ -319,6 +338,26 @@ public sealed class BackupRestoreVerificationTests(BackupSourceFixture source) :
         Assert.Contains("restore target is always a disposable container", verify.Stderr, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(_dir, "a.verify.json")));
         Assert.False(File.Exists(Path.Combine(_dir, "a.verify.txt")));
+    }
+
+    [Theory]
+    [InlineData("--tmpfs-mib", "2g")]              // only whole MiB: never a Docker size string
+    [InlineData("--tmpfs-mib", "010")]             // no leading zero (no octal surprises)
+    [InlineData("--memory-mib", "4096,rw")]        // no Docker option text
+    [InlineData("--tmpfs-mib", "128")]             // below the minimum
+    [InlineData("--memory-mib", "200000")]         // above the maximum
+    [InlineData("--tmpfs-mib", "3584")]            // the default 4096 MiB memory would not exceed it by 1024 MiB
+    public async Task Verify_AnInvalidResourceLimit_IsRefused_AndWritesNothing(string option, string value)
+    {
+        await File.WriteAllTextAsync(Path.Combine(_dir, "l.dump"), "PGDMP");
+        await File.WriteAllTextAsync(Path.Combine(_dir, "l.manifest.tsv"), string.Empty);
+
+        var verify = await RunAsync("verify-backup.sh", "--archive", Bash(Path.Combine(_dir, "l.dump")),
+            "--manifest", Bash(Path.Combine(_dir, "l.manifest.tsv")), "--report", Bash(Path.Combine(_dir, "l.verify")), option, value);
+
+        Assert.Equal(2, verify.Exit);
+        Assert.False(File.Exists(Path.Combine(_dir, "l.verify.json")));
+        Assert.False(File.Exists(Path.Combine(_dir, "l.verify.txt")));
     }
 
     [Fact]

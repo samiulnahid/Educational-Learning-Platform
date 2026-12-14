@@ -133,7 +133,9 @@ set +C
 - Table of contents (verified 2026-11-11; the archive is streamed into the container, nothing is copied or left there): `docker exec -i learning-platform-postgres-1 pg_restore --list < "$DEST/$NAME" | head`. A readable archive starts with the `PGDMP` signature (`head -c 5 "$DEST/$NAME"`).
 - Full check (done by hand in A1; automated since G3 by the restore-verification tool below): restore into a **disposable** `postgres:18.6-alpine` container with `--network none`, a tmpfs data directory and a random password, using `pg_restore --no-owner --no-privileges --single-transaction --exit-on-error`, then compare migrations, row counts and the schema. Then remove only that disposable container.
 
-#### 10.2.1 Restore-verification tool (G3, implemented 2026-12-10; not yet committed)
+#### 10.2.1 Restore-verification tool (G3, committed as `f715c54`; PR #9 open and under review; not merged or deployed)
+
+It has never been run against the local `learning_platform` database or any production system; doing so needs separate approval.
 
 The tool is two Git Bash scripts in `database/scripts/backup/`. They need only Docker. They use no application credentials and never touch a Docker volume or a persistent container.
 
@@ -160,7 +162,7 @@ database/scripts/backup/verify-backup.sh --archive "$DEST/<old>.dump" --restore-
   - `NAME.manifest.tsv`: the migration history, the object inventory as SHA-256 digests, and per-table row counts and content hashes (no row contents);
   - `NAME.verify.json` and `NAME.verify.txt`.
 
-  Every file is created exclusively: an existing backup or report is never overwritten (exit 2). A backup that fails, or is interrupted by SIGINT, SIGTERM or SIGHUP (exit 130, 143 or 129), removes only the partial files that run created. Its read-only session in the source container then ends at its next output.
+  Every file is private by default: both scripts set `umask 077`, so new files are mode 0600 on Linux. (On Windows NTFS the folder's ACLs decide; Git Bash shows 0644 whatever the umask.) Every file is created exclusively: an existing backup or report is never overwritten (exit 2). A backup that fails, or is interrupted by SIGINT, SIGTERM or SIGHUP (exit 130, 143 or 129), removes only the partial files that run created. Its read-only session in the source container then ends at its next output.
 - **Checks, in order, failing closed:**
   1. the `PGDMP` signature, checked on a private copy of the archive in the run's temporary directory (the copy that is checked is the copy that is restored; it briefly needs the archive's size in temporary disk space);
   2. the SHA-256, against the manifest (or `--sha256`), plus unique inventory keys in the manifest (and later in the restore);
@@ -173,7 +175,13 @@ database/scripts/backup/verify-backup.sh --archive "$DEST/<old>.dump" --restore-
   - `RESTORED_ONLY`: 0 (restore-only mode; nothing compared);
   - `FAIL`: 1 (also when interrupted by SIGINT, SIGTERM or SIGHUP; the report then says so);
   - usage error or refused overwrite: 2.
-- **Disposable target only.** The restore target is always a container the tool creates: `--network none`, tmpfs, a random password, and the labels `org.learning-platform.tool=restore-verify` and `org.learning-platform.run=<run id>`. Any option naming another target is refused.
+- **Disposable target only.** The restore target is always a container the tool creates: `--network none`, a size-limited tmpfs, a memory limit, a random password, and the labels `org.learning-platform.tool=restore-verify` and `org.learning-platform.run=<run id>`. Any option naming another target is refused.
+  - **Resource limits** keep a large restore from exhausting the Docker VM that the persistent project containers share:
+    - defaults: tmpfs (the restored data directory, held in memory) **2048 MiB**, and container memory **4096 MiB** with no swap;
+    - tmpfs pages count against the memory limit, so memory must exceed tmpfs by at least 1024 MiB;
+    - the limits are read back with `docker inspect` before the restore; a mismatch fails, and the report records the limits and whether they were observed;
+    - a backup that does not fit **fails closed**: pg_restore runs out of space, or the container is killed at its memory limit. The result is FAIL, and only the container is removed.
+  - **Raising the limits deliberately:** pass `--tmpfs-mib N` and `--memory-mib N`. Values are whole MiB only, tmpfs 256–65536 and memory 512–131072, and memory must exceed tmpfs by at least 1024. For example, `--tmpfs-mib 8192 --memory-mib 10240`. Anything else is refused (exit 2), and no Docker option text is ever passed through. Before raising them, check the Docker VM's free memory: the limits cap the restore, they do not reserve memory for it.
   - Cleanup removes only the container with this run's label, after an identity check (label, run ID, network mode `none`). It runs on success, on failure and on interruption, also for a container that was created but never started.
   - The report records whether the container was removed, and the network mode actually observed (`null` if no container was checked).
 - **Privacy.** Reports and manifests contain only names, counts, digests and file names: no row contents, credentials, token hashes or Data Protection key XML.
@@ -188,7 +196,7 @@ database/scripts/backup/verify-backup.sh --archive "$DEST/<old>.dump" --restore-
   - Not compared (none exist in the schema today): RLS policies, domains, composite and range types, aggregates, rules, comments, column collations, table storage options, sequence parameters other than the last value, large-object contents and materialized-view contents.
   - The manifest is bound to the archive by its SHA-256. That detects corruption and mix-ups, but not deliberate replacement of both files: protecting the backup store is part of the backup policy (operations-governance.md §3).
   - Not part of the tool: an application smoke test against the restore, retention, encryption, off-site copies, RPO/RTO and scheduling (operations-governance.md §3).
-- **Tests:** `backend/tests/LearningPlatform.IntegrationTests/Operations/BackupRestoreVerificationTests.cs` (20 tests; Docker required).
+- **Tests:** `backend/tests/LearningPlatform.IntegrationTests/Operations/BackupRestoreVerificationTests.cs` (26 tests; Docker required). The file-mode check (0600) runs only on Linux.
 - **Git:** both scripts must be committed as executable (`100755`). The repository has `core.fileMode=false`, so stage them with `git add --chmod=+x`.
 
 ### 10.3 Existing backups

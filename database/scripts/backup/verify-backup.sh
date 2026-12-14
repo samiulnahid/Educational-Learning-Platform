@@ -8,8 +8,8 @@
 #   1. the archive's PGDMP signature and SHA-256 (from the manifest, or given with --sha256), checked on a private
 #      copy that is then the one restored;
 #   2. a restore into a DISPOSABLE PostgreSQL 18.6 container that this run creates: no network (--network none),
-#      data on tmpfs, a random one-time password, labelled with this run's id; pg_restore --single-transaction
-#      --exit-on-error --no-owner --no-privileges into its own database;
+#      data on a size-limited tmpfs, a memory limit, a random one-time password, labelled with this run's id;
+#      pg_restore --single-transaction --exit-on-error --no-owner --no-privileges into its own database;
 #   3. the restored database's inventory (inventory.sql) compared with the manifest from backup-with-manifest.sh:
 #      migration history, schema objects (definition digests), per-table row counts and row digests, sequences;
 #   4. an evidence report, REPORT.json (machine-readable) and REPORT.txt (human-readable): counts, digests, object
@@ -19,13 +19,19 @@
 # Usage (Git Bash on Windows, or bash on Linux):
 #   verify-backup.sh --archive FILE --manifest FILE --report BASE
 #   verify-backup.sh --archive FILE --restore-only --sha256 HEX --report BASE   (a backup without a manifest)
+#   optional, both: --tmpfs-mib N   size of the restore's in-memory data directory (default 2048, 256..65536)
+#                   --memory-mib N  the restore container's memory limit, no swap (default 4096, 512..131072);
+#                                   it must exceed --tmpfs-mib by at least 1024 (tmpfs pages count against it)
+#   A restore that does not fit fails closed (pg_restore error or the container is killed): result FAIL.
 #
 # There is no option to name a database or container to restore into: the target is always the container this run
 # creates. Existing report files are never overwritten. pg_restore diagnostics are not shown (they can quote data).
-# Reports are confidential operational records (object names, counts, digests): keep them with the backups.
+# Reports are confidential operational records (object names, counts, digests): keep them with the backups. Every
+# file this tool writes is private by default (umask 077: files 0600).
 # Exit: 0 PASS (or RESTORED_ONLY with --restore-only), 1 FAIL (including SIGINT, SIGTERM or SIGHUP), 2 usage or refusal.
 # =====================================================================================================================
 set -euo pipefail
+umask 077
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' LC_ALL=C
 
 readonly IMAGE='postgres:18.6-alpine'
@@ -34,11 +40,11 @@ readonly RESTORE_DB='lp_restore_verify'
 readonly TOOL_VERSION='1'
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() {
-  echo "usage: $(basename "$0") --archive FILE (--manifest FILE | --restore-only --sha256 HEX) --report BASE" >&2
+  echo "usage: $(basename "$0") --archive FILE (--manifest FILE | --restore-only --sha256 HEX) --report BASE [--tmpfs-mib N] [--memory-mib N]" >&2
   exit 2
 }
 
-archive='' manifest='' report='' expected_sha='' restore_only=0
+archive='' manifest='' report='' expected_sha='' restore_only=0 tmpfs_mib=2048 memory_mib=4096
 while (($#)); do
   case "$1" in
     --archive) archive="${2-}"; shift 2 || usage ;;
@@ -46,10 +52,18 @@ while (($#)); do
     --report) report="${2-}"; shift 2 || usage ;;
     --sha256) expected_sha="${2-}"; shift 2 || usage ;;
     --restore-only) restore_only=1; shift ;;
+    --tmpfs-mib) tmpfs_mib="${2-}"; shift 2 || usage ;;
+    --memory-mib) memory_mib="${2-}"; shift 2 || usage ;;
     *) echo "unknown option: $1 (the restore target is always a disposable container created by this tool)" >&2; usage ;;
   esac
 done
 [[ -n "$archive" && -n "$report" ]] || usage
+# Resource limits: plain decimal MiB only (never passed through as Docker options), within fixed bounds, and the
+# memory limit leaves at least 1024 MiB for PostgreSQL itself beyond the tmpfs (whose pages count against it).
+[[ "$tmpfs_mib" =~ ^[1-9][0-9]{0,5}$ && "$memory_mib" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "--tmpfs-mib and --memory-mib must be whole numbers of MiB" >&2; exit 2; }
+((tmpfs_mib >= 256 && tmpfs_mib <= 65536)) || { echo "--tmpfs-mib must be between 256 and 65536" >&2; exit 2; }
+((memory_mib >= 512 && memory_mib <= 131072)) || { echo "--memory-mib must be between 512 and 131072" >&2; exit 2; }
+((memory_mib >= tmpfs_mib + 1024)) || { echo "--memory-mib must exceed --tmpfs-mib by at least 1024" >&2; exit 2; }
 if ((restore_only)); then
   [[ -z "$manifest" && "$expected_sha" =~ ^[0-9a-fA-F]{64}$ ]] || usage
 else
@@ -76,12 +90,21 @@ mismatches=()
 declare -A facts=()
 
 own_container() {
-  # The container must be the one this run created: our label, our run id, and no network.
+  # The container must be the one this run created: our label, our run id, and no network. This identity alone
+  # decides whether cleanup may remove it.
   [[ -n "$cid" ]] || return 1
   local seen
   seen="$(docker inspect -f '{{index .Config.Labels "org.learning-platform.run"}}|{{index .Config.Labels "org.learning-platform.tool"}}|{{.HostConfig.NetworkMode}}' "$cid" 2>/dev/null)" || return 1
   [[ "$seen" == "$run_id|restore-verify|none" ]] || return 1
   facts[network]=none   # observed, not assumed
+}
+
+limits_applied() {
+  # The container has exactly the resource limits this run set: memory, memory+swap (no swap) and the tmpfs size.
+  local seen
+  seen="$(docker inspect -f '{{.HostConfig.Memory}}|{{.HostConfig.MemorySwap}}|{{index .HostConfig.Tmpfs "/var/lib/postgresql"}}' "$cid" 2>/dev/null)" || return 1
+  [[ "$seen" == "$((memory_mib * 1048576))|$((memory_mib * 1048576))|size=${tmpfs_mib}m" ]] || return 1
+  facts[limits]="$tmpfs_mib|$memory_mib"
 }
 
 cleanup() {
@@ -119,6 +142,9 @@ write_report() {
     printf '  "runId": "%s", "startedUtc": "%s", "finishedUtc": "%s",\n' "$run_id" "$started" "$finished"
     printf '  "mode": "%s", "image": "%s", "network": %s,\n' "$( ((restore_only)) && echo restore-only || echo manifest)" "$IMAGE" \
       "$([[ -n "${facts[network]:-}" ]] && printf '"%s"' "${facts[network]}" || echo null)"
+    # The limits requested, and whether the container was observed to have exactly them.
+    printf '  "limits": { "tmpfsMiB": %s, "memoryMiB": %s, "observed": %s },\n' "$tmpfs_mib" "$memory_mib" \
+      "$([[ "${facts[limits]:-}" == "$tmpfs_mib|$memory_mib" ]] && echo true || echo false)"
     printf '  "archive": { "name": "%s", "sizeBytes": %s, "sha256": "%s", "expectedSha256": "%s", "signature": "%s" },\n' \
       "$archive_name" "${facts[size]:-0}" "${facts[sha]:-}" "${facts[expected]:-}" "${facts[signature]:-unchecked}"
     printf '  "restore": { "exitCode": %s, "containerRemoved": %s },\n' "${facts[restore_exit]:-null}" "${facts[container_removed]:-null}"
@@ -139,6 +165,7 @@ write_report() {
     echo "Mode:          $( ((restore_only)) && echo 'restore only (no manifest: NOT compared with the source)' || echo 'compared with the backup-time manifest')"
     echo "Archive:       $archive_name, ${facts[size]:-0} bytes, signature ${facts[signature]:-unchecked}"
     echo "SHA-256:       ${facts[sha]:-n/a} (expected ${facts[expected]:-n/a})"
+    echo "Limits:        tmpfs ${tmpfs_mib} MiB, memory ${memory_mib} MiB (no swap); observed: $([[ "${facts[limits]:-}" == "$tmpfs_mib|$memory_mib" ]] && echo yes || echo no)"
     echo "Restore:       $IMAGE, network ${facts[network]:-not verified}, exit ${facts[restore_exit]:-n/a}, container removed: ${facts[container_removed]:-n/a}"
     echo "Restored:      ${facts[migrations]:-n/a} migrations (last ${facts[last_migration]:-n/a}), ${facts[tables]:-n/a} tables, ${facts[rows]:-n/a} rows"
     echo "Mismatches:    ${#mismatches[@]}"
@@ -174,8 +201,8 @@ bg_wait() {
 }
 
 # 1. Signature and SHA-256 (before anything is started), on a private copy: the bytes that are checked are the bytes
-#    that are restored, even if the original changes meanwhile. The copy lives in this run's temporary directory.
-umask 077
+#    that are restored, even if the original changes meanwhile. The copy lives in this run's temporary directory
+#    (private: umask 077 is set at the start).
 stable="$work/archive.dump"
 cp -- "$archive" "$stable" || fail "the archive could not be copied for verification"
 facts[size]="$(wc -c < "$stable" | tr -d ' ')"
@@ -196,11 +223,13 @@ fi
 # 2. A disposable, network-less PostgreSQL with a one-time password (never written anywhere).
 password="$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')"
 run_attempted=1
-cid="$(docker run -d --rm --network none --tmpfs /var/lib/postgresql \
+cid="$(docker run -d --rm --network none --tmpfs "/var/lib/postgresql:size=${tmpfs_mib}m" \
+  --memory "${memory_mib}m" --memory-swap "${memory_mib}m" \
   --label "$TOOL_LABEL" --label "org.learning-platform.run=$run_id" --name "lp-restore-verify-$run_id" \
   -e "POSTGRES_PASSWORD=$password" -e "POSTGRES_DB=$RESTORE_DB" "$IMAGE" 2>/dev/null)" || fail "the disposable container could not be started"
 unset password
 own_container || fail "the started container is not the expected disposable container"
+limits_applied || fail "the disposable container does not have the requested resource limits"
 ready=0
 for _ in $(seq 1 90); do
   if docker exec "$cid" pg_isready -q -h 127.0.0.1 -U postgres -d "$RESTORE_DB" >/dev/null 2>&1; then ready=1; break; fi
