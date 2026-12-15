@@ -21,6 +21,8 @@ export type ContentAbilities = {
   canReadContent: boolean;
   /** L5: may configure and publish practice quizzes (`quiz.manage`). */
   canManageQuizzes: boolean;
+  /** L6.1: may create, publish and archive timed tests and reserve questions (`exam.manage`). */
+  canManageTests: boolean;
 };
 
 /** The admin content pages: the items of one anchor, and one item. */

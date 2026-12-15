@@ -197,6 +197,72 @@ Quiz error codes: `assessment.quiz.not_found` (404), `.not_editable`, `.invalid_
 `.title_required_language`, `.archived`, `.preview_not_published` (422), `.version_conflict` (409);
 `assessment.attempt.not_found` (404), `.already_submitted` (409), `.invalid_answer` (400), `.questions_changed` (409).
 
+### Timed tests (L6.1)
+
+Owner decisions of 2026-12-15:
+- **Questions:** a fixed set, pinned at publication.
+- **Order:** each Student gets their own random question and option order.
+- **Time:** the server's clock decides. The deadline is `min(start + durationMinutes, closesAt)`, with no grace period.
+- **Attempts:** `maxAttempts` per Student (1–10, default 1).
+- **Results:** the score, key and explanations are released only once the window has closed (`now ≥ closesAt`).
+- **Marking:** 1 mark per question, all-or-nothing, no negative marking.
+
+All instants are UTC; the interface shows them in the viewer's labelled time zone.
+
+**Admin.** Class-scoped (outside the scope `404`). `exam.manage` writes and reserves questions; `content.preview` sets the free-preview
+designation; reads need either. Status `Draft → Published ⇄ Draft`, any → `Archived` (final). Only the author edits a
+Draft (`403 assessment.test.author_only`); another `exam.manage` holder publishes, never the author, SuperAdmin included
+(`422 assessment.test.self_publish_forbidden`).
+
+Publishing checks, in this order:
+- a visible anchor;
+- a title in the platform default language;
+- a window that has not closed (`window_passed`);
+- every question published at or below the anchor (`question_unavailable`);
+- every question reserved (`question_not_reserved`).
+
+It then pins each question's exact `(item_id, version_id)`. Unpublish only while `attemptCount` is 0 (`has_attempts`).
+A reserved question is never offered in practice quizzes; a release is refused while a published test whose window has
+not closed uses it (`422 assessment.reservation.in_use`).
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/tests?anchorKind=&anchorId=&page=&pageSize=` | `exam.manage` or `content.preview` | `PagedResponse<TestResponse>` | The tests of one anchor, newest first: schedule, questions (`versionId` pinned once published, current `publishedVersionId`, `isReserved`), `attemptCount`, `createdBy`, `publishedBy` |
+| GET | `/api/v1/tests/{testId}` | `exam.manage` or `content.preview` | `TestResponse` | One test |
+| GET | `/api/v1/tests/question-candidates?anchorKind=&anchorId=` | `exam.manage` | `TestQuestionCandidateResponse[]` | Published MCQ questions at or below the anchor (`itemId`, the `versionId` a publication would pin now, `isReserved`) |
+| POST | `/api/v1/tests` | `exam.manage` | `201 TestResponse` | A Draft: `anchorKind`, `anchorId`, `translations`, `durationMinutes` (1–600), `opensAt` < `closesAt`, `maxAttempts` (1–10), `questionItemIds` (1–100, distinct, in order) |
+| PUT | `/api/v1/tests/{testId}` | `exam.manage`, author only | `TestResponse` | Replaces a Draft (same fields, `version`) |
+| POST | `/api/v1/tests/{testId}/publish` \| `/unpublish` \| `/archive` | `exam.manage` | `TestResponse` | Lifecycle (`version`) |
+| PUT | `/api/v1/tests/{testId}/preview` | `content.preview` | `TestResponse` | Sets or clears the free preview of a Published test (`preview`, `version`) |
+| PUT | `/api/v1/tests/question-reservations/{itemId}` | `exam.manage` | `QuestionReservationResponse` | Reserves (`reserved: true`) or releases a question; the same value again changes nothing |
+
+**Student.** `StudentOnly`. The C.2 rules apply: approved class access first, then a free preview or an entitlement,
+else `403 content.subscription_required`. Until milestone D every non-preview test is `Locked`. Each response carries
+`serverNow`; the countdown is display-only.
+
+| Method | Path | Response | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/me/tests?anchorKind=&anchorId=&page=&pageSize=` | `PagedResponse<StudentTestResponse>` | Published tests of one visible anchor: `access`, `state` (`Upcoming`/`Open`/`Closed`), window, `attemptsUsed`, `inProgressAttemptId`, `resultsReleased`, `lastResult` (only once released) |
+| POST | `/api/v1/me/tests/{testId}/attempts` | `StudentTestAttemptResponse` | Starts an attempt (`422 .not_open`, `.closed`, `.attempt_limit_reached`; `409 .questions_changed` when a pinned version is no longer the published one), or answers the one in progress |
+| GET | `/api/v1/me/test-attempts/{attemptId}` | `StudentTestAttemptResponse` | The Student's own attempt; past its deadline it is first finished as `Expired` with its saved answers. In progress: stems, options and own selections. Finished before release: no questions and no score |
+| PUT | `/api/v1/me/test-attempts/{attemptId}/answers/{position}` | `StudentTestAttemptResponse` | Saves (replaces) one selection (`optionIds`; empty clears). At or after the deadline: `409 assessment.test_attempt.finished` |
+| POST | `/api/v1/me/test-attempts/{attemptId}/submit` | `StudentTestAttemptResponse` | Finishes with the saved answers (`Submitted`, or `Expired` past the deadline); again: `409 .finished` |
+
+Test error codes:
+- `assessment.test.not_found` and `assessment.test_attempt.not_found` (404);
+- `assessment.test.author_only` (403);
+- `assessment.test.version_conflict`, `.questions_changed` and `assessment.test_attempt.finished` (409);
+- `assessment.test_attempt.invalid_answer` (400);
+- `assessment.reservation.not_a_question` and `.in_use` (422);
+- every other `assessment.test.*` code (422).
+
+Audit:
+- `assessment.test_created|updated|published|unpublished|archived|preview_set|preview_cleared`;
+- `assessment.question_reserved|released`;
+- `assessment.test_attempt_started|submitted|expired`.
+
+`exam.grade` is defined and delegable to AcademicAdmin, but no endpoint uses it yet (L6.3).
+
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 
 Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, every unusable reset or invitation link: unknown, expired, used, superseded, other purpose, or an account that can no longer use it), `auth.email_unavailable` (503, email delivery is not configured; returned for every request), `identity.account.email_taken` (409), `identity.invitation.type_forbidden` (403), `identity.invitation.not_found` (404). Sessions and password (S1.6): `auth.session_not_found` (404), `auth.password_incorrect` (400; the same answer for a wrong password and a locked-out account). User management (S1.5): `identity.user.not_found` (404), `identity.user.self_change_forbidden` (422), `identity.user.last_superadmin` (422), `identity.user.superadmin_protected` (422), `identity.user.unblock_forbidden` (403). A password rejected by the policy is `400 validation.failed` with the message on `newPassword` / `password`. Full behavior: [security-zone.md §5.8](../modules/security-zone.md#58-as-implemented-in-s14cs14e-account-tokens-email-password-reset-invitations).

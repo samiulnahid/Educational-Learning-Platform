@@ -6678,6 +6678,403 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The published tests of one visible anchor of an approved class, by opening time, with state, access and the Student's attempts. */
+        get: {
+            parameters: {
+                query?: {
+                    AnchorKind?: string;
+                    AnchorId?: string;
+                    Page?: number;
+                    PageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentTestResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/tests/{testId}/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts an attempt (questions and options shuffled for this attempt) or resumes the Student's InProgress one.
+         *     `422 assessment.test.not_open`, `assessment.test.closed` or `assessment.test.attempt_limit_reached`
+         *     when no attempt may start; `409 assessment.test.questions_changed` when a question was withdrawn or corrected.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestAttemptResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/test-attempts/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the Student's attempts: the questions and saved answers while InProgress; the results once released. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestAttemptResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/test-attempts/{attemptId}/answers/{position}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Saves the selection of one question (an empty list clears it) before the deadline. <c>409
+         *     assessment.test_attempt.finished</c> once the attempt has finished or its deadline has passed;
+         *     `400 assessment.test_attempt.invalid_answer` for a position or option not of the attempt.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                    position: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SaveTestAnswerRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SaveTestAnswerRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.SaveTestAnswerRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestAttemptResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/test-attempts/{attemptId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finishes the attempt with its saved answers (`409 assessment.test_attempt.finished` when already finished). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestAttemptResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/academic/classes/{classId}/subjects": {
         parameters: {
             query?: never;
@@ -7597,6 +7994,820 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tests of one anchor (every status), newest first. */
+        get: {
+            parameters: {
+                query?: {
+                    AnchorKind?: string;
+                    AnchorId?: string;
+                    Page?: number;
+                    PageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.TestResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Creates a Draft test (the anchor need not be published yet; publishing checks it). Every question item must be an
+         *     active MCQ question of the anchor's class (`422 assessment.test.question_invalid`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.CreateTestRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.CreateTestRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.CreateTestRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/question-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The published MCQ questions at or below an anchor that a test of it may use, with their reservation. */
+        get: {
+            parameters: {
+                query?: {
+                    AnchorKind?: string;
+                    AnchorId?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestQuestionCandidateResponse"][];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/{testId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /**
+         * Replaces the texts, schedule, attempt limit and questions of a Draft test (`422 assessment.test.not_editable`
+         *     otherwise). Only the test's author: anyone else, SuperAdmin included, receives `403 assessment.test.author_only`.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.UpdateTestRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.UpdateTestRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.UpdateTestRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/{testId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publishes a Draft: the review step, by a different `exam.manage` holder than the author. Needs a publishable
+         *     anchor, a title in the platform default language, a window that has not closed (<c>422
+         *     assessment.test.window_passed</c>), and every question published at or below the anchor (<c>422
+         *     assessment.test.question_unavailable</c>) and reserved for tests (`422 assessment.test.question_not_reserved`);
+         *     pins each question's current published version.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/{testId}/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Back to Draft, only while no Student has started it (`422 assessment.test.has_attempts`); clears the pins, the
+         *     preview designation and the publisher.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/{testId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archives the test (final); its attempts and results stay. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/{testId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sets (Published tests only) or clears the free-preview designation. */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SetTestPreviewRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SetTestPreviewRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.SetTestPreviewRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tests/question-reservations/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Reserves an MCQ question for tests (never offered in practice quizzes) or releases it. A release is refused while a
+         *     published test whose window has not closed uses it (`422 assessment.reservation.in_use`).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SetQuestionReservationRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SetQuestionReservationRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.SetQuestionReservationRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.QuestionReservationResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -8780,6 +9991,31 @@ export interface components {
             translations: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizTranslationInput"][];
             rules: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizRuleInput"][];
         };
+        /**
+         * @description A new Draft test anchored to an L1 node or a Class: its texts, the duration of an attempt, the availability window
+         *     (`OpensAt` before `ClosesAt`), how many attempts a Student may make and the question items in order (MCQ
+         *     questions of the class; their published versions are pinned when the test is published).
+         */
+        "LearningPlatform.Contracts.Assessment.CreateTestRequest": {
+            anchorKind: string;
+            /** Format: uuid */
+            anchorId: string;
+            translations: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizTranslationInput"][];
+            /** Format: int32 */
+            durationMinutes: number;
+            /** Format: date-time */
+            opensAt: string;
+            /** Format: date-time */
+            closesAt: string;
+            /** Format: int32 */
+            maxAttempts: number;
+            questionItemIds: string[];
+        };
+        "LearningPlatform.Contracts.Assessment.QuestionReservationResponse": {
+            /** Format: uuid */
+            itemId: string;
+            isReserved: boolean;
+        };
         /** @description Publish, unpublish or archive. `Version` is the quiz's. */
         "LearningPlatform.Contracts.Assessment.QuizActionRequest": {
             version: string;
@@ -8844,8 +10080,21 @@ export interface components {
             title: string;
             description?: string | null;
         };
+        /** @description Saves (replaces) the selection of one question of an InProgress attempt; an empty list clears it. */
+        "LearningPlatform.Contracts.Assessment.SaveTestAnswerRequest": {
+            optionIds: string[];
+        };
+        /** @description Reserves a question for tests (never offered in practice quizzes) or releases it. */
+        "LearningPlatform.Contracts.Assessment.SetQuestionReservationRequest": {
+            reserved: boolean;
+        };
         /** @description Sets or clears the free-preview designation (content.preview). `Version` is the quiz's. */
         "LearningPlatform.Contracts.Assessment.SetQuizPreviewRequest": {
+            preview: boolean;
+            version: string;
+        };
+        /** @description Sets or clears the free-preview designation (content.preview). `Version` is the test's. */
+        "LearningPlatform.Contracts.Assessment.SetTestPreviewRequest": {
             preview: boolean;
             version: string;
         };
@@ -8920,15 +10169,195 @@ export interface components {
             /** Format: date-time */
             submittedAt: string;
         };
+        /**
+         * @description One of the Student's attempts. InProgress: the questions and saved selections, never the key. Finished before the
+         *     window closes: no questions and no score (`ResultsReleased` false, released at `ResultsAvailableAt`). After:
+         *     the score, grades, key and explanations.
+         */
+        "LearningPlatform.Contracts.Assessment.StudentTestAttemptResponse": {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            testId: string;
+            testTitle: string;
+            status: string;
+            /** Format: int32 */
+            attemptNumber: number;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            deadlineAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            /** Format: date-time */
+            serverNow: string;
+            /** Format: int32 */
+            questionCount: number;
+            /** Format: date-time */
+            resultsAvailableAt: string;
+            resultsReleased: boolean;
+            /** Format: int32 */
+            correctCount?: number | null;
+            questions: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestQuestionResponse"][];
+        };
+        /**
+         * @description One question of an attempt in its shown language, options in this attempt's order. While InProgress the saved
+         *     selection is shown; the grade, the correct options and the explanation only once the results are released.
+         */
+        "LearningPlatform.Contracts.Assessment.StudentTestQuestionResponse": {
+            /** Format: int32 */
+            position: number;
+            stem: string;
+            language: string;
+            isFallback: boolean;
+            selectMultiple: boolean;
+            options: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentQuizOptionResponse"][];
+            selectedOptionIds: string[];
+            isCorrect?: boolean | null;
+            correctOptionIds?: string[] | null;
+            explanation?: string | null;
+        };
+        /**
+         * @description A test for a Student. `State` is Upcoming before `OpensAt`, Open until `ClosesAt`, then Closed;
+         *     `ResultsReleased` is true from `ClosesAt` on. `ServerNow` is the server's clock (timers are display only).
+         */
+        "LearningPlatform.Contracts.Assessment.StudentTestResponse": {
+            /** Format: uuid */
+            id: string;
+            anchorKind: string;
+            /** Format: uuid */
+            anchorId: string;
+            /** Format: uuid */
+            classId: string;
+            access: string;
+            title: string;
+            description?: string | null;
+            language: string;
+            isFallback: boolean;
+            /** Format: int32 */
+            questionCount: number;
+            /** Format: int32 */
+            durationMinutes: number;
+            /** Format: date-time */
+            opensAt: string;
+            /** Format: date-time */
+            closesAt: string;
+            /** Format: int32 */
+            maxAttempts: number;
+            /** Format: int32 */
+            attemptsUsed: number;
+            state: string;
+            resultsReleased: boolean;
+            /** Format: uuid */
+            inProgressAttemptId?: string | null;
+            /** @description The Student's latest finished attempt of a test; given only once the results are released (the window closed). */
+            lastResult?: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestResultSummary"] | null;
+            /** Format: date-time */
+            serverNow: string;
+        };
+        /** @description The Student's latest finished attempt of a test; given only once the results are released (the window closed). */
+        "LearningPlatform.Contracts.Assessment.StudentTestResultSummary": {
+            /** Format: uuid */
+            attemptId: string;
+            /** Format: int32 */
+            correctCount: number;
+            /** Format: int32 */
+            questionCount: number;
+            /** Format: date-time */
+            finishedAt: string;
+        };
         /** @description Submits every answer at once; the attempt is graded and final. */
         "LearningPlatform.Contracts.Assessment.SubmitQuizAttemptRequest": {
             answers: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizAnswerInput"][];
+        };
+        /** @description Publish, unpublish or archive. `Version` is the test's. */
+        "LearningPlatform.Contracts.Assessment.TestActionRequest": {
+            version: string;
+        };
+        /** @description A published MCQ question a test may use, with whether it is reserved for tests. */
+        "LearningPlatform.Contracts.Assessment.TestQuestionCandidateResponse": {
+            /** Format: uuid */
+            itemId: string;
+            /** Format: uuid */
+            versionId: string;
+            title?: string | null;
+            difficulty: string;
+            isReserved: boolean;
+        };
+        /**
+         * @description A question of a test. `VersionId` is the pinned version once the test is published; `PublishedVersionId` is
+         *     the item's current published version (`null` when it has none, so the test cannot be published).
+         */
+        "LearningPlatform.Contracts.Assessment.TestQuestionResponse": {
+            /** Format: int32 */
+            position: number;
+            /** Format: uuid */
+            itemId: string;
+            /** Format: uuid */
+            versionId?: string | null;
+            /** Format: uuid */
+            publishedVersionId?: string | null;
+            title?: string | null;
+            difficulty?: string | null;
+            isReserved: boolean;
+        };
+        /**
+         * @description A test for administrators. `CreatedBy` is its author (the only one who edits its Draft); `PublishedBy` is
+         *     the different administrator who approved the current publication. `AttemptCount` counts every Student attempt.
+         */
+        "LearningPlatform.Contracts.Assessment.TestResponse": {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            classId: string;
+            anchorKind: string;
+            /** Format: uuid */
+            anchorId: string;
+            status: string;
+            isPreview: boolean;
+            translations: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizTranslationResponse"][];
+            /** Format: int32 */
+            durationMinutes: number;
+            /** Format: date-time */
+            opensAt: string;
+            /** Format: date-time */
+            closesAt: string;
+            /** Format: int32 */
+            maxAttempts: number;
+            questions: components["schemas"]["LearningPlatform.Contracts.Assessment.TestQuestionResponse"][];
+            /** Format: int32 */
+            questionCount: number;
+            /** Format: int32 */
+            attemptCount: number;
+            /** Format: uuid */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            publishedAt?: string | null;
+            /** Format: uuid */
+            publishedBy?: string | null;
+            version: string;
         };
         /** @description Replaces the texts and rules of a Draft quiz. `Version` is the quiz's. */
         "LearningPlatform.Contracts.Assessment.UpdateQuizRequest": {
             version: string;
             translations: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizTranslationInput"][];
             rules: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizRuleInput"][];
+        };
+        /** @description Replaces everything editable of a Draft test. `Version` is the test's. */
+        "LearningPlatform.Contracts.Assessment.UpdateTestRequest": {
+            version: string;
+            translations: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizTranslationInput"][];
+            /** Format: int32 */
+            durationMinutes: number;
+            /** Format: date-time */
+            opensAt: string;
+            /** Format: date-time */
+            closesAt: string;
+            /** Format: int32 */
+            maxAttempts: number;
+            questionItemIds: string[];
         };
         /**
          * @description One audit event with every recorded field (`GET /api/v1/audit-logs/{id}`, SuperAdmin only).
@@ -9219,6 +10648,56 @@ export interface components {
         "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentQuizResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             /** @description Items on the current page. */
             items: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentQuizResponse"][];
+            /**
+             * Format: int32
+             * @description 1-based page number.
+             */
+            page: number;
+            /**
+             * Format: int32
+             * @description Requested page size.
+             */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Total number of items across all pages.
+             */
+            totalCount: number;
+            /**
+             * Format: int32
+             * @description Total number of pages.
+             */
+            readonly totalPages: number;
+        };
+        /** @description Standard envelope for paginated list responses. */
+        "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentTestResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            /** @description Items on the current page. */
+            items: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestResponse"][];
+            /**
+             * Format: int32
+             * @description 1-based page number.
+             */
+            page: number;
+            /**
+             * Format: int32
+             * @description Requested page size.
+             */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Total number of items across all pages.
+             */
+            totalCount: number;
+            /**
+             * Format: int32
+             * @description Total number of pages.
+             */
+            readonly totalPages: number;
+        };
+        /** @description Standard envelope for paginated list responses. */
+        "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.TestResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            /** @description Items on the current page. */
+            items: components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"][];
             /**
              * Format: int32
              * @description 1-based page number.

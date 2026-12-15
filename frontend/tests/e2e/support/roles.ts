@@ -29,6 +29,8 @@ export const CATALOG = [
   ["content.withdraw", "content", true, ["AcademicAdmin"]],
   ["content.preview", "content", true, ["AcademicAdmin"]], // C.2
   ["quiz.manage", "quiz", true, ["AcademicAdmin"]], // L5
+  ["exam.manage", "exam", true, ["AcademicAdmin"]], // L6.1
+  ["exam.grade", "exam", true, ["AcademicAdmin"]],
 ] as const;
 
 /** Whether SuperAdmin may grant `code` to `role` (OB-59). */
@@ -47,8 +49,14 @@ export const GROUPS = [
   "academic",
   "content",
   "quiz",
+  "exam",
 ] as const;
-export const NOT_EFFECTIVE_YET = ["users.read", "users.manage-status", "marketing.manage"];
+export const NOT_EFFECTIVE_YET = [
+  "users.read",
+  "users.manage-status",
+  "marketing.manage",
+  "exam.grade", // L6.1: no endpoint until L6.3
+];
 
 /**
  * The catalog as the page shows it: group by group (in `GROUPS` order), catalog order inside each

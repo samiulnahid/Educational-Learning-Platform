@@ -260,7 +260,7 @@ content; a preview covers **only the designated item's published text** (its fil
   subscriptions are not available yet; no price, plan or payment is invented. Bangla and English throughout.
 - **Not in C.2:** files for Students, per-file previews, subscriptions/entitlements (D), preview caps.
 
-## 9. L4 Question Bank and L5 Practice Quizzes (implemented and verified 2026-12-14 on `feature/l4-l5-question-bank-practice`; not committed)
+## 9. L4 Question Bank and L5 Practice Quizzes (implemented 2026-12-14; merged into `main` by PR #14 at `2f678b0`)
 
 Owner decisions of 2026-12-14: OB-42 (shuffle question and option order per attempt; select from the approved
 published pool by the quiz's rules; pin the exact question versions and grades; a key correction is a new version and
@@ -320,3 +320,87 @@ form PostgreSQL deparses, so the G3 backup verifier's manifest matches after res
 `content.preview` eligibility and permission rows without first deleting `identity.role_permissions` grants
 (`fk_role_permissions_permission_role_eligibility` is RESTRICT), so rolling it back fails once `content.preview` has
 been granted. It needs a separately approved one-line fix (delete the grants first) and a rollback test with a grant.
+
+## 10. L6.1 Timed and Scheduled MCQ Tests (implemented and verified 2026-12-15 on `feature/l6-1-timed-tests`; not committed)
+
+**Owner decisions (2026-12-15):**
+- **Questions:** a fixed question set. Each question's exact `(item_id, version_id)` is pinned at publication.
+- **Order:** each Student gets their own random question and option order.
+- **Reserved questions:** a question reserved for tests is never in practice quizzes until it is explicitly released.
+- **Time:** the server is the time authority. The deadline is `min(start + duration, window close)`, with no grace
+  period.
+- **Attempts:** 1 by default, configurable (1–10).
+- **Results:** released only after the window closes.
+- **Marking:** 1 mark per question, all-or-nothing, no negative marking.
+- **Access:** approved class access first. Until milestone D, only free-preview tests can be started.
+- **Permissions:** `exam.manage` and `exam.grade` (group `exam`), delegable to AcademicAdmin only (OB-59). Reviewer ≠
+  author.
+- **Times:** stored in UTC and shown in the viewer's labelled time zone.
+
+Endpoints: `docs/api/README.md` ("Timed tests").
+
+**Schema** (`assessment`):
+- `tests`: anchor, class, status, preview, schedule, attempts, author and publisher;
+- `test_translations`;
+- `test_questions`: positions; `version_id` is set at publication and cleared by unpublish;
+- `reserved_questions`;
+- `test_attempts`;
+- `test_attempt_answers`: the pinned version, the option order, the selection, the grade.
+
+Triggers enforce the following (`check_violation`):
+- texts, questions, schedule and attempt limit change only while the test is a Draft;
+- a test publishes only with every question pinned to the Published version of a reserved McqQuestion of its class;
+- a test with attempts never returns to Draft;
+- an attempt starts inside the window, with deadline = min(start + duration, close), numbered in order within
+  `max_attempts`;
+- answers change only while the attempt is InProgress (the handler enforces the deadline);
+- the L5 attempt trigger now refuses a reserved question.
+
+Publisher ≠ author is the check constraint `ck_tests_publisher_not_author`.
+
+Nothing is deleted or truncated.
+
+**Concurrency:**
+- Admin writes take the class advisory lock, then the test `FOR UPDATE`.
+- A start takes a per-(test, Student) transaction advisory lock (`assessment.test_attempts.start`) before the test
+  `FOR SHARE`, so concurrent starts resume one attempt instead of racing the attempt-number trigger.
+- Pinned versions must still be the published ones (`409 assessment.test.questions_changed`).
+
+**Lazy finalization:** an attempt past its deadline is finished as `Expired`, with its saved answers, when it is next
+read, listed, answered or started. No Worker job does this yet.
+
+**Audit:** 12 actions: test lifecycle and preview, `question_reserved` and `question_released`,
+`test_attempt_started`, `test_attempt_submitted` and `test_attempt_expired`. Entity types: `test`, `test_attempt` and
+`question_reservation`.
+
+**Frontend**
+
+Admin, on the anchor page, for `exam.manage` or `content.preview`:
+- a "Timed tests" section with the schedule in the viewer's time zone (labelled);
+- each test's questions, with reserved, pinned and newer-version markers and the attempt count;
+- an editor with a question picker: exact questions, in order, with move and remove, and reserve or release;
+- the lifecycle rules: only the author edits; only others publish; unpublish only with no attempts; preview only with
+  `content.preview`.
+
+Student:
+- a "Tests" toggle at every academic level, with state, access, window and facts;
+- the instructions before the start, then resume;
+- `/student/test-attempts/{attemptId}`:
+  - a display-only countdown, corrected by `serverNow`; at zero it asks the server;
+  - an autosave per question (one request at a time, latest selection wins), with a visible save failure;
+  - a finished state with no score before release;
+  - the result with the key and explanations after release.
+
+All text is in Bangla and English (`test` namespace); the audit and role labels are added.
+
+**Migration** `20261214193351_Assessment_Tests` (with `.Sql.cs`). It is not applied to any persistent database, only to
+disposable Testcontainers. `Down` refuses while tests or reservations exist, restores the L5 attempt trigger,
+deletes the `exam.*` grants before their eligibility and permission rows, and drops the new tables. Rollback and re-apply are tested.
+
+**Known risks and limitations:**
+- **Reservation race:** a quiz attempt that started just before a reservation keeps the question.
+- **Earlier exposure:** questions that were practised before being reserved may be known to Students.
+- **No autosave rate limit:** autosave has no limit beyond the global rate limits.
+- **No Worker finalization:** expired attempts are finalized lazily, never by a Worker job.
+- **`lp_api` triggers untested:** no trigger test runs under the `lp_api` role for L6.1.
+- **`exam.grade` has no effect yet:** it is for L6.3.

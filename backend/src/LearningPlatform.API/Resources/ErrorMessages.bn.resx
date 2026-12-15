@@ -607,4 +607,142 @@
   <data name="assessment.attempt.questions_changed.detail" xml:space="preserve">
     <value>প্রচেষ্টা শুরু হওয়ার সময় কুইজের প্রশ্ন পরিবর্তিত হয়েছে। আবার চেষ্টা করুন।</value>
   </data>
+  <data name="assessment.test.not_found.title" xml:space="preserve">
+    <value>টেস্ট পাওয়া যায়নি</value>
+  </data>
+  <data name="assessment.test.not_found.detail" xml:space="preserve">
+    <value>টেস্টটি পাওয়া যায়নি।</value>
+  </data>
+  <data name="assessment.test.not_editable.title" xml:space="preserve">
+    <value>টেস্ট পরিবর্তন করা যাবে না</value>
+  </data>
+  <data name="assessment.test.not_editable.detail" xml:space="preserve">
+    <value>শুধু খসড়া টেস্ট পরিবর্তন করা যায়। আগে এটির প্রকাশ বাতিল করুন।</value>
+  </data>
+  <data name="assessment.test.invalid_transition.title" xml:space="preserve">
+    <value>এই কাজটি সম্ভব নয়</value>
+  </data>
+  <data name="assessment.test.invalid_transition.detail" xml:space="preserve">
+    <value>টেস্টের বর্তমান অবস্থায় এই কাজটি করা সম্ভব নয়।</value>
+  </data>
+  <data name="assessment.test.version_conflict.title" xml:space="preserve">
+    <value>টেস্ট পরিবর্তিত হয়েছে</value>
+  </data>
+  <data name="assessment.test.version_conflict.detail" xml:space="preserve">
+    <value>অন্য কেউ টেস্টটি পরিবর্তন করেছেন। আবার লোড করে চেষ্টা করুন।</value>
+  </data>
+  <data name="assessment.test.title_required_language.title" xml:space="preserve">
+    <value>শিরোনাম নেই</value>
+  </data>
+  <data name="assessment.test.title_required_language.detail" xml:space="preserve">
+    <value>প্ল্যাটফর্মের ডিফল্ট ভাষায় টেস্টের একটি শিরোনাম প্রয়োজন।</value>
+  </data>
+  <data name="assessment.test.archived.title" xml:space="preserve">
+    <value>টেস্ট আর্কাইভ করা হয়েছে</value>
+  </data>
+  <data name="assessment.test.archived.detail" xml:space="preserve">
+    <value>টেস্টটি আর্কাইভ করা হয়েছে।</value>
+  </data>
+  <data name="assessment.test.preview_not_published.title" xml:space="preserve">
+    <value>প্রকাশিত নয়</value>
+  </data>
+  <data name="assessment.test.preview_not_published.detail" xml:space="preserve">
+    <value>শুধু প্রকাশিত টেস্টই ফ্রি প্রিভিউ হতে পারে।</value>
+  </data>
+  <data name="assessment.test.author_only.title" xml:space="preserve">
+    <value>শুধু লেখক</value>
+  </data>
+  <data name="assessment.test.author_only.detail" xml:space="preserve">
+    <value>শুধু টেস্টের লেখক এর খসড়া সম্পাদনা করতে পারেন।</value>
+  </data>
+  <data name="assessment.test.self_publish_forbidden.title" xml:space="preserve">
+    <value>পর্যালোচনা প্রয়োজন</value>
+  </data>
+  <data name="assessment.test.self_publish_forbidden.detail" xml:space="preserve">
+    <value>আপনার তৈরি টেস্ট আপনি প্রকাশ করতে পারবেন না। অন্য একজন অ্যাডমিনিস্ট্রেটরকে এটি পর্যালোচনা করে প্রকাশ করতে হবে।</value>
+  </data>
+  <data name="assessment.test.question_invalid.title" xml:space="preserve">
+    <value>অবৈধ প্রশ্ন</value>
+  </data>
+  <data name="assessment.test.question_invalid.detail" xml:space="preserve">
+    <value>টেস্টের প্রতিটি প্রশ্নকে টেস্টের ক্লাসের একটি সক্রিয় MCQ প্রশ্ন হতে হবে।</value>
+  </data>
+  <data name="assessment.test.question_unavailable.title" xml:space="preserve">
+    <value>প্রশ্ন পাওয়া যাচ্ছে না</value>
+  </data>
+  <data name="assessment.test.question_unavailable.detail" xml:space="preserve">
+    <value>টেস্টের একটি প্রশ্নের এমন কোনো প্রকাশিত সংস্করণ নেই যা টেস্টের একাডেমিক আইটেমে বা তার নিচে দৃশ্যমান।</value>
+  </data>
+  <data name="assessment.test.question_not_reserved.title" xml:space="preserve">
+    <value>প্রশ্ন সংরক্ষিত নয়</value>
+  </data>
+  <data name="assessment.test.question_not_reserved.detail" xml:space="preserve">
+    <value>প্রকাশের আগে টেস্টের প্রতিটি প্রশ্ন টেস্টের জন্য সংরক্ষিত করতে হবে।</value>
+  </data>
+  <data name="assessment.test.window_passed.title" xml:space="preserve">
+    <value>সময়সীমা শেষ</value>
+  </data>
+  <data name="assessment.test.window_passed.detail" xml:space="preserve">
+    <value>টেস্টের সময়সীমা ইতিমধ্যে শেষ হয়েছে। আগে সময়সূচি পরিবর্তন করুন।</value>
+  </data>
+  <data name="assessment.test.has_attempts.title" xml:space="preserve">
+    <value>টেস্ট ইতিমধ্যে দেওয়া হয়েছে</value>
+  </data>
+  <data name="assessment.test.has_attempts.detail" xml:space="preserve">
+    <value>শিক্ষার্থীরা ইতিমধ্যে এই টেস্ট দিয়েছে, তাই এটি খসড়ায় ফেরানো যাবে না। এর বদলে আর্কাইভ করুন।</value>
+  </data>
+  <data name="assessment.test.not_open.title" xml:space="preserve">
+    <value>টেস্ট এখনো শুরু হয়নি</value>
+  </data>
+  <data name="assessment.test.not_open.detail" xml:space="preserve">
+    <value>এই টেস্টটি এখনো শুরু হয়নি।</value>
+  </data>
+  <data name="assessment.test.closed.title" xml:space="preserve">
+    <value>টেস্ট বন্ধ</value>
+  </data>
+  <data name="assessment.test.closed.detail" xml:space="preserve">
+    <value>এই টেস্টটি বন্ধ হয়ে গেছে।</value>
+  </data>
+  <data name="assessment.test.attempt_limit_reached.title" xml:space="preserve">
+    <value>আর কোনো সুযোগ নেই</value>
+  </data>
+  <data name="assessment.test.attempt_limit_reached.detail" xml:space="preserve">
+    <value>এই টেস্টের জন্য অনুমোদিত সব সুযোগ আপনি ব্যবহার করেছেন।</value>
+  </data>
+  <data name="assessment.test.questions_changed.title" xml:space="preserve">
+    <value>টেস্ট পাওয়া যাচ্ছে না</value>
+  </data>
+  <data name="assessment.test.questions_changed.detail" xml:space="preserve">
+    <value>এই টেস্টের একটি প্রশ্ন প্রত্যাহার বা সংশোধন করা হয়েছে, তাই এখন টেস্টটি শুরু করা যাবে না।</value>
+  </data>
+  <data name="assessment.test_attempt.not_found.title" xml:space="preserve">
+    <value>প্রচেষ্টা পাওয়া যায়নি</value>
+  </data>
+  <data name="assessment.test_attempt.not_found.detail" xml:space="preserve">
+    <value>টেস্টের প্রচেষ্টাটি পাওয়া যায়নি।</value>
+  </data>
+  <data name="assessment.test_attempt.finished.title" xml:space="preserve">
+    <value>প্রচেষ্টা শেষ</value>
+  </data>
+  <data name="assessment.test_attempt.finished.detail" xml:space="preserve">
+    <value>এই প্রচেষ্টাটি ইতিমধ্যে শেষ হয়েছে।</value>
+  </data>
+  <data name="assessment.test_attempt.invalid_answer.title" xml:space="preserve">
+    <value>অবৈধ উত্তর</value>
+  </data>
+  <data name="assessment.test_attempt.invalid_answer.detail" xml:space="preserve">
+    <value>উত্তরে এমন একটি প্রশ্ন বা বিকল্প আছে যা এই প্রচেষ্টার অংশ নয়।</value>
+  </data>
+  <data name="assessment.reservation.not_a_question.title" xml:space="preserve">
+    <value>প্রশ্ন নয়</value>
+  </data>
+  <data name="assessment.reservation.not_a_question.detail" xml:space="preserve">
+    <value>শুধু MCQ প্রশ্ন টেস্টের জন্য সংরক্ষিত করা যায়।</value>
+  </data>
+  <data name="assessment.reservation.in_use.title" xml:space="preserve">
+    <value>প্রশ্ন ব্যবহৃত হচ্ছে</value>
+  </data>
+  <data name="assessment.reservation.in_use.detail" xml:space="preserve">
+    <value>প্রশ্নটি এমন একটি প্রকাশিত টেস্টে ব্যবহৃত হচ্ছে যার সময়সীমা শেষ হয়নি, তাই এটি সংরক্ষিত থাকবে।</value>
+  </data>
 </root>

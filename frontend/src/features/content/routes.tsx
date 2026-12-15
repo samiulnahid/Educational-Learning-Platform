@@ -22,8 +22,8 @@ import { getLocalizationSettings } from "@/services/localization";
 
 /**
  * Shared server parts of the admin content routes (C0). Every route needs one of the four content
- * permissions (C0 §6) or, for the quizzes of an anchor, `quiz.manage` (L5); without any of them the route renders the
- * localized 404 page and fetches nothing.
+ * permissions (C0 §6) or, for the quizzes and tests of an anchor, `quiz.manage` (L5) or `exam.manage` (L6.1); without
+ * any of them the route renders the localized 404 page and fetches nothing.
  * The other permissions only decide which actions are offered — the API authorizes every request (and the
  * class scope and the read rules: what the caller may not see is answered like a missing item).
  */
@@ -34,6 +34,7 @@ async function requireContentAccess(): Promise<ContentAbilities> {
     userId: user.id,
     canReadContent: hasAnyContentPermission(user),
     canManageQuizzes: hasPermission(user, PERMISSIONS.quizManage),
+    canManageTests: hasPermission(user, PERMISSIONS.examManage),
     canAuthor: hasPermission(user, PERMISSIONS.contentAuthor),
     canReview: hasPermission(user, PERMISSIONS.contentReview),
     canWithdraw: hasPermission(user, PERMISSIONS.contentWithdraw),

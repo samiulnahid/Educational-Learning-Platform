@@ -343,3 +343,37 @@ export const seedQuiz = (
     createdBy?: string;
   },
 ) => call<{ id: string }>("POST", `/worlds/${encodeURIComponent(world)}/quizzes`, quiz);
+
+/**
+ * L6.1: a timed test of another administrator, like direct SQL. Published by default (its questions reserved and their
+ * published versions pinned; optionally a free preview), or a Draft waiting for review. The window defaults to one that
+ * opened a minute ago and closes in a day.
+ */
+export const seedTest = (
+  world: string,
+  test: {
+    anchorKind: "Class" | "Subject" | "Chapter" | "Topic" | "Subtopic";
+    anchorId: string;
+    classId: string;
+    translations: { languageCode: string; title: string; description?: string | null }[];
+    questionItemIds: string[];
+    durationMinutes?: number;
+    /** UTC instants (ISO 8601). */
+    opensAt?: string;
+    closesAt?: string;
+    maxAttempts?: number;
+    isPreview?: boolean;
+    status?: "Draft" | "Published";
+    /** Default: a stand-in administrator, never the signed-in user. */
+    createdBy?: string;
+    /** Finished attempts of other Students (counted by the admin view). */
+    attemptCount?: number;
+  },
+) => call<{ id: string }>("POST", `/worlds/${encodeURIComponent(world)}/tests`, test);
+
+/** L6.1: the passage of time — the test's window closes now (attempts in progress end), so results are released. */
+export const closeTestWindow = (world: string, testId: string) =>
+  call<void>(
+    "POST",
+    `/worlds/${encodeURIComponent(world)}/tests/${encodeURIComponent(testId)}/close`,
+  );

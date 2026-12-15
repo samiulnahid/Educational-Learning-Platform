@@ -30,7 +30,7 @@
 -- Every privilege below is one the API's code was shown to use (backend-architecture.md section 8.1.15 names the code
 -- paths). Grants are COLUMN-LEVEL: SELECT for every column a statement reads (including WHERE, RETURNING, ON CONFLICT
 -- and SET expressions, EXCLUDED references included, and every column of an entity EF Core loads whole), INSERT and
--- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly sixteen tables whose
+-- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly eighteen tables whose
 -- rows the API really deletes. No TRUNCATE, REFERENCES, TRIGGER, CREATE, sequence privilege, ownership, grant option
 -- or default privilege anywhere: a new table or column is never reachable by the API until it is granted explicitly.
 --
@@ -50,7 +50,7 @@
 --     functions, types and large objects are checked only in the target database (the one the script runs in);
 --   * one of the seven schemas or the granted tables missing, or not owned by lp_schema_owner; a granted column missing;
 --   * any privilege of lp_api beyond the set below, in any schema including hangfire and public (table-level grants
---     other than the sixteen DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
+--     other than the eighteen DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
 --   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the eleven approved OB-61 object
@@ -318,6 +318,36 @@ LANGUAGE sql IMMUTABLE AS $expected$
             'selected_option_ids', 'is_correct']),
         ('assessment', 'attempt_questions', 'INSERT', ARRAY['attempt_id', 'position', 'item_id', 'version_id', 'option_order']),
         ('assessment', 'attempt_questions', 'UPDATE', ARRAY['selected_option_ids', 'is_correct']),
+        -- L6.1 timed tests: created and edited while Draft (texts and questions replaced: deleted and inserted again),
+        -- pinned and published, unpublished without attempts, archived, designated as previews; never deleted. xmin is
+        -- the concurrency token. Question reservations are upserted (INSERT ... ON CONFLICT (item_id) DO UPDATE).
+        ('assessment', 'tests', 'SELECT', ARRAY['id', 'class_id', 'anchor_kind', 'subject_id', 'chapter_id', 'topic_id',
+            'subtopic_id', 'status', 'is_preview', 'duration_minutes', 'opens_at', 'closes_at', 'max_attempts', 'created_by',
+            'created_at', 'updated_at', 'published_at', 'published_by', 'archived_at', 'xmin']),
+        ('assessment', 'tests', 'INSERT', ARRAY['id', 'class_id', 'anchor_kind', 'subject_id', 'chapter_id', 'topic_id',
+            'subtopic_id', 'status', 'duration_minutes', 'opens_at', 'closes_at', 'max_attempts', 'created_by', 'created_at']),
+        ('assessment', 'tests', 'UPDATE', ARRAY['status', 'is_preview', 'duration_minutes', 'opens_at', 'closes_at',
+            'max_attempts', 'updated_at', 'published_at', 'published_by', 'archived_at']),
+        ('assessment', 'test_translations', 'SELECT', ARRAY['test_id', 'language_code', 'title', 'description']),
+        ('assessment', 'test_translations', 'INSERT', ARRAY['test_id', 'language_code', 'title', 'description']),
+        ('assessment', 'test_questions', 'SELECT', ARRAY['test_id', 'position', 'item_id', 'version_id']),
+        ('assessment', 'test_questions', 'INSERT', ARRAY['test_id', 'position', 'item_id']),
+        ('assessment', 'test_questions', 'UPDATE', ARRAY['version_id']),
+        ('assessment', 'reserved_questions', 'SELECT', ARRAY['item_id', 'is_reserved', 'changed_by', 'changed_at']),
+        ('assessment', 'reserved_questions', 'INSERT', ARRAY['item_id', 'is_reserved', 'changed_by', 'changed_at']),
+        ('assessment', 'reserved_questions', 'UPDATE', ARRAY['is_reserved', 'changed_by', 'changed_at']),
+        -- Test attempts: numbered per Student and test (INSERT ... ON CONFLICT DO NOTHING), locked FOR UPDATE, answers
+        -- saved until the server deadline, finished once (Submitted or Expired) and graded; never deleted.
+        ('assessment', 'test_attempts', 'SELECT', ARRAY['id', 'test_id', 'student_id', 'class_id', 'attempt_number', 'status',
+            'question_count', 'correct_count', 'started_at', 'deadline_at', 'finished_at']),
+        ('assessment', 'test_attempts', 'INSERT', ARRAY['id', 'test_id', 'student_id', 'class_id', 'attempt_number', 'status',
+            'question_count', 'started_at', 'deadline_at']),
+        ('assessment', 'test_attempts', 'UPDATE', ARRAY['status', 'correct_count', 'finished_at']),
+        ('assessment', 'test_attempt_answers', 'SELECT', ARRAY['attempt_id', 'position', 'test_id', 'question_position',
+            'version_id', 'option_order', 'selected_option_ids', 'is_correct']),
+        ('assessment', 'test_attempt_answers', 'INSERT', ARRAY['attempt_id', 'position', 'test_id', 'question_position',
+            'version_id', 'option_order']),
+        ('assessment', 'test_attempt_answers', 'UPDATE', ARRAY['selected_option_ids', 'is_correct']),
 
         -- The outbox: the API enqueues account-token emails and cancels superseded ones. It never reads a payload or the
         -- delivery columns (the Worker delivers); SELECT covers only what the cancel statement reads.
@@ -334,7 +364,7 @@ LANGUAGE sql IMMUTABLE AS $expanded$
       FROM pg_temp.lp_api_expected_groups() g CROSS JOIN LATERAL unnest(g.columns) AS c(column_name)
 $expanded$;
 
--- The only table-level privileges: DELETE on the sixteen tables whose rows the API really deletes.
+-- The only table-level privileges: DELETE on the eighteen tables whose rows the API really deletes.
 CREATE FUNCTION pg_temp.lp_api_expected_tables() RETURNS TABLE (schema_name text, table_name text, privilege text)
 LANGUAGE sql IMMUTABLE AS $tables$
     VALUES
@@ -350,6 +380,8 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('content', 'question_explanations', 'DELETE'),
         ('assessment', 'quiz_translations', 'DELETE'),    -- L5: a Draft quiz's texts and rules replaced (Drafts only)
         ('assessment', 'quiz_rules', 'DELETE'),
+        ('assessment', 'test_translations', 'DELETE'),    -- L6.1: a Draft test's texts and questions replaced (Drafts only)
+        ('assessment', 'test_questions', 'DELETE'),
         ('identity', 'user_class_access', 'DELETE'),      -- a staff class assignment removed
         ('identity', 'role_permissions', 'DELETE'),       -- a permission removed from a role
         ('identity', 'recovery_codes', 'DELETE'),         -- recovery codes regenerated or two-factor disabled

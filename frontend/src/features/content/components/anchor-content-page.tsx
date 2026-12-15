@@ -17,6 +17,7 @@ import { QuestionEditor } from "@/features/content/components/question-editor";
 import { TextNoteEditor } from "@/features/content/components/text-note-editor";
 import { emptyQuestionForm } from "@/features/content/question-form";
 import { AnchorQuizzes } from "@/features/quiz/components/anchor-quizzes";
+import { AnchorTests } from "@/features/test/components/anchor-tests";
 import { type ContentAbilities, contentErrorMessage, itemHref } from "@/features/content/labels";
 import { useContentItems, useCreateQuestion, useCreateTextNote } from "@/features/content/queries";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +30,8 @@ import { isApiError } from "@/lib/api/errors";
  * Admin › Learning content of one anchor (C0): the TextNotes and MCQ questions (L4) anchored to a class, subject,
  * chapter, topic or subtopic that the caller may see (the API applies the read rules and the class scope; an anchor
  * outside the scope is answered as not found), and — with `content.author` — forms for a new TextNote or question.
- * L5: the anchor's practice quizzes, for holders of `quiz.manage` or `content.preview`.
+ * L5: the anchor's practice quizzes, for holders of `quiz.manage` or `content.preview`. L6.1: its timed tests, for holders
+ * of `exam.manage` or `content.preview`.
  */
 export function AnchorContentPage(props: {
   anchorKind: AnchorKind;
@@ -47,10 +49,17 @@ export function AnchorContentPage(props: {
       ) : (
         <PageHeader
           title={t("anchor.title", { kind: t(`anchorKinds.${props.anchorKind}`) })}
-          description={t("anchor.quizOnlyDescription")}
+          description={t(
+            abilities.canManageTests
+              ? abilities.canManageQuizzes
+                ? "anchor.quizAndTestOnlyDescription"
+                : "anchor.testOnlyDescription"
+              : "anchor.quizOnlyDescription",
+          )}
         />
       )}
       {abilities.canManageQuizzes || abilities.canPreview ? <AnchorQuizzes {...props} /> : null}
+      {abilities.canManageTests || abilities.canPreview ? <AnchorTests {...props} /> : null}
     </div>
   );
 }

@@ -607,4 +607,142 @@
   <data name="assessment.attempt.questions_changed.detail" xml:space="preserve">
     <value>The quiz's questions changed while the attempt was starting. Try again.</value>
   </data>
+  <data name="assessment.test.not_found.title" xml:space="preserve">
+    <value>Test not found</value>
+  </data>
+  <data name="assessment.test.not_found.detail" xml:space="preserve">
+    <value>The test was not found.</value>
+  </data>
+  <data name="assessment.test.not_editable.title" xml:space="preserve">
+    <value>Test cannot be changed</value>
+  </data>
+  <data name="assessment.test.not_editable.detail" xml:space="preserve">
+    <value>Only a Draft test can be changed. Unpublish it first.</value>
+  </data>
+  <data name="assessment.test.invalid_transition.title" xml:space="preserve">
+    <value>Action not possible</value>
+  </data>
+  <data name="assessment.test.invalid_transition.detail" xml:space="preserve">
+    <value>This action is not possible in the test's current state.</value>
+  </data>
+  <data name="assessment.test.version_conflict.title" xml:space="preserve">
+    <value>Test changed</value>
+  </data>
+  <data name="assessment.test.version_conflict.detail" xml:space="preserve">
+    <value>The test was changed by someone else. Reload it and try again.</value>
+  </data>
+  <data name="assessment.test.title_required_language.title" xml:space="preserve">
+    <value>Title missing</value>
+  </data>
+  <data name="assessment.test.title_required_language.detail" xml:space="preserve">
+    <value>The test needs a title in the platform default language.</value>
+  </data>
+  <data name="assessment.test.archived.title" xml:space="preserve">
+    <value>Test archived</value>
+  </data>
+  <data name="assessment.test.archived.detail" xml:space="preserve">
+    <value>The test is archived.</value>
+  </data>
+  <data name="assessment.test.preview_not_published.title" xml:space="preserve">
+    <value>Not published</value>
+  </data>
+  <data name="assessment.test.preview_not_published.detail" xml:space="preserve">
+    <value>Only a published test can be a free preview.</value>
+  </data>
+  <data name="assessment.test.author_only.title" xml:space="preserve">
+    <value>Author only</value>
+  </data>
+  <data name="assessment.test.author_only.detail" xml:space="preserve">
+    <value>Only the test's author can edit its Draft.</value>
+  </data>
+  <data name="assessment.test.self_publish_forbidden.title" xml:space="preserve">
+    <value>Review required</value>
+  </data>
+  <data name="assessment.test.self_publish_forbidden.detail" xml:space="preserve">
+    <value>You cannot publish a test you created. Another administrator must review and publish it.</value>
+  </data>
+  <data name="assessment.test.question_invalid.title" xml:space="preserve">
+    <value>Invalid question</value>
+  </data>
+  <data name="assessment.test.question_invalid.detail" xml:space="preserve">
+    <value>Every question of a test must be an active MCQ question of the test's class.</value>
+  </data>
+  <data name="assessment.test.question_unavailable.title" xml:space="preserve">
+    <value>Question unavailable</value>
+  </data>
+  <data name="assessment.test.question_unavailable.detail" xml:space="preserve">
+    <value>A question of the test has no published version visible at or below the test's academic item.</value>
+  </data>
+  <data name="assessment.test.question_not_reserved.title" xml:space="preserve">
+    <value>Question not reserved</value>
+  </data>
+  <data name="assessment.test.question_not_reserved.detail" xml:space="preserve">
+    <value>Every question of a test must be reserved for tests before it is published.</value>
+  </data>
+  <data name="assessment.test.window_passed.title" xml:space="preserve">
+    <value>Window closed</value>
+  </data>
+  <data name="assessment.test.window_passed.detail" xml:space="preserve">
+    <value>The test's availability window has already closed. Change the schedule first.</value>
+  </data>
+  <data name="assessment.test.has_attempts.title" xml:space="preserve">
+    <value>Test already taken</value>
+  </data>
+  <data name="assessment.test.has_attempts.detail" xml:space="preserve">
+    <value>Students have already taken this test, so it cannot return to Draft. Archive it instead.</value>
+  </data>
+  <data name="assessment.test.not_open.title" xml:space="preserve">
+    <value>Test not open yet</value>
+  </data>
+  <data name="assessment.test.not_open.detail" xml:space="preserve">
+    <value>This test has not opened yet.</value>
+  </data>
+  <data name="assessment.test.closed.title" xml:space="preserve">
+    <value>Test closed</value>
+  </data>
+  <data name="assessment.test.closed.detail" xml:space="preserve">
+    <value>This test has closed.</value>
+  </data>
+  <data name="assessment.test.attempt_limit_reached.title" xml:space="preserve">
+    <value>No attempts left</value>
+  </data>
+  <data name="assessment.test.attempt_limit_reached.detail" xml:space="preserve">
+    <value>You have used every attempt allowed for this test.</value>
+  </data>
+  <data name="assessment.test.questions_changed.title" xml:space="preserve">
+    <value>Test unavailable</value>
+  </data>
+  <data name="assessment.test.questions_changed.detail" xml:space="preserve">
+    <value>A question of this test was withdrawn or corrected, so the test cannot be started now.</value>
+  </data>
+  <data name="assessment.test_attempt.not_found.title" xml:space="preserve">
+    <value>Attempt not found</value>
+  </data>
+  <data name="assessment.test_attempt.not_found.detail" xml:space="preserve">
+    <value>The test attempt was not found.</value>
+  </data>
+  <data name="assessment.test_attempt.finished.title" xml:space="preserve">
+    <value>Attempt finished</value>
+  </data>
+  <data name="assessment.test_attempt.finished.detail" xml:space="preserve">
+    <value>This attempt has already finished.</value>
+  </data>
+  <data name="assessment.test_attempt.invalid_answer.title" xml:space="preserve">
+    <value>Invalid answer</value>
+  </data>
+  <data name="assessment.test_attempt.invalid_answer.detail" xml:space="preserve">
+    <value>The answer names a question or an option that is not part of this attempt.</value>
+  </data>
+  <data name="assessment.reservation.not_a_question.title" xml:space="preserve">
+    <value>Not a question</value>
+  </data>
+  <data name="assessment.reservation.not_a_question.detail" xml:space="preserve">
+    <value>Only MCQ questions can be reserved for tests.</value>
+  </data>
+  <data name="assessment.reservation.in_use.title" xml:space="preserve">
+    <value>Question in use</value>
+  </data>
+  <data name="assessment.reservation.in_use.detail" xml:space="preserve">
+    <value>The question is used by a published test whose window has not closed, so it stays reserved.</value>
+  </data>
 </root>

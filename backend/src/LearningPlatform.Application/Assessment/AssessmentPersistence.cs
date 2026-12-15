@@ -49,7 +49,7 @@ public interface IQuizReadQueries
     /// <summary>
     /// The question pool of a quiz anchor (OB-42): every Active McqQuestion item of the class anchored at or below the
     /// anchor whose pointer names its Published version and whose own anchor chain is visible now (every node
-    /// Published, not deleted, edition Active). Ids and difficulty only.
+    /// Published, not deleted, edition Active), except the questions reserved for tests (L6.1). Ids and difficulty only.
     /// </summary>
     Task<IReadOnlyList<PoolQuestion>> GetPoolAsync(Guid classId, ContentAnchorKind anchorKind, Guid anchorId, CancellationToken cancellationToken = default);
 }
