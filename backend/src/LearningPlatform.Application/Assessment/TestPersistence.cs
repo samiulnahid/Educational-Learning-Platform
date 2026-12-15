@@ -122,6 +122,12 @@ public interface ITestAttemptReadQueries
 
     /// <summary>For each test: how many attempts the Student made, the InProgress one and the latest finished one.</summary>
     Task<IReadOnlyDictionary<Guid, StudentTestState>> GetStatesAsync(Guid studentId, IReadOnlyCollection<Guid> testIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The Student's InProgress attempts whose deadline has passed, on any test: also an archived test, one below a hidden
+    /// anchor or one of a class the Student no longer has access to.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> GetExpiredInProgressAsync(Guid studentId, DateTimeOffset now, CancellationToken cancellationToken = default);
 }
 
 public sealed record TestSettings(int DurationMinutes, DateTimeOffset OpensAt, DateTimeOffset ClosesAt, int MaxAttempts);

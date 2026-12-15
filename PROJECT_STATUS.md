@@ -426,6 +426,8 @@ Approved 2026-12-15 with owner decisions (`docs/modules/content-governance.md` Â
   - a fixed question set, with exact `(item_id, version_id)` pins at publication;
   - per-Student random question and option order;
   - server time authority: deadline = min(start + duration, close), no grace period;
+  - an attempt whose test is archived, hidden or locked, or whose class access was revoked, is refused until its
+    original deadline, then finished as `Expired` with its saved answers (PR #15 review fix M1);
   - attempts 1â€“10 (default 1);
   - results, key and explanations only after the window closes;
   - marking: 1 mark per question, all-or-nothing, no negative marking;
@@ -465,7 +467,9 @@ Approved 2026-12-15 with owner decisions (`docs/modules/content-governance.md` Â
 - **Known risks:**
   - **Reservation race:** a quiz attempt that started just before a reservation keeps the question.
   - **Earlier exposure:** questions that were practised before being reserved may be known to Students.
-  - **No autosave rate limit:** autosave has no limit beyond the global rate limits.
+  - **No autosave rate limit:** autosave currently has no dedicated rate limit. The existing named rate-limit
+    policies (sign-in, CSRF, token refresh and similar) protect only their own endpoints, not authenticated endpoints
+    in general. A platform-wide per-user rate limiter is a follow-up requirement before public launch.
   - **No Worker finalization:** expired attempts are finalized lazily, never by a Worker job.
   - **`lp_api` triggers untested:** no trigger test runs under the `lp_api` role for L6.1.
   - **`exam.grade` has no effect yet.**

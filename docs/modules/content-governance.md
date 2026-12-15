@@ -367,7 +367,15 @@ Nothing is deleted or truncated.
 - Pinned versions must still be the published ones (`409 assessment.test.questions_changed`).
 
 **Lazy finalization:** an attempt past its deadline is finished as `Expired`, with its saved answers, when it is next
-read, listed, answered or started. No Worker job does this yet.
+read, listed, answered or started. No Worker job does this yet. Every Student list (`GET /me/tests`) first finishes all
+of the Student's expired attempts, on any test.
+
+**Attempts of a test that can no longer be taken** (archived, anchor hidden, locked, or the Student's class access
+revoked): no new status and no early termination. Before its deadline the attempt is refused as before (404, or 403
+when locked); no answer is taken and no time is added. Once its original deadline has passed, a request for it (or any
+Student list) first finishes it as `Expired` at that deadline, graded once from its saved answers (idempotent under the
+row lock, audited as `test_attempt_expired`). It is then read as a finished attempt: results only after the window
+closes; outside the approved classes it stays 404. Nothing is deleted.
 
 **Audit:** 12 actions: test lifecycle and preview, `question_reserved` and `question_released`,
 `test_attempt_started`, `test_attempt_submitted` and `test_attempt_expired`. Entity types: `test`, `test_attempt` and
@@ -400,7 +408,9 @@ deletes the `exam.*` grants before their eligibility and permission rows, and dr
 **Known risks and limitations:**
 - **Reservation race:** a quiz attempt that started just before a reservation keeps the question.
 - **Earlier exposure:** questions that were practised before being reserved may be known to Students.
-- **No autosave rate limit:** autosave has no limit beyond the global rate limits.
+- **No autosave rate limit:** autosave currently has no dedicated rate limit. The existing named rate-limit
+  policies (sign-in, CSRF, token refresh and similar) protect only their own endpoints, not authenticated endpoints in
+  general. A platform-wide per-user rate limiter is a follow-up requirement before public launch.
 - **No Worker finalization:** expired attempts are finalized lazily, never by a Worker job.
 - **`lp_api` triggers untested:** no trigger test runs under the `lp_api` role for L6.1.
 - **`exam.grade` has no effect yet:** it is for L6.3.

@@ -121,6 +121,13 @@ internal sealed class TestAttemptReadQueries(AppDbContext db) : ITestAttemptRead
                 return new StudentTestState(mine.Length, open?.Id, open?.DeadlineAt, last?.Id, last?.CorrectCount, last?.QuestionCount, last?.FinishedAt);
             });
     }
+
+    public async Task<IReadOnlyList<Guid>> GetExpiredInProgressAsync(Guid studentId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        await db.Set<TestAttempt>().AsNoTracking()
+            .Where(attempt => attempt.StudentId == studentId && attempt.Status == TestAttemptStatus.InProgress && attempt.DeadlineAt <= now)
+            .OrderBy(attempt => attempt.Id)
+            .Select(attempt => attempt.Id)
+            .ToListAsync(cancellationToken);
 }
 
 internal static class TestAttemptReads

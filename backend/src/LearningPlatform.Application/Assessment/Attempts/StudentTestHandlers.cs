@@ -67,21 +67,13 @@ public sealed class StudentTestHandlers(
         var languages = await LanguagesAsync(cancellationToken);
         var (rows, total) = await tests.ListAsync(anchorKind, anchorId, publishedOnly: true, request.Page, request.PageSize, cancellationToken);
         var ids = rows.Select(row => row.Id).ToArray();
+
+        // Every attempt of this Student past its deadline is finished first, with its saved answers, so the counts and
+        // results below are final. Any test: an archived one, one below a hidden anchor or of a class whose access was
+        // revoked is never listed here, and its attempt would otherwise stay InProgress until it is opened again.
+        await FinishExpiredAttemptsAsync(cancellationToken);
         var states = await attemptReads.GetStatesAsync(StudentId, ids, cancellationToken);
-
-        // Attempts past their deadline are finished first, so the counts and results below are final.
         var now = timeProvider.GetUtcNow();
-        var expired = states.Values.Where(state => state.InProgressAttemptId is not null && !TestSchedule.IsBeforeDeadline(state.InProgressDeadlineAt!.Value, now)).ToArray();
-        if (expired.Length > 0)
-        {
-            foreach (var state in expired)
-            {
-                await FinishExpiredAsync(state.InProgressAttemptId!.Value, cancellationToken);
-            }
-
-            states = await attemptReads.GetStatesAsync(StudentId, ids, cancellationToken);
-            now = timeProvider.GetUtcNow();
-        }
 
         return new PagedResponse<StudentTestResponse>(
             rows.Select(row => ToResponse(row, StudentContentHandlers.AccessOf(subscribed, row.IsPreview), languages, states.GetValueOrDefault(row.Id), now)).ToArray(),
@@ -192,6 +184,8 @@ public sealed class StudentTestHandlers(
     /// <summary>
     /// One of the Student's attempts (finished first when its deadline has passed). An InProgress attempt needs the same
     /// access as starting; a finished one only the approved class (the Student's own results, released after the window).
+    /// An attempt of a test that can no longer be taken (archived, hidden, locked) is refused until its deadline and then
+    /// read as finished with its saved answers.
     /// </summary>
     public async Task<Result<StudentTestAttemptResponse>> GetAttemptAsync(Guid attemptId, CancellationToken cancellationToken = default)
     {
@@ -314,12 +308,25 @@ public sealed class StudentTestHandlers(
     /// <summary>
     /// The Student's own attempt: not theirs or outside the approved classes is not found; an InProgress attempt also needs
     /// the test to be takeable (published, visible, not locked).
+    /// <para>
+    /// An attempt is never left InProgress past its deadline because it was refused: before a refusal (class access
+    /// revoked, the test archived, its anchor hidden, its entitlement gone) an attempt whose deadline has passed is
+    /// finished with its saved answers (Expired at its deadline; idempotent under the row lock; audited). Before its
+    /// deadline nothing changes: the refusal stands, no answer is taken and the attempt ends at its original deadline
+    /// (never more time). A finished attempt of an approved class is then read under the usual release rule; outside
+    /// the approved classes it stays not found.
+    /// </para>
     /// </summary>
     private async Task<Result<TestAttemptRow>> OwnAttemptAsync(Guid attemptId, CancellationToken cancellationToken)
     {
-        if (await attemptReads.GetAsync(attemptId, StudentId, cancellationToken) is not { } attempt
-            || !(await studentScope.GetApprovedClassIdsAsync(cancellationToken)).Contains(attempt.ClassId))
+        if (await attemptReads.GetAsync(attemptId, StudentId, cancellationToken) is not { } attempt)
         {
+            return AssessmentErrors.TestAttemptNotFound;
+        }
+
+        if (!(await studentScope.GetApprovedClassIdsAsync(cancellationToken)).Contains(attempt.ClassId))
+        {
+            await FinishIfExpiredAsync(attempt, cancellationToken);
             return AssessmentErrors.TestAttemptNotFound;
         }
 
@@ -328,11 +335,37 @@ public sealed class StudentTestHandlers(
             var test = await AccessibleTestAsync(attempt.TestId, cancellationToken);
             if (test.IsFailure)
             {
+                if (await FinishIfExpiredAsync(attempt, cancellationToken) is { } finished)
+                {
+                    return finished;
+                }
+
                 return test.Error == AssessmentErrors.TestNotFound ? AssessmentErrors.TestAttemptNotFound : test.Error!;
             }
         }
 
         return attempt;
+    }
+
+    /// <summary>The attempt finished (and read again) when it is InProgress past its deadline; otherwise null and nothing changes.</summary>
+    private async Task<TestAttemptRow?> FinishIfExpiredAsync(TestAttemptRow attempt, CancellationToken cancellationToken)
+    {
+        if (attempt.Status != TestAttemptStatus.InProgress || TestSchedule.IsBeforeDeadline(attempt.DeadlineAt, timeProvider.GetUtcNow()))
+        {
+            return null;
+        }
+
+        await FinishExpiredAsync(attempt.Id, cancellationToken);
+        return await attemptReads.GetAsync(attempt.Id, StudentId, cancellationToken);
+    }
+
+    /// <summary>Finishes every InProgress attempt of the Student whose deadline has passed, on any test, each in its own transaction.</summary>
+    private async Task FinishExpiredAttemptsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var attemptId in await attemptReads.GetExpiredInProgressAsync(StudentId, timeProvider.GetUtcNow(), cancellationToken))
+        {
+            await FinishExpiredAsync(attemptId, cancellationToken);
+        }
     }
 
     /// <summary>The test when the Student may take it: 404 outside scope or not visible, 403 when locked.</summary>

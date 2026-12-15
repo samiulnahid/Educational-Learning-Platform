@@ -357,6 +357,136 @@ public sealed class TestApiTests(TimedTestApiFactory factory) : IClassFixture<Ti
     }
 
     [Fact]
+    public async Task ArchivedTest_InProgressAttempt_RefusedUntilItsDeadline_ThenFinishedOnceWithItsSavedAnswers_ResultsOnlyAfterTheWindow()
+    {
+        var (author, reviewer, subject, questions) = await SetupAsync(Class6, 2);
+        var test = await PreviewAsync(author, await PublishAsync(author, reviewer, subject, questions, duration: 5, closes: Now.AddMinutes(10)));
+        var student = await _kit.StudentAsync(Class6);
+        var attempt = await StartWithOneRightAnswerAsync(student, test.Id, questions);
+        Assert.Equal(HttpStatusCode.OK, (await ActionAsync(author, test, "archive")).StatusCode);
+
+        // Before the deadline: no longer continued (no answer taken, no extra time), and nothing is discarded.
+        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Get, $"{Mine}/test-attempts/{attempt.Id}", student), HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        await AssertProblemAsync(await SaveRawAsync(student, attempt.Id, attempt.Questions[1].Position, [attempt.Questions[1].Options[0].Id]),
+            HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        await AssertProblemAsync(await SubmitRawAsync(student, attempt.Id), HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        Assert.Equal("InProgress", Api.Db.Single($"SELECT status FROM assessment.test_attempts WHERE id = '{attempt.Id}'"));
+        Assert.Equal("1", Api.Db.Single($"SELECT count(*) FROM assessment.test_attempt_answers WHERE attempt_id = '{attempt.Id}' AND selected_option_ids IS NOT NULL"));
+
+        // Past the deadline, concurrent reads finish it exactly once: Expired at its original deadline, graded from the
+        // saved answers, and nothing about the questions or the score before the window closes.
+        factory.Clock.Advance(TimeSpan.FromMinutes(6));
+        var reads = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Api.SendAsync(HttpMethod.Get, $"{Mine}/test-attempts/{attempt.Id}", student)));
+        foreach (var response in reads)
+        {
+            var read = await ReadAsync<StudentTestAttemptResponse>(response);
+            Assert.Equal(("Expired", (DateTimeOffset?)attempt.DeadlineAt, false, (int?)null), (read.Status, read.FinishedAt, read.ResultsReleased, read.CorrectCount));
+            Assert.Empty(read.Questions);
+        }
+
+        AssertFinishedWithOneRightAnswer(attempt.Id);
+        await AssertProblemAsync(await SaveRawAsync(student, attempt.Id, attempt.Questions[1].Position, [attempt.Questions[1].Options[0].Id]),
+            HttpStatusCode.Conflict, AssessmentErrorCodes.TestAttemptFinished);
+        await AssertProblemAsync(await SubmitRawAsync(student, attempt.Id), HttpStatusCode.Conflict, AssessmentErrorCodes.TestAttemptFinished);
+        AssertFinishedWithOneRightAnswer(attempt.Id);
+
+        // After the window closes: the result is released as for any finished attempt.
+        factory.Clock.Advance(TimeSpan.FromMinutes(5));
+        var released = await ReadAsync<StudentTestAttemptResponse>(await Api.SendAsync(HttpMethod.Get, $"{Mine}/test-attempts/{attempt.Id}", student));
+        Assert.Equal(("Expired", true, (int?)1, 2), (released.Status, released.ResultsReleased, released.CorrectCount, released.Questions.Count));
+        Assert.Single(released.Questions, question => question.IsCorrect == true);
+    }
+
+    [Fact]
+    public async Task HiddenAnchor_InProgressAttempt_RefusedUntilItsDeadline_ThenReadAsFinishedWithItsSavedAnswers()
+    {
+        var (author, reviewer, subject, questions) = await SetupAsync(Class6, 2);
+        var test = await PreviewAsync(author, await PublishAsync(author, reviewer, subject, questions, duration: 5, closes: Now.AddMinutes(10)));
+        var student = await _kit.StudentAsync(Class6);
+        var attempt = await StartWithOneRightAnswerAsync(student, test.Id, questions);
+        Api.Db.Execute($"UPDATE academic.subjects SET status = 'Draft', published_at = NULL WHERE id = '{subject}'");
+
+        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Get, $"{Mine}/test-attempts/{attempt.Id}", student), HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        await AssertProblemAsync(await SubmitRawAsync(student, attempt.Id), HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        Assert.Equal("InProgress", Api.Db.Single($"SELECT status FROM assessment.test_attempts WHERE id = '{attempt.Id}'"));
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(6));
+        // A late submit finishes it with the saved answers and is refused as finished (no answer taken after the deadline).
+        await AssertProblemAsync(await SubmitRawAsync(student, attempt.Id), HttpStatusCode.Conflict, AssessmentErrorCodes.TestAttemptFinished);
+        var finished = await ReadAsync<StudentTestAttemptResponse>(await Api.SendAsync(HttpMethod.Get, $"{Mine}/test-attempts/{attempt.Id}", student));
+        Assert.Equal(("Expired", (DateTimeOffset?)attempt.DeadlineAt, false, (int?)null), (finished.Status, finished.FinishedAt, finished.ResultsReleased, finished.CorrectCount));
+        Assert.Empty(finished.Questions);
+        AssertFinishedWithOneRightAnswer(attempt.Id);
+    }
+
+    [Fact]
+    public async Task RevokedClassAccess_AttemptStaysNotFound_ButIsFinishedAtItsDeadline_AndAnotherStudentNeverFinishesIt()
+    {
+        var (author, reviewer, subject, questions) = await SetupAsync(Class9, 2);
+        var test = await PreviewAsync(author, await PublishAsync(author, reviewer, subject, questions, duration: 5, closes: Now.AddMinutes(10)));
+        var student = await _kit.StudentAsync(Class6, Class9);
+        var other = await _kit.StudentAsync(Class9);
+        var attempt = await StartWithOneRightAnswerAsync(student, test.Id, questions);
+        var swept = await StartWithOneRightAnswerAsync(student, (await PreviewAsync(author,
+            await PublishAsync(author, reviewer, subject, questions, title: "Second", duration: 5, closes: Now.AddMinutes(10)))).Id, questions);
+        TestClassAccess.Revoke(Api.Db, student.UserId, author.UserId, Class9);
+
+        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Get, $"{Mine}/test-attempts/{attempt.Id}", student), HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        factory.Clock.Advance(TimeSpan.FromMinutes(6));
+
+        // Another Student's request never reaches the attempt, nor changes it.
+        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Get, $"{Mine}/test-attempts/{attempt.Id}", other), HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        await AssertProblemAsync(await SubmitRawAsync(other, attempt.Id), HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        Assert.Equal("InProgress", Api.Db.Single($"SELECT status FROM assessment.test_attempts WHERE id = '{attempt.Id}'"));
+
+        // The owner's request: still not found outside the approved classes, but the attempt is finished with its saved answers.
+        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Get, $"{Mine}/test-attempts/{attempt.Id}", student), HttpStatusCode.NotFound, AssessmentErrorCodes.TestAttemptNotFound);
+        AssertFinishedWithOneRightAnswer(attempt.Id);
+
+        // Any list of the Student finishes the rest of their expired attempts, also of a class they no longer have.
+        Assert.Equal("InProgress", Api.Db.Single($"SELECT status FROM assessment.test_attempts WHERE id = '{swept.Id}'"));
+        await ListAsync(student, _kit.PublishedSubject(Class6));
+        AssertFinishedWithOneRightAnswer(swept.Id);
+    }
+
+    [Fact]
+    public async Task StudentList_FinishesExpiredAttemptsOfAnArchivedTest()
+    {
+        var (author, reviewer, subject, questions) = await SetupAsync(Class6, 2);
+        var test = await PreviewAsync(author, await PublishAsync(author, reviewer, subject, questions, duration: 5, closes: Now.AddMinutes(10)));
+        var student = await _kit.StudentAsync(Class6);
+        var attempt = await StartWithOneRightAnswerAsync(student, test.Id, questions);
+        Assert.Equal(HttpStatusCode.OK, (await ActionAsync(author, test, "archive")).StatusCode);
+
+        await ListAsync(student, subject);
+        Assert.Equal("InProgress", Api.Db.Single($"SELECT status FROM assessment.test_attempts WHERE id = '{attempt.Id}'"));
+        factory.Clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.Empty((await ListAsync(student, subject)).Items);
+        AssertFinishedWithOneRightAnswer(attempt.Id);
+    }
+
+    /// <summary>Starts an attempt and saves the right answer to its first question only.</summary>
+    private async Task<StudentTestAttemptResponse> StartWithOneRightAnswerAsync(TestSessions.SignedIn student, Guid testId, IEnumerable<ContentItemDetailResponse> questions)
+    {
+        var attempt = await StartAsync(student, testId);
+        var key = Keys(questions);
+        var first = attempt.Questions[0];
+        await Save(student, attempt.Id, first.Position, first.Options.Where(option => key.Contains(option.Id)).Select(option => option.Id).ToList());
+        return attempt;
+    }
+
+    /// <summary>Expired at its deadline, the saved answer kept and graded (1 of 2 right), audited once as started then expired.</summary>
+    private void AssertFinishedWithOneRightAnswer(Guid attemptId)
+    {
+        Assert.Equal("Expired|true|1", Api.Db.Single(
+            $"SELECT status || '|' || (finished_at = deadline_at) || '|' || correct_count FROM assessment.test_attempts WHERE id = '{attemptId}'"));
+        Assert.Equal("1|1", Api.Db.Single(
+            $"SELECT count(*) FILTER (WHERE selected_option_ids IS NOT NULL) || '|' || count(*) FILTER (WHERE is_correct) FROM assessment.test_attempt_answers WHERE attempt_id = '{attemptId}'"));
+        Assert.Equal(["assessment.test_attempt_started", "assessment.test_attempt_expired"],
+            Api.Db.Column($"SELECT action FROM audit.audit_logs WHERE entity_type = 'test_attempt' AND entity_id = '{attemptId}' ORDER BY occurred_at, id"));
+    }
+
+    [Fact]
     public async Task PinnedVersions_AreNeverReplaced_ACorrectedQuestionBlocksNewStarts_ExistingAttemptsKeepTheirVersion()
     {
         var (author, reviewer, subject, questions) = await SetupAsync(Class6, 1);
