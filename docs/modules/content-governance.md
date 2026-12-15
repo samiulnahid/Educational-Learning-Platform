@@ -321,7 +321,11 @@ form PostgreSQL deparses, so the G3 backup verifier's manifest matches after res
 (`fk_role_permissions_permission_role_eligibility` is RESTRICT), so rolling it back fails once `content.preview` has
 been granted. It needs a separately approved one-line fix (delete the grants first) and a rollback test with a grant.
 
-## 10. L6.1 Timed and Scheduled MCQ Tests (implemented and verified 2026-12-15 on `feature/l6-1-timed-tests`; not committed)
+## 10. L6.1 Timed and Scheduled MCQ Tests (implemented 2026-12-15; merged into `main` by PR #15 at `7be6a6f`)
+
+**Status:** merged on 2026-12-15 (merge commit `7be6a6f`; commits `17f8076` and the review follow-up `0535a84`). Not
+deployed: the migration below is NOT applied to any persistent database, and `grant-m1-api.PROPOSED.sql` remains a
+proposal, NOT deployed.
 
 **Owner decisions (2026-12-15):**
 - **Questions:** a fixed question set. Each question's exact `(item_id, version_id)` is pinned at publication.
