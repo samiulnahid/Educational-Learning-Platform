@@ -37,6 +37,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string ContentPreviewMigration = "20261214065352_Content_Preview";
     private const string QuestionBankMigration = "20261214093204_Assessment_QuestionBank";
     private const string TestsMigration = "20261214193351_Assessment_Tests";
+    private const string CqQuestionsMigration = "20261215035605_Content_CqQuestions";
 
     private const string HasPasswordIsGenerated =
         "SELECT 1 FROM pg_attribute WHERE attrelid = 'identity.users'::regclass AND attname = 'has_password' AND attgenerated = 's' AND attnotnull";
@@ -52,7 +53,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration, TestsMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration, TestsMigration, CqQuestionsMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -101,7 +102,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["18"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["19"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
         Assert.True(await ExistsAsync(HasPasswordIsGenerated, target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'notification' AND table_name = 'outbox_messages' AND column_name = 'claim_id' AND is_nullable = 'YES'",
@@ -119,7 +120,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
             "SELECT 1 FROM pg_constraint WHERE conname = 'fk_student_profiles_student_class_access_primary_class' AND condeferrable AND condeferred",
             target));
         Assert.Equal(["12"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility", target));
-        Assert.Equal(["10"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'", target));
+        Assert.Equal(["13"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'", target));
         Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'assessment'", target));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_trigger WHERE tgname = 'trg_versions_consistency' AND tgdeferrable AND tginitdeferred", target));
         Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'academic'", target));
@@ -232,6 +233,34 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.True(await ExistsAsync(tables));
         Assert.True(await ExistsAsync(permissions));
         Assert.True(await ExistsAsync(practiceRefusesReserved));
+    }
+
+    [Fact]
+    public async Task CqQuestions_RollBackToTheMcqOnlyRules_WithoutTheirTablesOrTriggers_AndCanBeReapplied()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
+        const string tables =
+            "SELECT 1 WHERE to_regclass('content.cq_parts') IS NOT NULL AND to_regclass('content.cq_part_prompts') IS NOT NULL " +
+            "AND to_regclass('content.cq_part_answers') IS NOT NULL";
+        const string cqType = "SELECT 1 FROM pg_constraint WHERE conname = 'ck_items_content_type' AND pg_get_constraintdef(oid) LIKE '%CqQuestion%'";
+        const string detailsForCq = "SELECT 1 FROM pg_proc WHERE proname = 'question_rows_require_draft' AND prosrc LIKE '%CqQuestion%'";
+        const string cqFunctions = "SELECT 1 FROM pg_proc WHERE proname IN ('cq_rows_require_draft', 'versions_cq_question_complete')";
+
+        await migrator.MigrateAsync(TestsMigration);
+
+        Assert.False(await ExistsAsync("SELECT 1 WHERE to_regclass('content.cq_parts') IS NOT NULL OR to_regclass('content.cq_part_answers') IS NOT NULL"));
+        Assert.False(await ExistsAsync(cqType));
+        Assert.False(await ExistsAsync(detailsForCq));
+        Assert.True(await ExistsAsync("SELECT 1 FROM pg_proc WHERE proname = 'question_rows_require_draft' AND prosrc LIKE '%McqQuestion items only%'"));
+        Assert.False(await ExistsAsync(cqFunctions));
+
+        await migrator.MigrateAsync();
+
+        Assert.True(await ExistsAsync(tables));
+        Assert.True(await ExistsAsync(cqType));
+        Assert.True(await ExistsAsync(detailsForCq));
+        Assert.True(await ExistsAsync(cqFunctions));
     }
 
     private async Task<bool> ExistsAsync(string sql, string? connectionString = null) =>

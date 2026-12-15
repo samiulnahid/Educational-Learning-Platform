@@ -24,8 +24,8 @@ const versionState = z.enum([
 
 const itemSummarySchema = z.object({
   id: z.string().min(1),
-  // L4: a question is a content item too (its label is the title); every other type is refused.
-  contentType: z.enum(["TextNote", "McqQuestion"]),
+  // L4/L6.2: a question is a content item too (its label is the title); every other type is refused.
+  contentType: z.enum(["TextNote", "McqQuestion", "CqQuestion"]),
   anchorKind,
   anchorId: z.string().min(1),
   classId: z.string().min(1),
@@ -66,6 +66,23 @@ const questionSchema = z.object({
     }),
   ),
   explanations: z.array(questionTextSchema),
+});
+
+/** L6.2: the CQ of a version (admin only: it carries the model answers and marking guides). */
+const cqQuestionSchema = z.object({
+  difficulty: z.enum(["Easy", "Medium", "Hard"]),
+  tags: z.array(z.string()),
+  totalMarks: z.number().int().min(0),
+  parts: z.array(
+    z.object({
+      id: z.string().min(1),
+      position: z.number().int().min(1),
+      marks: z.number().int().min(1),
+      prompts: z.array(questionTextSchema),
+      modelAnswers: z.array(questionTextSchema),
+      markingGuides: z.array(questionTextSchema),
+    }),
+  ),
 });
 
 const versionSchema = z.object({
@@ -109,6 +126,8 @@ const versionSchema = z.object({
   assets: z.array(assetSchema).default([]),
   // L4: the question of an McqQuestion version (null for a TextNote, and for a version whose text is not sent).
   question: questionSchema.nullable().optional(),
+  // L6.2: the CQ of a CqQuestion version (null otherwise, and for a version whose text is not sent).
+  cqQuestion: cqQuestionSchema.nullable().optional(),
 });
 
 const itemDetailSchema = z.object({ item: itemSummarySchema, versions: z.array(versionSchema) });
@@ -128,6 +147,7 @@ export type ContentItemPage = z.infer<typeof itemPageSchema>;
 
 export type ContentAsset = z.infer<typeof assetSchema>;
 export type McqQuestion = z.infer<typeof questionSchema>;
+export type CqQuestion = z.infer<typeof cqQuestionSchema>;
 
 const duplicatesSchema = z.array(
   z.object({ itemId: z.string().min(1), title: nullableString, languageCode: z.string().min(1) }),

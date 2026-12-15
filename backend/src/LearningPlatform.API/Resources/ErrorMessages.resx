@@ -511,6 +511,12 @@
   <data name="content.question.incomplete.detail" xml:space="preserve">
     <value>The question needs two to eight options, at least one correct option, and every option text in the platform default language.</value>
   </data>
+  <data name="content.cq_question.incomplete.title" xml:space="preserve">
+    <value>CQ incomplete</value>
+  </data>
+  <data name="content.cq_question.incomplete.detail" xml:space="preserve">
+    <value>The CQ needs one to ten sub-questions, each with marks from 1 to 20 and a prompt and a model answer in the platform default language.</value>
+  </data>
   <data name="content.preview.not_supported.title" xml:space="preserve">
     <value>Preview not available</value>
   </data>

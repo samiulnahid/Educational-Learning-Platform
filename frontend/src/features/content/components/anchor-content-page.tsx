@@ -13,13 +13,20 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { AnchorKind } from "@/features/content/api";
 import { ItemStatusBadge, PreviewBadge } from "@/features/content/components/badges";
+import { CqQuestionEditor } from "@/features/content/components/cq-question-editor";
 import { QuestionEditor } from "@/features/content/components/question-editor";
 import { TextNoteEditor } from "@/features/content/components/text-note-editor";
 import { emptyQuestionForm } from "@/features/content/question-form";
+import { emptyCqForm } from "@/features/content/cq-question-form";
 import { AnchorQuizzes } from "@/features/quiz/components/anchor-quizzes";
 import { AnchorTests } from "@/features/test/components/anchor-tests";
 import { type ContentAbilities, contentErrorMessage, itemHref } from "@/features/content/labels";
-import { useContentItems, useCreateQuestion, useCreateTextNote } from "@/features/content/queries";
+import {
+  useContentItems,
+  useCreateCqQuestion,
+  useCreateQuestion,
+  useCreateTextNote,
+} from "@/features/content/queries";
 import { Badge } from "@/components/ui/badge";
 import type { Locale } from "@/i18n/locales";
 import { localizeHref } from "@/i18n/paths";
@@ -27,9 +34,9 @@ import { formatDate } from "@/lib/format";
 import { isApiError } from "@/lib/api/errors";
 
 /**
- * Admin › Learning content of one anchor (C0): the TextNotes and MCQ questions (L4) anchored to a class, subject,
+ * Admin › Learning content of one anchor (C0): the TextNotes, MCQ questions (L4) and CQs (L6.2) anchored to a class, subject,
  * chapter, topic or subtopic that the caller may see (the API applies the read rules and the class scope; an anchor
- * outside the scope is answered as not found), and — with `content.author` — forms for a new TextNote or question.
+ * outside the scope is answered as not found), and — with `content.author` — forms for a new TextNote, MCQ or CQ.
  * L5: the anchor's practice quizzes, for holders of `quiz.manage` or `content.preview`. L6.1: its timed tests, for holders
  * of `exam.manage` or `content.preview`.
  */
@@ -82,11 +89,16 @@ function AnchorItems({
   const locale = useLocale() as Locale;
   const router = useRouter();
   const [page, setPage] = useState(1);
-  const [creating, setCreating] = useState<"note" | "question">();
+  const [creating, setCreating] = useState<"note" | "question" | "cq">();
   const [error, setError] = useState<string>();
   const items = useContentItems(anchorKind, anchorId, page);
   const create = useCreateTextNote();
   const createQuestion = useCreateQuestion();
+  const createCq = useCreateCqQuestion();
+  const ordered = [
+    defaultLanguage,
+    ...languages.filter((language) => language !== defaultLanguage),
+  ];
   const kindLabel = t(`anchorKinds.${anchorKind}`);
 
   if (items.isError && !items.data) {
@@ -126,6 +138,14 @@ function AnchorItems({
               >
                 {t("anchor.newQuestion")}
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreating("cq")}
+                className="focus-visible:ring-ring"
+              >
+                {t("anchor.newCq")}
+              </Button>
             </div>
           ) : null
         }
@@ -158,6 +178,40 @@ function AnchorItems({
                   anchorId,
                   ...input,
                 });
+                router.push(localizeHref(itemHref(created.item.id), locale));
+              } catch (failure) {
+                setError(contentErrorMessage(failure, t, (key) => tApi(key)));
+              }
+            }}
+          />
+          {error ? (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+        </section>
+      ) : null}
+      {creating === "cq" ? (
+        <section
+          aria-labelledby="new-cq-heading"
+          className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6"
+        >
+          <h2 id="new-cq-heading" className="text-lg font-semibold">
+            {t("anchor.newCqTitle")}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t("anchor.newCqHelp")}</p>
+          <CqQuestionEditor
+            idPrefix="new-cq"
+            languages={languages}
+            defaultLanguage={defaultLanguage}
+            initial={emptyCqForm(ordered)}
+            submitLabel={t("anchor.createDraft")}
+            busy={createCq.isPending}
+            onCancel={() => setCreating(undefined)}
+            onSubmit={async (input) => {
+              setError(undefined);
+              try {
+                const created = await createCq.mutateAsync({ anchorKind, anchorId, ...input });
                 router.push(localizeHref(itemHref(created.item.id), locale));
               } catch (failure) {
                 setError(contentErrorMessage(failure, t, (key) => tApi(key)));
@@ -235,8 +289,8 @@ function AnchorItems({
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {item.contentType === "McqQuestion" ? (
-                    <Badge variant="outline">{t("contentTypes.McqQuestion")}</Badge>
+                  {item.contentType !== "TextNote" ? (
+                    <Badge variant="outline">{t(`contentTypes.${item.contentType}`)}</Badge>
                   ) : null}
                   <ItemStatusBadge
                     status={item.status}

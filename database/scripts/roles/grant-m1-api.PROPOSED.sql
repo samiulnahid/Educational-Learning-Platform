@@ -30,7 +30,7 @@
 -- Every privilege below is one the API's code was shown to use (backend-architecture.md section 8.1.15 names the code
 -- paths). Grants are COLUMN-LEVEL: SELECT for every column a statement reads (including WHERE, RETURNING, ON CONFLICT
 -- and SET expressions, EXCLUDED references included, and every column of an entity EF Core loads whole), INSERT and
--- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly eighteen tables whose
+-- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly twenty-one tables whose
 -- rows the API really deletes. No TRUNCATE, REFERENCES, TRIGGER, CREATE, sequence privilege, ownership, grant option
 -- or default privilege anywhere: a new table or column is never reachable by the API until it is granted explicitly.
 --
@@ -50,7 +50,7 @@
 --     functions, types and large objects are checked only in the target database (the one the script runs in);
 --   * one of the seven schemas or the granted tables missing, or not owned by lp_schema_owner; a granted column missing;
 --   * any privilege of lp_api beyond the set below, in any schema including hangfire and public (table-level grants
---     other than the eighteen DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
+--     other than the twenty-one DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
 --   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the eleven approved OB-61 object
@@ -292,6 +292,15 @@ LANGUAGE sql IMMUTABLE AS $expected$
         ('content', 'question_option_translations', 'INSERT', ARRAY['option_id', 'version_id', 'language_code', 'text']),
         ('content', 'question_explanations', 'SELECT', ARRAY['version_id', 'language_code', 'text']),
         ('content', 'question_explanations', 'INSERT', ARRAY['version_id', 'language_code', 'text']),
+        -- L6.2 CQ authoring: a Draft CQ is replaced whole (its rows deleted and inserted again; the triggers allow Drafts
+        -- of CqQuestion items only); its difficulty and tags are question_details rows (above). Read with the versions
+        -- (admin only: the model answers and marking guides are never read for Students).
+        ('content', 'cq_parts', 'SELECT', ARRAY['id', 'version_id', 'position', 'marks']),
+        ('content', 'cq_parts', 'INSERT', ARRAY['id', 'version_id', 'position', 'marks']),
+        ('content', 'cq_part_prompts', 'SELECT', ARRAY['part_id', 'version_id', 'language_code', 'text']),
+        ('content', 'cq_part_prompts', 'INSERT', ARRAY['part_id', 'version_id', 'language_code', 'text']),
+        ('content', 'cq_part_answers', 'SELECT', ARRAY['part_id', 'version_id', 'language_code', 'model_answer', 'marking_guide']),
+        ('content', 'cq_part_answers', 'INSERT', ARRAY['part_id', 'version_id', 'language_code', 'model_answer', 'marking_guide']),
 
         -- L5 practice quizzes: created, edited while Draft (texts and rules replaced: deleted and inserted again),
         -- published, unpublished, archived, designated as previews; never deleted. xmin is the concurrency token; the
@@ -364,7 +373,7 @@ LANGUAGE sql IMMUTABLE AS $expanded$
       FROM pg_temp.lp_api_expected_groups() g CROSS JOIN LATERAL unnest(g.columns) AS c(column_name)
 $expanded$;
 
--- The only table-level privileges: DELETE on the eighteen tables whose rows the API really deletes.
+-- The only table-level privileges: DELETE on the twenty-one tables whose rows the API really deletes.
 CREATE FUNCTION pg_temp.lp_api_expected_tables() RETURNS TABLE (schema_name text, table_name text, privilege text)
 LANGUAGE sql IMMUTABLE AS $tables$
     VALUES
@@ -378,6 +387,9 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('content', 'question_options', 'DELETE'),        -- L4: a Draft question replaced whole (Drafts only)
         ('content', 'question_option_translations', 'DELETE'),
         ('content', 'question_explanations', 'DELETE'),
+        ('content', 'cq_parts', 'DELETE'),                -- L6.2: a Draft CQ replaced whole (Drafts only)
+        ('content', 'cq_part_prompts', 'DELETE'),
+        ('content', 'cq_part_answers', 'DELETE'),
         ('assessment', 'quiz_translations', 'DELETE'),    -- L5: a Draft quiz's texts and rules replaced (Drafts only)
         ('assessment', 'quiz_rules', 'DELETE'),
         ('assessment', 'test_translations', 'DELETE'),    -- L6.1: a Draft test's texts and questions replaced (Drafts only)

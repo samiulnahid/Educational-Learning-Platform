@@ -74,12 +74,13 @@ export const CONTENT_ERROR_CODES = [
   "content.asset.limit_reached",
   "content.asset.storage_unavailable",
   "content.question.incomplete",
+  "content.cq_question.incomplete",
   "content.preview.not_supported",
   "content.item.wrong_content_type",
 ] as const;
 
-/** L4: the content types; a question's answer key is visible to administrators only. */
-export const CONTENT_TYPES = ["TextNote", "McqQuestion"] as const;
+/** L4/L6.2: the content types; a question's answer key (MCQ) or model answers (CQ) are visible to administrators only. */
+export const CONTENT_TYPES = ["TextNote", "McqQuestion", "CqQuestion"] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
 
 export const QUESTION_DIFFICULTIES = ["Easy", "Medium", "Hard"] as const;
@@ -97,6 +98,8 @@ export const CONTENT_PATHS = {
   questions: "/api/v1/content/questions",
   questionVersion: "/api/v1/content/questions/{itemId}/versions/{versionId}",
   questionDuplicates: "/api/v1/content/questions/{itemId}/duplicates",
+  cqQuestions: "/api/v1/content/cq-questions",
+  cqQuestionVersion: "/api/v1/content/cq-questions/{itemId}/versions/{versionId}",
 } as const satisfies Record<string, keyof paths>;
 
 /** The version actions that take only the version token. */
@@ -351,6 +354,71 @@ export async function getQuestionDuplicates(
     await client.get<unknown>(
       CONTENT_PATHS.questionDuplicates.replace("{itemId}", enc(itemId)),
       options,
+    ),
+  );
+}
+
+// ---------------------------------------------------------------- CQs (L6.2)
+
+type CqText = { languageCode: string; text: string };
+
+/** One sub-question in display order: whole marks (1–20), prompts, model answers and optional marking guides. */
+export type CqPartInput = {
+  marks: number;
+  prompts: CqText[];
+  modelAnswers: CqText[];
+  markingGuides: CqText[];
+};
+
+/** A whole CQ: labels and stems (as translations: title = label, body = stem), difficulty, tags, sub-questions. */
+export type CqQuestionInput = {
+  translations: TranslationInput[];
+  difficulty: QuestionDifficulty;
+  tags: string[];
+  parts: CqPartInput[];
+};
+
+const texts = (items: readonly CqText[]) =>
+  items.map(({ languageCode, text }) => ({ languageCode, text }));
+
+const cqQuestionBody = (input: CqQuestionInput) => ({
+  translations: translationsBody(input.translations),
+  difficulty: input.difficulty,
+  tags: [...input.tags],
+  parts: input.parts.map((part) => ({
+    marks: part.marks,
+    prompts: texts(part.prompts),
+    modelAnswers: texts(part.modelAnswers),
+    markingGuides: texts(part.markingGuides),
+  })),
+});
+
+export async function createCqQuestion(
+  client: Pick<ApiClient, "post">,
+  input: CqQuestionInput & { anchorKind: AnchorKind; anchorId: string },
+): Promise<ContentItemDetail> {
+  return parseItemDetail(
+    await client.post<unknown>(CONTENT_PATHS.cqQuestions, {
+      anchorKind: input.anchorKind,
+      anchorId: input.anchorId,
+      ...cqQuestionBody(input),
+    }),
+  );
+}
+
+/** Replaces the whole CQ of the caller's Draft. */
+export async function saveCqQuestionDraft(
+  client: Pick<ApiClient, "put">,
+  itemId: string,
+  versionId: string,
+  input: CqQuestionInput & { version: string },
+): Promise<ContentItemDetail> {
+  return parseItemDetail(
+    await client.put<unknown>(
+      CONTENT_PATHS.cqQuestionVersion
+        .replace("{itemId}", enc(itemId))
+        .replace("{versionId}", enc(versionId)),
+      { version: input.version, ...cqQuestionBody(input) },
     ),
   );
 }

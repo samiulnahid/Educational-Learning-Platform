@@ -166,6 +166,22 @@ default language (`422 content.question.incomplete`). `GET /api/v1/content/items
 | PUT | `/api/v1/content/questions/{itemId}/versions/{versionId}` | `content.author`, author only | `ContentItemDetailResponse` | Replaces the whole question of the caller's Draft (`version` token) |
 | GET | `/api/v1/content/questions/{itemId}/duplicates` | any content permission | `QuestionDuplicateResponse[]` | OB-41: other questions of the class whose stem is exactly the same normalized text (NFC, case, whitespace). A warning only; nothing is merged |
 
+### CQs (L6.2, admin only)
+
+A CQ (creative question) is a content item (`contentType: "CqQuestion"`) with the same C0 workflow as an MCQ. The
+translation `title` is the admin label and `body` the stimulus. Each version carries `cqQuestion` (`difficulty`,
+`tags`, `totalMarks`, 1–10 `parts`, each with `position`, `marks` (whole, 1–20), `prompts` (up to 2,000 characters),
+`modelAnswers` (up to 10,000) and optional `markingGuides` (up to 5,000)); MCQ versions carry `cqQuestion: null` and CQ
+versions `question: null`. A Draft may lack model answers; submitting needs a prompt and a model answer for every part
+in the platform default language (`422 content.cq_question.incomplete`). CQs are never previews, have no files and no
+duplicate warning (`422 content.preview.not_supported`, `422 content.item.wrong_content_type`), and never appear in
+Student responses, quizzes or tests. Unknown fields are refused (`400`).
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| POST | `/api/v1/content/cq-questions` | `content.author` | `201 ContentItemDetailResponse` | A new CQ with its first Draft (`anchorKind`, `anchorId`, `translations`, `difficulty`, `tags`, `parts`) |
+| PUT | `/api/v1/content/cq-questions/{itemId}/versions/{versionId}` | `content.author`, author only | `ContentItemDetailResponse` | Replaces the whole CQ of the caller's Draft (`version` token) |
+
 ### Practice quizzes (L5)
 
 Admin (class-scoped; outside the scope `404`): `quiz.manage` writes; `content.preview` sets the free-preview

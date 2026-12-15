@@ -32,6 +32,7 @@ public static class ContentErrorCodes
     public const string PreviewNotPublished = "content.preview.not_published";
     public const string SubscriptionRequired = "content.subscription_required";
     public const string QuestionIncomplete = "content.question.incomplete";
+    public const string CqQuestionIncomplete = "content.cq_question.incomplete";
     public const string PreviewNotSupported = "content.preview.not_supported";
     public const string WrongContentType = "content.item.wrong_content_type";
     public const string Forbidden = "auth.forbidden";
@@ -68,6 +69,8 @@ public static class ContentErrors
     public static readonly Error SubscriptionRequired = Error.Forbidden(ContentErrorCodes.SubscriptionRequired, "This lesson needs a subscription.");
     /// <summary>L4: an MCQ version needs a difficulty, 2–8 options with at least one correct, and every option in the default language.</summary>
     public static readonly Error QuestionIncomplete = Error.BusinessRule(ContentErrorCodes.QuestionIncomplete, "The question needs at least two options, at least one correct option, and every option text in the platform default language.");
+    /// <summary>L6.2: a CQ version needs 1–10 sub-questions, each with marks and a prompt and a model answer in the default language.</summary>
+    public static readonly Error CqQuestionIncomplete = Error.BusinessRule(ContentErrorCodes.CqQuestionIncomplete, "The CQ needs one to ten sub-questions, each with a prompt and a model answer in the platform default language.");
     /// <summary>L4: questions are never previews on their own; free preview of practice goes through a preview quiz.</summary>
     public static readonly Error PreviewNotSupported = Error.BusinessRule(ContentErrorCodes.PreviewNotSupported, "Only lessons can be free previews; designate a quiz instead.");
     public static readonly Error WrongContentType = Error.BusinessRule(ContentErrorCodes.WrongContentType, "This action does not apply to this kind of content.");
