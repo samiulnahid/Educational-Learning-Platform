@@ -60,6 +60,8 @@ const CATALOG: PermissionResponse[] = (
     ["academic.manage", "academic", ["AcademicAdmin"]],
     ["academic.publish", "academic", ["AcademicAdmin"]],
     ["users.manage-class-access", "users", []],
+    ["exam.manage", "exam", ["AcademicAdmin"]], // L6.1
+    ["exam.grade", "exam", ["AcademicAdmin"]],
   ] as const
 ).map(([code, group, delegableTo], index) => ({
   id: `00000000-0000-7000-8000-${String(101 + index).padStart(12, "0")}`,
@@ -291,6 +293,7 @@ test.describe("groupPermissions", () => {
       ["marketing", ["marketing.manage"]],
       ["settings", ["settings.manage"]],
       ["academic", ["academic.manage", "academic.publish"]],
+      ["exam", ["exam.manage", "exam.grade"]],
     ]);
   });
 
@@ -307,8 +310,9 @@ test.describe("groupPermissions", () => {
 });
 
 test.describe("not effective yet (decision D2)", () => {
-  test("is exactly users.read, users.manage-status and marketing.manage (academic is effective since L1.3)", () => {
+  test("is exactly users.read, users.manage-status, marketing.manage and exam.grade (academic is effective since L1.3)", () => {
     expect([...NOT_EFFECTIVE_YET].toSorted()).toEqual([
+      "exam.grade",
       "marketing.manage",
       "users.manage-status",
       "users.read",

@@ -30,6 +30,12 @@ internal static class AdvisoryLocks
     /// <summary>The scope of the class locks (one per class id: a class's whole academic structure and its content).</summary>
     public const string ClassScope = "academic.classes";
 
+    /// <summary>
+    /// The scope of the test-start locks (one per test and Student: L6.1 starts of the same Student on the same test
+    /// serialize, so the second sees the first's attempt instead of racing it to the attempt-number check).
+    /// </summary>
+    public const string TestStartScope = "assessment.test_attempts.start";
+
     /// <summary>Waits for, then holds until the transaction ends, the lock of <paramref name="roleId"/>.</summary>
     public static Task LockRoleAsync(AppDbContext db, Guid roleId, CancellationToken cancellationToken) =>
         LockAsync(db, RoleScope, roleId, cancellationToken);
@@ -38,16 +44,30 @@ internal static class AdvisoryLocks
     public static Task LockClassAsync(AppDbContext db, Guid classId, CancellationToken cancellationToken) =>
         LockAsync(db, ClassScope, classId, cancellationToken);
 
+    /// <summary>Waits for, then holds until the transaction ends, the start lock of <paramref name="studentId"/> on <paramref name="testId"/>.</summary>
+    public static async Task LockTestStartAsync(AppDbContext db, Guid testId, Guid studentId, CancellationToken cancellationToken)
+    {
+        RequireTransaction(db, TestStartScope);
+        var statement = FormattableStringFactory.Create(
+            "SELECT pg_advisory_xact_lock(hashtextextended('" + TestStartScope + ":' || {0}::text || ':' || {1}::text, 0))", testId, studentId);
+        await db.Database.ExecuteSqlAsync(statement, cancellationToken);
+    }
+
     private static async Task LockAsync(AppDbContext db, string scope, Guid id, CancellationToken cancellationToken)
     {
-        if (db.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException($"The {scope} lock must be taken inside ITransactionRunner, so it lasts until the commit.");
-        }
+        RequireTransaction(db, scope);
 
         // Only the constant scope is composed into the statement text; the id is a parameter.
         var statement = FormattableStringFactory.Create(
             "SELECT pg_advisory_xact_lock(hashtextextended('" + scope + ":' || {0}::text, 0))", id);
         await db.Database.ExecuteSqlAsync(statement, cancellationToken);
+    }
+
+    private static void RequireTransaction(AppDbContext db, string scope)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException($"The {scope} lock must be taken inside ITransactionRunner, so it lasts until the commit.");
+        }
     }
 }

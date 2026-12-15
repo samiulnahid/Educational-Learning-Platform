@@ -108,6 +108,18 @@
     "assessment_quiz_published": "Quiz published",
     "assessment_quiz_unpublished": "Quiz unpublished",
     "assessment_quiz_updated": "Quiz updated",
+    "assessment_question_released": "Question released to practice",
+    "assessment_question_reserved": "Question reserved for tests",
+    "assessment_test_archived": "Test archived",
+    "assessment_test_attempt_expired": "Test attempt ended (time up)",
+    "assessment_test_attempt_started": "Test attempt started",
+    "assessment_test_attempt_submitted": "Test attempt submitted",
+    "assessment_test_created": "Test created",
+    "assessment_test_preview_cleared": "Test free preview removed",
+    "assessment_test_preview_set": "Test made a free preview",
+    "assessment_test_published": "Test published",
+    "assessment_test_unpublished": "Test unpublished",
+    "assessment_test_updated": "Test updated",
     "auth_lockout": "Account locked after failed sign-ins",
     "auth_other_sessions_revoked": "Other sessions ended",
     "auth_password_changed": "Password changed",
@@ -160,6 +172,9 @@
     "class": "Class",
     "content_item": "Content item",
     "content_version": "Content version",
-    "quiz": "Quiz"
+    "quiz": "Quiz",
+    "test": "Test",
+    "test_attempt": "Test attempt",
+    "question_reservation": "Question reservation"
   }
 }

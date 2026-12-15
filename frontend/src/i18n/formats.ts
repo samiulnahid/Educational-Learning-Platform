@@ -18,5 +18,17 @@ export const formats = {
     // 24-hour clock (S1.7d): CLDR's Bangla day periods are the Latin "AM"/"PM", so a 12-hour time
     // would put English text on Bangla pages. "23:24" is digits only and unambiguous in both.
     time: { hour: "2-digit", minute: "2-digit", hourCycle: "h23", numberingSystem: "latn" },
+    // L6.1 test schedules and deadlines: date, 24-hour time and the viewer's time zone (e.g. "GMT+6"), shown in the
+    // browser's zone so the time a Student or administrator reads is always labelled.
+    zoned: {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "short",
+      numberingSystem: "latn",
+    },
   },
 } satisfies Formats;

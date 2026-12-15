@@ -83,9 +83,11 @@ public sealed class AnonymousEndpointAllowlistTests(ApiFactory factory) : IClass
             ? methods.Order(StringComparer.Ordinal).ToList()
             : ["*"];
 
+    // A route value of the right type, so the request reaches the endpoint: an integer for `:int` (L6.1's answer
+    // position), a GUID for everything else.
     private static string FillRoute(string pattern) =>
         System.Text.RegularExpressions.Regex.Replace(
             pattern.TrimStart('/').Replace("{version:apiVersion}", "1", StringComparison.Ordinal),
             "\\{[^}]+\\}",
-            Guid.NewGuid().ToString());
+            match => match.Value.EndsWith(":int}", StringComparison.Ordinal) ? "1" : Guid.NewGuid().ToString());
 }

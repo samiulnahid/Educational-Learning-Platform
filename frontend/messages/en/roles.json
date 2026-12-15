@@ -46,7 +46,8 @@
     "settings": "Settings",
     "academic": "Academic",
     "content": "Content",
-    "quiz": "Quizzes"
+    "quiz": "Quizzes",
+    "exam": "Exams"
   },
   "permissions": {
     "users_read": {
@@ -112,6 +113,14 @@
     "quiz_manage": {
       "label": "Manage practice quizzes",
       "description": "Create practice quizzes from published questions, edit Draft quizzes, and publish, unpublish and archive them."
+    },
+    "exam_manage": {
+      "label": "Manage timed tests",
+      "description": "Create scheduled, timed tests from published questions, edit Draft tests, publish other administrators' tests, unpublish, archive, and reserve questions for tests."
+    },
+    "exam_grade": {
+      "label": "Grade exam answers",
+      "description": "Grade written exam answers. Reserved for upcoming written-question grading; it grants nothing yet."
     }
   },
   "badges": {

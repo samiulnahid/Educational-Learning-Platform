@@ -108,6 +108,18 @@
     "assessment_quiz_published": "কুইজ প্রকাশিত হয়েছে",
     "assessment_quiz_unpublished": "কুইজের প্রকাশ বাতিল হয়েছে",
     "assessment_quiz_updated": "কুইজ হালনাগাদ হয়েছে",
+    "assessment_question_released": "প্রশ্ন অনুশীলনে ছেড়ে দেওয়া হয়েছে",
+    "assessment_question_reserved": "প্রশ্ন পরীক্ষার জন্য সংরক্ষিত হয়েছে",
+    "assessment_test_archived": "পরীক্ষা আর্কাইভ করা হয়েছে",
+    "assessment_test_attempt_expired": "পরীক্ষার প্রচেষ্টা শেষ হয়েছে (সময় শেষ)",
+    "assessment_test_attempt_started": "পরীক্ষার প্রচেষ্টা শুরু হয়েছে",
+    "assessment_test_attempt_submitted": "পরীক্ষার প্রচেষ্টা জমা হয়েছে",
+    "assessment_test_created": "পরীক্ষা তৈরি হয়েছে",
+    "assessment_test_preview_cleared": "পরীক্ষার ফ্রি প্রিভিউ সরানো হয়েছে",
+    "assessment_test_preview_set": "পরীক্ষা ফ্রি প্রিভিউ করা হয়েছে",
+    "assessment_test_published": "পরীক্ষা প্রকাশিত হয়েছে",
+    "assessment_test_unpublished": "পরীক্ষার প্রকাশ বাতিল হয়েছে",
+    "assessment_test_updated": "পরীক্ষা হালনাগাদ হয়েছে",
     "auth_lockout": "ব্যর্থ লগ ইনের পর অ্যাকাউন্ট লক হয়েছে",
     "auth_other_sessions_revoked": "অন্যান্য সেশন বন্ধ করা হয়েছে",
     "auth_password_changed": "পাসওয়ার্ড পরিবর্তন করা হয়েছে",
@@ -160,6 +172,9 @@
     "class": "শ্রেণি",
     "content_item": "কনটেন্ট আইটেম",
     "content_version": "কনটেন্ট সংস্করণ",
-    "quiz": "কুইজ"
+    "quiz": "কুইজ",
+    "test": "পরীক্ষা",
+    "test_attempt": "পরীক্ষার প্রচেষ্টা",
+    "question_reservation": "প্রশ্ন সংরক্ষণ"
   }
 }

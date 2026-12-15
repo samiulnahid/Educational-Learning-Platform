@@ -19,6 +19,10 @@ export const PERMISSIONS = {
   contentPreview: "content.preview",
   /** L5: configure, publish, unpublish and archive practice quizzes (AcademicAdmin only; audited). */
   quizManage: "quiz.manage",
+  /** L6.1: create, edit, publish, unpublish and archive timed tests, and reserve questions for them (AcademicAdmin only). */
+  examManage: "exam.manage",
+  /** L6: grade written answers (manual grading arrives with L6.3; nothing uses it in L6.1). */
+  examGrade: "exam.grade",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -46,11 +50,16 @@ export function hasAnyContentPermission(
 }
 
 /**
- * L5: whether the admin learning-content pages open at all — any content permission, or `quiz.manage` (quizzes are
- * listed on the same anchor pages). What each section offers is decided per permission; the API decides every request.
+ * L5: whether the admin learning-content pages open at all — any content permission, `quiz.manage` or (L6.1)
+ * `exam.manage` (quizzes and tests are listed on the same anchor pages). What each section offers is decided per
+ * permission; the API decides every request.
  */
 export function hasContentOrQuizAccess(
   user: { permissions?: readonly string[] | null } | null | undefined,
 ): boolean {
-  return hasAnyContentPermission(user) || hasPermission(user, PERMISSIONS.quizManage);
+  return (
+    hasAnyContentPermission(user) ||
+    hasPermission(user, PERMISSIONS.quizManage) ||
+    hasPermission(user, PERMISSIONS.examManage)
+  );
 }

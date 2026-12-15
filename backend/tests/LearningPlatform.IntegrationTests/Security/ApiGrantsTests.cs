@@ -45,7 +45,7 @@ public class LeastPrivilegeApiFactory : ContainersApiFactory
 /// M1, the API's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT;
 /// database/scripts/roles/grant-m1-api.PROPOSED.sql), against a real database whose API host connects as <c>lp_api</c>:
 /// <list type="bullet">
-/// <item>the exact privilege inventory (column level, sixteen table-level DELETEs, seven schemas, CONNECT) and nothing else: no
+/// <item>the exact privilege inventory (column level, eighteen table-level DELETEs, seven schemas, CONNECT) and nothing else: no
 /// sequence, function, default, Hangfire, migration-history, user_claims or user_logins privilege, no grant option;</item>
 /// <item>the non-obvious requirements, measured: xmin as a column privilege, identity-column inserts without a sequence
 /// privilege, INSERT ... ON CONFLICT's conflict-key and WHERE columns, generated-column read-back, the content triggers
@@ -178,15 +178,32 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         ("assessment.attempt_questions", "SELECT", "attempt_id position item_id version_id option_order selected_option_ids is_correct"),
         ("assessment.attempt_questions", "INSERT", "attempt_id position item_id version_id option_order"),
         ("assessment.attempt_questions", "UPDATE", "selected_option_ids is_correct"),
+        ("assessment.tests", "SELECT", "id class_id anchor_kind subject_id chapter_id topic_id subtopic_id status is_preview duration_minutes opens_at closes_at max_attempts created_by created_at updated_at published_at published_by archived_at xmin"),
+        ("assessment.tests", "INSERT", "id class_id anchor_kind subject_id chapter_id topic_id subtopic_id status duration_minutes opens_at closes_at max_attempts created_by created_at"),
+        ("assessment.tests", "UPDATE", "status is_preview duration_minutes opens_at closes_at max_attempts updated_at published_at published_by archived_at"),
+        ("assessment.test_translations", "SELECT", "test_id language_code title description"),
+        ("assessment.test_translations", "INSERT", "test_id language_code title description"),
+        ("assessment.test_questions", "SELECT", "test_id position item_id version_id"),
+        ("assessment.test_questions", "INSERT", "test_id position item_id"),
+        ("assessment.test_questions", "UPDATE", "version_id"),
+        ("assessment.reserved_questions", "SELECT", "item_id is_reserved changed_by changed_at"),
+        ("assessment.reserved_questions", "INSERT", "item_id is_reserved changed_by changed_at"),
+        ("assessment.reserved_questions", "UPDATE", "is_reserved changed_by changed_at"),
+        ("assessment.test_attempts", "SELECT", "id test_id student_id class_id attempt_number status question_count correct_count started_at deadline_at finished_at"),
+        ("assessment.test_attempts", "INSERT", "id test_id student_id class_id attempt_number status question_count started_at deadline_at"),
+        ("assessment.test_attempts", "UPDATE", "status correct_count finished_at"),
+        ("assessment.test_attempt_answers", "SELECT", "attempt_id position test_id question_position version_id option_order selected_option_ids is_correct"),
+        ("assessment.test_attempt_answers", "INSERT", "attempt_id position test_id question_position version_id option_order"),
+        ("assessment.test_attempt_answers", "UPDATE", "selected_option_ids is_correct"),
         ("notification.outbox_messages", "SELECT", "recipient_user_id kind status created_at"),
         ("notification.outbox_messages", "INSERT", "id kind recipient_user_id protected_payload status created_at expires_at status_changed_at next_attempt_at attempts lease_until claim_id"),
         ("notification.outbox_messages", "UPDATE", "status protected_payload lease_until claim_id status_changed_at"),
     ];
 
-    /// <summary>The sixteen tables whose rows the API really deletes (the only table-level privileges).</summary>
+    /// <summary>The eighteen tables whose rows the API really deletes (the only table-level privileges).</summary>
     private static readonly string[] DeleteTables =
     [
-        "assessment.quiz_rules", "assessment.quiz_translations", "content.question_explanations", "content.question_option_translations",
+        "assessment.quiz_rules", "assessment.quiz_translations", "assessment.test_questions", "assessment.test_translations", "content.question_explanations", "content.question_option_translations",
         "content.question_options", "academic.chapter_translations", "academic.subject_groups", "academic.subject_translations", "academic.subtopic_translations",
         "academic.topic_translations", "content.text_note_translations", "content.version_assets", "identity.recovery_codes", "identity.role_permissions",
         "identity.user_class_access", "identity.user_tokens",
@@ -282,7 +299,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
     [Fact]
     public void Inventory_EveryDeleteTableIsReallyDeletedFrom_AndNoOtherTableCanBe()
     {
-        Assert.Equal(16, DeleteTables.Length);
+        Assert.Equal(18, DeleteTables.Length);
         foreach (var table in GrantedTables())
         {
             var expected = DeleteTables.Contains(table) ? "True" : "False";
@@ -543,7 +560,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "translation creation update", "UPDATE academic.chapter_translations SET created_at = created_at, created_by = created_by" },
         { "version author update", "UPDATE content.versions SET author_id = author_id" },
         { "class access role update", "UPDATE identity.user_class_access SET role_id = role_id" },
-        // Deletes outside the sixteen tables.
+        // Deletes outside the eighteen tables.
         { "user delete", "DELETE FROM identity.users" },
         { "session delete", "DELETE FROM identity.sessions" },
         { "refresh token delete", "DELETE FROM identity.refresh_tokens" },
@@ -559,6 +576,10 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "quiz delete", "DELETE FROM assessment.quizzes" },
         { "attempt delete", "DELETE FROM assessment.quiz_attempts" },
         { "attempt question delete", "DELETE FROM assessment.attempt_questions" },
+        { "test delete", "DELETE FROM assessment.tests" },
+        { "reservation delete", "DELETE FROM assessment.reserved_questions" },
+        { "test attempt delete", "DELETE FROM assessment.test_attempts" },
+        { "test answer delete", "DELETE FROM assessment.test_attempt_answers" },
         { "outbox delete", "DELETE FROM notification.outbox_messages" },
         { "settings delete", "DELETE FROM platform.settings" },
         { "key ring delete", "DELETE FROM platform.data_protection_keys" },
@@ -612,7 +633,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         Assert.Null(AsApiConnection("CREATE TEMP TABLE m1_temp_probe (id int)"));
     }
 
-    // ------------------------------------------------------------------ DELETE: each of the sixteen grants is necessary
+    // ------------------------------------------------------------------ DELETE: each of the eighteen grants is necessary
 
     public static TheoryData<string, string> DeleteStatements => new()
     {
@@ -629,6 +650,8 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "content.question_explanations", $"DELETE FROM content.question_explanations WHERE version_id = '{Guid.NewGuid()}'" },
         { "assessment.quiz_translations", $"DELETE FROM assessment.quiz_translations WHERE quiz_id = '{Guid.NewGuid()}'" },
         { "assessment.quiz_rules", $"DELETE FROM assessment.quiz_rules WHERE quiz_id = '{Guid.NewGuid()}'" },
+        { "assessment.test_translations", $"DELETE FROM assessment.test_translations WHERE test_id = '{Guid.NewGuid()}'" },
+        { "assessment.test_questions", $"DELETE FROM assessment.test_questions WHERE test_id = '{Guid.NewGuid()}'" },
         { "identity.user_class_access", $"DELETE FROM identity.user_class_access WHERE user_id = '{Guid.NewGuid()}' AND class_id = '{Class6}'" },
         { "identity.role_permissions", $"DELETE FROM identity.role_permissions WHERE role_id = '{Guid.NewGuid()}' AND permission_id = '{Guid.NewGuid()}'" },
         { "identity.recovery_codes", $"DELETE FROM identity.recovery_codes WHERE user_id = '{Guid.NewGuid()}'" },
@@ -637,7 +660,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
 
     [Theory]
     [MemberData(nameof(DeleteStatements))]
-    public void Delete_EachOfTheSixteenGrantsIsNecessary(string table, string sql)
+    public void Delete_EachOfTheEighteenGrantsIsNecessary(string table, string sql)
     {
         Assert.Null(AsApi(sql));
         Assert.Equal("42501", AsApi(sql, revoke: $"REVOKE DELETE ON {table} FROM lp_api"));

@@ -120,8 +120,9 @@ internal sealed class QuizRepository(AppDbContext db) : IQuizRepository
 internal sealed class QuizReadQueries(AppDbContext db) : IQuizReadQueries
 {
     // The visibility of a question's own anchor chain (every node Published and not deleted, edition Active) and the
-    // subtree of the quiz anchor. Only constant SQL text is composed; every value is a parameter.
-    private const string PoolSql =
+    // subtree of the quiz anchor. Only constant SQL text is composed; every value is a parameter. Shared with the L6.1
+    // test candidates (TestReadQueries).
+    internal const string PoolSql =
         """
         SELECT i.id AS item_id, v.id AS version_id, d.difficulty
         FROM content.items i
@@ -177,7 +178,9 @@ internal sealed class QuizReadQueries(AppDbContext db) : IQuizReadQueries
             _ => " AND st.id = {1}",
         };
 #pragma warning disable EF1002, EF1003
-        var rows = await db.Database.SqlQueryRaw<PoolRow>(PoolSql + subtree, classId, anchorId).ToListAsync(cancellationToken);
+        // L6.1: a question reserved for tests is never offered in practice (the attempt trigger checks it again).
+        const string notReserved = " AND NOT EXISTS (SELECT 1 FROM assessment.reserved_questions r WHERE r.item_id = i.id AND r.is_reserved)";
+        var rows = await db.Database.SqlQueryRaw<PoolRow>(PoolSql + subtree + notReserved, classId, anchorId).ToListAsync(cancellationToken);
 #pragma warning restore EF1002, EF1003
         return rows.Select(row => new PoolQuestion(row.ItemId, row.VersionId, Enum.Parse<QuestionDifficulty>(row.Difficulty))).ToArray();
     }

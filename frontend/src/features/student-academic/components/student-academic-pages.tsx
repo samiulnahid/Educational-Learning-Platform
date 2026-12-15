@@ -37,6 +37,7 @@ import {
 } from "@/features/student-academic/queries";
 import { AnchorLessons } from "@/features/student-content/components/student-content";
 import { AnchorQuizzesForStudent } from "@/features/quiz/components/student-quizzes";
+import { AnchorTestsForStudent } from "@/features/test/components/student-tests";
 import { Link } from "@/i18n/link";
 
 /**
@@ -134,6 +135,7 @@ export function MyClassPage({ classId }: { classId: string }) {
       <PageHeader title={classLabel} description={t("class.description")} />
       <AnchorLessons anchorKind="Class" anchorId={classId} name={classLabel} />
       <AnchorQuizzesForStudent anchorKind="Class" anchorId={classId} name={classLabel} />
+      <AnchorTestsForStudent anchorKind="Class" anchorId={classId} name={classLabel} />
       <section aria-labelledby="subjects-heading" className="grid gap-4">
         <h2 id="subjects-heading" className="text-lg font-semibold">
           {t("class.subjectsHeading")}
@@ -244,6 +246,7 @@ export function MySubjectPage({ subjectId }: { subjectId: string }) {
       />
       <AnchorLessons anchorKind="Subject" anchorId={subjectId} name={detail.text.name} />
       <AnchorQuizzesForStudent anchorKind="Subject" anchorId={subjectId} name={detail.text.name} />
+      <AnchorTestsForStudent anchorKind="Subject" anchorId={subjectId} name={detail.text.name} />
       <section aria-labelledby="chapters-heading" className="grid gap-4">
         <h2 id="chapters-heading" className="text-lg font-semibold">
           {t("subject.chaptersHeading")}
@@ -326,6 +329,11 @@ function ChapterItem({ chapter }: { chapter: MyChapter }) {
               anchorId={chapter.id}
               name={chapter.text.name}
             />
+            <AnchorTestsForStudent
+              anchorKind="Chapter"
+              anchorId={chapter.id}
+              name={chapter.text.name}
+            />
             <ChapterTopics chapter={chapter} />
           </>
         ) : null}
@@ -386,6 +394,7 @@ function TopicItem({ topic }: { topic: MyTopic }) {
       <FallbackNote text={topic.text} />
       <AnchorLessons anchorKind="Topic" anchorId={topic.id} name={topic.text.name} />
       <AnchorQuizzesForStudent anchorKind="Topic" anchorId={topic.id} name={topic.text.name} />
+      <AnchorTestsForStudent anchorKind="Topic" anchorId={topic.id} name={topic.text.name} />
       {topic.subtopics.length > 0 ? (
         <ul
           aria-label={t("subject.subtopicsLabel", { topic: topic.text.name })}
@@ -401,6 +410,11 @@ function TopicItem({ topic }: { topic: MyTopic }) {
                 name={subtopic.text.name}
               />
               <AnchorQuizzesForStudent
+                anchorKind="Subtopic"
+                anchorId={subtopic.id}
+                name={subtopic.text.name}
+              />
+              <AnchorTestsForStudent
                 anchorKind="Subtopic"
                 anchorId={subtopic.id}
                 name={subtopic.text.name}

@@ -58,11 +58,25 @@ public static class Permissions
     /// </summary>
     public const string QuizManage = "quiz.manage";
 
+    /// <summary>
+    /// L6.1 (owner decisions 2026-12-15): create, schedule and edit timed tests, reserve questions for tests (and release
+    /// them), and publish, unpublish and archive tests. The author never publishes their own test (another holder reviews
+    /// and publishes it, SuperAdmin included). The free-preview designation of a test still needs
+    /// <see cref="ContentPreview"/>. Delegable to AcademicAdmin only (OB-59).
+    /// </summary>
+    public const string ExamManage = "exam.manage";
+
+    /// <summary>
+    /// L6 (owner decisions 2026-12-15): grade written (CQ) answers manually. Catalogued with L6.1 so it can be delegated;
+    /// no endpoint uses it before L6.3. Delegable to AcademicAdmin only (OB-59).
+    /// </summary>
+    public const string ExamGrade = "exam.grade";
+
     public static IReadOnlyList<string> All { get; } =
     [
         UsersRead, UsersInvite, UsersManageStatus, RolesManage, SessionsManage, AuditRead, MarketingManage, SettingsManage,
         AcademicManage, AcademicPublish, UsersManageClassAccess, ContentAuthor, ContentReview, ContentWithdraw, ContentPreview,
-        QuizManage,
+        QuizManage, ExamManage, ExamGrade,
     ];
 
     /// <summary>
@@ -129,6 +143,13 @@ public static class Permissions
         PermissionDefinition.Delegable(
             new Guid("00000000-0000-7000-8000-000000000116"), QuizManage, PermissionGroups.Quiz, "Configure and publish practice quizzes.",
             SystemRoles.AcademicAdminId),
+        // L6.1: AcademicAdmin only (OB-59); no role mapping is seeded.
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000117"), ExamManage, PermissionGroups.Exam, "Schedule, reserve questions for and publish timed tests.",
+            SystemRoles.AcademicAdminId),
+        PermissionDefinition.Delegable(
+            new Guid("00000000-0000-7000-8000-000000000118"), ExamGrade, PermissionGroups.Exam, "Grade written test answers.",
+            SystemRoles.AcademicAdminId),
     ];
 }
 
@@ -144,8 +165,9 @@ public static class PermissionGroups
     public const string Academic = "academic";
     public const string Content = "content";
     public const string Quiz = "quiz";
+    public const string Exam = "exam";
 
-    public static IReadOnlyList<string> All { get; } = [Users, Sessions, Roles, Audit, Marketing, Settings, Academic, Content, Quiz];
+    public static IReadOnlyList<string> All { get; } = [Users, Sessions, Roles, Audit, Marketing, Settings, Academic, Content, Quiz, Exam];
 }
 
 /// <summary>

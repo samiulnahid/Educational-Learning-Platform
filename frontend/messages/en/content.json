@@ -49,7 +49,9 @@
     "newQuestion": "New MCQ question",
     "newQuestionTitle": "New MCQ question",
     "newQuestionHelp": "Write the question in the platform default language (required to submit) and, if you like, in the other content language. Mark one or more correct options. The question starts as your Draft.",
-    "quizOnlyDescription": "Practice quizzes of this academic item."
+    "quizOnlyDescription": "Practice quizzes of this academic item.",
+    "testOnlyDescription": "Timed tests of this academic item.",
+    "quizAndTestOnlyDescription": "Practice quizzes and timed tests of this academic item."
   },
   "list": {
     "untitled": "Untitled",
