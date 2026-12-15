@@ -32,7 +32,8 @@ public sealed class ContentVersionHandlers(
     IContentAssetRepository assets,
     IFileStore store,
     IContentAssetObjects objects,
-    IQuestionRepository questions)
+    IQuestionRepository questions,
+    ICqQuestionRepository cqQuestions)
 {
     /// <summary>
     /// A new Draft version copied from an earlier version of the same item (the item's token): its translations and,
@@ -260,6 +261,12 @@ public sealed class ContentVersionHandlers(
             await questions.ReplaceAsync(version.Id, question.WithNewOptionIds(), context.Now, token);
         }
 
+        // L6.2: a CQ's new version starts from the source's CQ (new part ids; the source stays unchanged).
+        if (context.Item.ContentType == ContentType.CqQuestion && await cqQuestions.GetAsync(source.Id, token) is { } cqQuestion)
+        {
+            await cqQuestions.ReplaceAsync(version.Id, cqQuestion.WithNewPartIds(), context.Now, token);
+        }
+
         foreach (var file in files)
         {
             await assets.InsertAsync(file, token);
@@ -325,6 +332,14 @@ public sealed class ContentVersionHandlers(
                 && (await questions.GetAsync(version.Id, token) is not { } question || !question.IsCompleteIn(required)))
             {
                 return ContentErrors.QuestionIncomplete;
+            }
+
+            // L6.2: a CQ is submitted complete (1–10 sub-questions, each with a prompt and a model answer in the required
+            // language); the database checks the same.
+            if (context.Item.ContentType == ContentType.CqQuestion
+                && (await cqQuestions.GetAsync(version.Id, token) is not { } cqQuestion || !cqQuestion.IsCompleteIn(required)))
+            {
+                return ContentErrors.CqQuestionIncomplete;
             }
 
             await items.SubmitAsync(version.Id, required, context.Now, token);

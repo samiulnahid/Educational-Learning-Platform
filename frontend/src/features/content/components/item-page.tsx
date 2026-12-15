@@ -21,6 +21,7 @@ import {
   PreviewBadge,
   VersionStateBadge,
 } from "@/features/content/components/badges";
+import { CqQuestionEditor, CqQuestionView } from "@/features/content/components/cq-question-editor";
 import { MarkdownPreview } from "@/features/content/components/markdown-preview";
 import {
   DuplicateWarning,
@@ -38,6 +39,7 @@ import {
   useQuestionDuplicates,
   useRequestRevision,
   useRestore,
+  useSaveCqQuestionDraft,
   useSaveDraft,
   useSaveQuestionDraft,
   useSetPreview,
@@ -51,6 +53,7 @@ import {
   DECISION_TEXT_MAX_LENGTH,
 } from "@/features/content/schemas";
 import { questionFormOf, type QuestionFormValues } from "@/features/content/question-form";
+import { cqFormOf, type CqFormValues } from "@/features/content/cq-question-form";
 import type { Locale } from "@/i18n/locales";
 import { formatDate } from "@/lib/format";
 import { isApiError } from "@/lib/api/errors";
@@ -80,7 +83,9 @@ export function ContentItemPage({
   const archive = useArchiveItem();
   const preview = useSetPreview();
   const [message, setMessage] = useState<ActionMessage>();
+  // OB-41 duplicate warnings are MCQ-only (L6-D11); CQs, like MCQs, are never free previews.
   const isQuestion = item.data?.item.contentType === "McqQuestion";
+  const isCq = item.data?.item.contentType === "CqQuestion";
   const duplicates = useQuestionDuplicates(itemId, isQuestion);
 
   if (item.isError && !item.data) {
@@ -114,9 +119,16 @@ export function ContentItemPage({
             {summary.title ?? t("list.untitled")}
           </span>
         }
-        description={t(isQuestion ? "item.questionDescription" : "item.description", {
-          kind: t(`anchorKinds.${summary.anchorKind}`),
-        })}
+        description={t(
+          isQuestion
+            ? "item.questionDescription"
+            : isCq
+              ? "item.cqDescription"
+              : "item.description",
+          {
+            kind: t(`anchorKinds.${summary.anchorKind}`),
+          },
+        )}
       />
       {isQuestion && duplicates.data ? <DuplicateWarning duplicates={duplicates.data} /> : null}
       <div
@@ -161,7 +173,7 @@ export function ContentItemPage({
           </div>
         </section>
       ) : null}
-      {abilities.canPreview && !archived && !isQuestion ? (
+      {abilities.canPreview && !archived && !isQuestion && !isCq ? (
         <section
           aria-labelledby="item-preview-heading"
           className="grid gap-2 rounded-xl border bg-card p-4"
@@ -254,7 +266,9 @@ function VersionCard({
   // accepted save; after a 409 the session stays as it was (every retry is refused too) until the user cancels and
   // reopens the editor on the latest data. Only a Draft can have an editor; a version that left Draft has none.
   const [session, setSession] = useState<EditingSession>();
-  const isQuestion = detail.item.contentType === "McqQuestion";
+  const contentType = detail.item.contentType;
+  const isQuestion = contentType === "McqQuestion";
+  const isCq = contentType === "CqQuestion";
   const ordered = [
     defaultLanguage,
     ...languages.filter((language) => language !== defaultLanguage),
@@ -268,6 +282,7 @@ function VersionCard({
   const operation = useVersionOperation();
   const save = useSaveDraft();
   const saveQuestion = useSaveQuestionDraft();
+  const saveCq = useSaveCqQuestionDraft();
   const createVersion = useCreateVersion();
   const revision = useRequestRevision();
   const withdraw = useWithdraw();
@@ -279,6 +294,7 @@ function VersionCard({
     operation.isPending ||
     save.isPending ||
     saveQuestion.isPending ||
+    saveCq.isPending ||
     createVersion.isPending ||
     revision.isPending ||
     withdraw.isPending ||
@@ -401,6 +417,34 @@ function VersionCard({
             }
           }}
         />
+      ) : editing && isCq ? (
+        <CqQuestionEditor
+          idPrefix={`edit-${version.id}`}
+          languages={languages}
+          defaultLanguage={defaultLanguage}
+          initial={editing.cq ?? cqFormOf(version, ordered)}
+          submitLabel={t("actions.saveDraft")}
+          busy={busy}
+          onCancel={() => setSession(undefined)}
+          onSubmit={async (input) => {
+            try {
+              await saveCq.mutateAsync({
+                ...input,
+                itemId,
+                versionId: version.id,
+                version: editing.token,
+              });
+              setSession(undefined);
+              onDone({ tone: "success", text: t("done.saveDraft") });
+            } catch (error) {
+              if (isApiError(error) && error.code === VERSION_CONFLICT) {
+                onDone({ tone: "error", text: t("editor.conflict") });
+              } else {
+                onError(error);
+              }
+            }
+          }}
+        />
       ) : editing ? (
         <TextNoteEditor
           idPrefix={`edit-${version.id}`}
@@ -430,7 +474,12 @@ function VersionCard({
           }}
         />
       ) : (
-        <VersionText itemId={itemId} version={version} question={isQuestion} />
+        <VersionText
+          itemId={itemId}
+          version={version}
+          contentType={contentType}
+          defaultLanguage={defaultLanguage}
+        />
       )}
 
       {version.decisions.length > 0 ? (
@@ -451,7 +500,7 @@ function VersionCard({
         </section>
       ) : null}
 
-      {isQuestion ? null : (
+      {contentType !== "TextNote" ? null : (
         <VersionFiles
           itemId={itemId}
           version={version}
@@ -475,6 +524,7 @@ function VersionCard({
                     token: version.version,
                     translations: version.translations ?? [],
                     question: isQuestion ? questionFormOf(version, ordered) : undefined,
+                    cq: isCq ? cqFormOf(version, ordered) : undefined,
                   })
                 }
                 className="focus-visible:ring-ring"
@@ -639,7 +689,12 @@ function VersionCard({
 }
 
 /** What an open editor works on: the version token and the text as they were when editing began. */
-type EditingSession = { token: string; translations: Translations; question?: QuestionFormValues };
+type EditingSession = {
+  token: string;
+  translations: Translations;
+  question?: QuestionFormValues;
+  cq?: CqFormValues;
+};
 
 type Translations = NonNullable<ContentVersion["translations"]>;
 
@@ -651,18 +706,22 @@ type Translations = NonNullable<ContentVersion["translations"]>;
 function VersionText({
   itemId,
   version,
-  question = false,
+  contentType,
+  defaultLanguage,
 }: {
   itemId: string;
   version: ContentVersion;
-  question?: boolean;
+  contentType: ContentItemDetail["item"]["contentType"];
+  defaultLanguage: string;
 }) {
   const t = useTranslations("content");
   const [open, setOpen] = useState(false);
   const loaded = useContentVersion(itemId, version.id, open && version.translations === null);
   if (version.translations)
-    return question ? (
+    return contentType === "McqQuestion" ? (
       <QuestionView version={version} />
+    ) : contentType === "CqQuestion" ? (
+      <CqQuestionView version={version} defaultLanguage={defaultLanguage} />
     ) : (
       <TranslationList translations={version.translations} />
     );
@@ -702,8 +761,10 @@ function VersionText({
         <p aria-live="polite" className="text-sm text-muted-foreground">
           {t("version.textLoading")}
         </p>
-      ) : question ? (
+      ) : contentType === "McqQuestion" ? (
         <QuestionView version={loaded.data} />
+      ) : contentType === "CqQuestion" ? (
+        <CqQuestionView version={loaded.data} />
       ) : (
         <TranslationList translations={loaded.data.translations ?? []} />
       )}

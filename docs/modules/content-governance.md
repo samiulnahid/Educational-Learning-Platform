@@ -321,7 +321,11 @@ form PostgreSQL deparses, so the G3 backup verifier's manifest matches after res
 (`fk_role_permissions_permission_role_eligibility` is RESTRICT), so rolling it back fails once `content.preview` has
 been granted. It needs a separately approved one-line fix (delete the grants first) and a rollback test with a grant.
 
-## 10. L6.1 Timed and Scheduled MCQ Tests (implemented and verified 2026-12-15 on `feature/l6-1-timed-tests`; not committed)
+## 10. L6.1 Timed and Scheduled MCQ Tests (implemented 2026-12-15; merged into `main` by PR #15 at `7be6a6f`)
+
+**Status:** merged on 2026-12-15 (merge commit `7be6a6f`; commits `17f8076` and the review follow-up `0535a84`). Not
+deployed: the migration below is NOT applied to any persistent database, and `grant-m1-api.PROPOSED.sql` remains a
+proposal, NOT deployed.
 
 **Owner decisions (2026-12-15):**
 - **Questions:** a fixed question set. Each question's exact `(item_id, version_id)` is pinned at publication.
@@ -414,3 +418,60 @@ deletes the `exam.*` grants before their eligibility and permission rows, and dr
 - **No Worker finalization:** expired attempts are finalized lazily, never by a Worker job.
 - **`lp_api` triggers untested:** no trigger test runs under the `lp_api` role for L6.1.
 - **`exam.grade` has no effect yet:** it is for L6.3.
+
+## 11. L6.2 CQ Authoring (implemented 2026-12-15; on `feature/l6-2-cq-authoring`; not committed)
+
+**Status:** implemented and verified locally; not committed, pushed or merged. Migration
+`20261215035605_Content_CqQuestions` is applied only to disposable Testcontainers, never to a persistent database.
+`grant-m1-api.PROPOSED.sql` remains a proposal, NOT deployed.
+
+**Owner decision L6-D11 (approved 2026-12-15):**
+- a CQ has 1–10 configurable sub-questions, each with whole marks from 1 to 20;
+- each sub-question needs a prompt and a model answer in the platform default language at submission; the marking
+  guide is optional;
+- difficulty and tags are the MCQ ones (`question_details`);
+- limits: prompt 2,000, model answer 10,000, marking guide 5,000 characters (after trimming and NFC);
+- OB-41 duplicate warnings stay MCQ-only.
+
+L6-D12, L6-D13 and L6-D14 are not approved and not part of L6.2: there is no Student CQ answering, CQ grading or CQ in
+tests yet.
+
+**Model.** A CQ is a content item (`contentType: "CqQuestion"`) with the unchanged C0 workflow: Draft → Submitted →
+Published, reviewer ≠ author, withdraw, restore, archive, new versions (a new version copies the CQ with new part
+ids). The translation `title` is the admin label and `body` the stimulus. Each version carries `cqQuestion`
+(`difficulty`, `tags`, `totalMarks`, `parts` with `position`, `marks`, `prompts`, `modelAnswers`, `markingGuides`).
+No new permission (`content.author` writes, the C0 permissions read) and no new audit action (`item_created`,
+`draft_updated` and the lifecycle actions).
+
+**Schema** (`content`): `cq_parts` (position 1–10, marks 1–20, unique per version), `cq_part_prompts` and
+`cq_part_answers` (model answer and marking guide; at least one present). Prompts and answers are in separate tables
+so a future Student read never needs to touch the answers. Text rows reference their part with a composite
+`(part_id, version_id)` foreign key, so a text never points at another version's part. `ck_items_content_type` now
+allows `CqQuestion`.
+
+Triggers (`check_violation`):
+- CQ rows change only while their version is a Draft, and belong to CqQuestion items only; no `TRUNCATE`;
+- `question_details` may now also belong to a CqQuestion; MCQ option and explanation rows stay McqQuestion-only;
+- Draft → Submitted requires details, 1–10 contiguous parts, and per part a prompt and a model answer in the required
+  language (the handler answers `422 content.cq_question.incomplete` first).
+
+`Down` refuses while any CqQuestion item exists, then restores the L4 function exactly. Rollback and re-apply are
+tested.
+
+**Confidentiality.** Model answers and marking guides are returned only by the admin content endpoints (behind the C0
+read rules and class scope). Every Student surface is type-filtered and returns no CQ: browse and read (TextNote only),
+free previews (`422 content.preview.not_supported`), files (`422 content.item.wrong_content_type`), quiz pools,
+test question pickers and reservations (McqQuestion only, also enforced by the reservation trigger). Audit entries
+record only languages, difficulty, tags, part count and total marks, never CQ text.
+
+**Frontend.** On the anchor page, `content.author` gets "New CQ". The CQ editor has per-language label and stimulus,
+difficulty, tags, and sub-questions with marks (running total), prompt, model answer and optional marking guide per
+language; sub-questions can be added (up to 10), moved and removed. A Draft may be saved before its model answers are
+written; the admin view then says how many are missing. The read-only view shows every language, marks, total marks
+and the model answers and guides, marked as admin-only. A CQ shows no preview, files or duplicate warning. Text in
+Bangla and English (`content.cq`, `content.cqValidation`).
+
+**Known limitations:**
+- No Student answering, grading, CQ quizzes or CQ tests (L6-D12 to L6-D14 open).
+- `lp_api` triggers untested: no CQ trigger test runs under the `lp_api` role.
+- Model answers are plain text (no Markdown rendering, images or files).

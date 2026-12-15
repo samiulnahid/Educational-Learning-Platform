@@ -51,7 +51,10 @@
     "newQuestionHelp": "Write the question in the platform default language (required to submit) and, if you like, in the other content language. Mark one or more correct options. The question starts as your Draft.",
     "quizOnlyDescription": "Practice quizzes of this academic item.",
     "testOnlyDescription": "Timed tests of this academic item.",
-    "quizAndTestOnlyDescription": "Practice quizzes and timed tests of this academic item."
+    "quizAndTestOnlyDescription": "Practice quizzes and timed tests of this academic item.",
+    "newCq": "New CQ",
+    "newCqTitle": "New CQ (creative question)",
+    "newCqHelp": "Write the stimulus and every sub-question in the platform default language (required to submit) and, if you like, in the other content language. Give each sub-question its marks and a model answer. The CQ starts as your Draft."
   },
   "list": {
     "untitled": "Untitled",
@@ -67,7 +70,8 @@
     "actionsTitle": "Item",
     "archiveHelp": "Archiving is final. It is possible only when the item has no draft, no submitted version and no published version.",
     "versionsHeading": "Versions",
-    "questionDescription": "An MCQ question anchored to a {kind}. Its versions, review decisions and actions."
+    "questionDescription": "An MCQ question anchored to a {kind}. Its versions, review decisions and actions.",
+    "cqDescription": "A CQ (creative question) anchored to a {kind}. Its versions, review decisions and actions."
   },
   "preview": {
     "title": "Free preview for students",
@@ -244,11 +248,13 @@
     "content_asset_storage_unavailable": "File storage is not available right now. Try again later.",
     "content_question_incomplete": "This question cannot be submitted yet: it needs 2–8 options, at least one correct option, and every option in the platform default language.",
     "content_preview_not_supported": "Only lessons (notes) can be free previews. Quizzes have their own preview setting.",
-    "content_item_wrong_content_type": "This action does not apply to this kind of content item."
+    "content_item_wrong_content_type": "This action does not apply to this kind of content item.",
+    "content_cq_question_incomplete": "This CQ cannot be submitted yet: it needs 1–10 sub-questions, each with marks from 1 to 20 and a prompt and a model answer in the platform default language."
   },
   "contentTypes": {
     "TextNote": "Note",
-    "McqQuestion": "MCQ question"
+    "McqQuestion": "MCQ question",
+    "CqQuestion": "CQ"
   },
   "difficulties": {
     "Easy": "Easy",
@@ -285,6 +291,44 @@
     "optionCount": "A question needs 2 to 8 options.",
     "correctRequired": "Mark at least one option as correct.",
     "explanationTooLong": "The explanation can have at most 5,000 characters.",
+    "tagsInvalid": "Tags may contain letters, digits, spaces and hyphens (up to 40 characters each), without repeats.",
+    "tagsTooMany": "Use at most 10 tags."
+  },
+  "cq": {
+    "label": "Label",
+    "labelHelp": "A short name for lists; Students do not see it.",
+    "stem": "Stimulus",
+    "stemHelp": "The passage, scenario or source the sub-questions are about.",
+    "parts": "Sub-questions",
+    "partsHelp": "{min}–{max} sub-questions, each worth {minMarks}–{maxMarks} whole marks. Model answers and marking guides are for reviewers and markers only; Students never see them.",
+    "part": "Sub-question {number}",
+    "marks": "Marks",
+    "marksOf": "{marks, plural, one {# mark} other {# marks}}",
+    "totalMarks": "Total: {total, plural, one {# mark} other {# marks}}",
+    "prompt": "Prompt ({language})",
+    "modelAnswer": "Model answer ({language})",
+    "markingGuide": "Marking guide ({language}, optional)",
+    "addPart": "Add a sub-question",
+    "removePart": "Remove sub-question {number}",
+    "moveUp": "Move sub-question {number} up",
+    "moveDown": "Move sub-question {number} down",
+    "promptMissing": "(no prompt in this language)",
+    "modelAnswerMissing": "(no model answer in this language)",
+    "confidential": "Model answers and marking guides: visible to content administrators only.",
+    "missingModelAnswers": "{count, plural, one {One sub-question has} other {# sub-questions have}} no model answer in the platform default language yet. Add {count, plural, one {it} other {them}} before submitting."
+  },
+  "cqValidation": {
+    "labelRequired": "Enter a label.",
+    "labelTooLong": "The label can have at most 200 characters.",
+    "stemRequired": "Enter the stimulus.",
+    "stemTooLong": "The stimulus is too long.",
+    "defaultLanguageRequired": "The platform default language is required.",
+    "partCount": "A CQ needs 1 to 10 sub-questions.",
+    "marksInvalid": "Enter whole marks from 1 to 20.",
+    "promptRequired": "Enter the prompt in the platform default language.",
+    "promptTooLong": "A prompt can have at most 2,000 characters.",
+    "modelAnswerTooLong": "A model answer can have at most 10,000 characters.",
+    "markingGuideTooLong": "A marking guide can have at most 5,000 characters.",
     "tagsInvalid": "Tags may contain letters, digits, spaces and hyphens (up to 40 characters each), without repeats.",
     "tagsTooMany": "Use at most 10 tags."
   }

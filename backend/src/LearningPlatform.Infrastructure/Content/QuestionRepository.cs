@@ -121,9 +121,20 @@ internal sealed class QuestionReadQueries(AppDbContext db) : IQuestionReadQuerie
     }
 }
 
-/// <summary>Loads the questions of several versions in four queries.</summary>
+/// <summary>Loads the questions of several versions (only versions of McqQuestion items) in four queries.</summary>
 internal static class QuestionReads
 {
+    /// <summary>
+    /// The difficulty and tags of the given versions whose item is of <paramref name="contentType"/> (L6.2: MCQ and CQ
+    /// questions share <c>content.question_details</c>, so each loader reads only its own type).
+    /// </summary>
+    public static Task<List<QuestionDetail>> DetailsOfAsync(AppDbContext db, Guid[] versionIds, ContentType contentType, CancellationToken cancellationToken) =>
+        (from detail in db.Set<QuestionDetail>().AsNoTracking()
+         join version in db.Set<ContentVersion>().AsNoTracking() on detail.VersionId equals version.Id
+         join item in db.Set<ContentItem>().AsNoTracking() on version.ItemId equals item.Id
+         where versionIds.Contains(detail.VersionId) && item.ContentType == contentType
+         select detail).ToListAsync(cancellationToken);
+
     public static async Task<IReadOnlyDictionary<Guid, QuestionContent>> LoadAsync(AppDbContext db, IReadOnlyCollection<Guid> versionIds, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(versionIds);
@@ -133,7 +144,7 @@ internal static class QuestionReads
         }
 
         var ids = versionIds.Distinct().ToArray();
-        var details = await db.Set<QuestionDetail>().AsNoTracking().Where(detail => ids.Contains(detail.VersionId)).ToListAsync(cancellationToken);
+        var details = await DetailsOfAsync(db, ids, ContentType.McqQuestion, cancellationToken);
         if (details.Count == 0)
         {
             return new Dictionary<Guid, QuestionContent>();

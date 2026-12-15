@@ -1758,7 +1758,7 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_items_archived", "(status = 'Active' AND archived_at IS NULL AND archived_by IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL AND archived_by IS NOT NULL AND published_version_id IS NULL)");
 
-                            t.HasCheckConstraint("ck_items_content_type", "content_type IN ('TextNote', 'McqQuestion')");
+                            t.HasCheckConstraint("ck_items_content_type", "content_type IN ('TextNote', 'McqQuestion', 'CqQuestion')");
 
                             t.HasCheckConstraint("ck_items_published_state", "published_state = 'Published'");
 
@@ -1983,6 +1983,125 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_version_decisions_kind", "kind IN ('Approved', 'RevisionRequested', 'Restored')");
 
                             t.HasCheckConstraint("ck_version_decisions_text", "(kind = 'Approved' AND text IS NULL) OR (kind IN ('RevisionRequested', 'Restored') AND text IS NOT NULL AND text ~ '[^[:space:]]' AND char_length(text) <= 2000)");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.CqPart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Marks")
+                        .HasColumnType("integer")
+                        .HasColumnName("marks");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cq_parts");
+
+                    b.HasAlternateKey("Id", "VersionId")
+                        .HasName("ux_cq_parts_id_version_id");
+
+                    b.HasIndex("VersionId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ux_cq_parts_version_id_position");
+
+                    b.ToTable("cq_parts", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_cq_parts_marks", "marks BETWEEN 1 AND 20");
+
+                            t.HasCheckConstraint("ck_cq_parts_position", "position BETWEEN 1 AND 10");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.CqPartAnswer", b =>
+                {
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<string>("LanguageCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("language_code");
+
+                    b.Property<string>("MarkingGuide")
+                        .HasColumnType("text")
+                        .HasColumnName("marking_guide");
+
+                    b.Property<string>("ModelAnswer")
+                        .HasColumnType("text")
+                        .HasColumnName("model_answer");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("PartId", "LanguageCode")
+                        .HasName("pk_cq_part_answers");
+
+                    b.HasIndex("LanguageCode")
+                        .HasDatabaseName("ix_cq_part_answers_language_code");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_cq_part_answers_version_id");
+
+                    b.HasIndex("PartId", "VersionId")
+                        .HasDatabaseName("ix_cq_part_answers_part_id_version_id");
+
+                    b.ToTable("cq_part_answers", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_cq_part_answers_marking_guide", "marking_guide IS NULL OR (marking_guide ~ '[^[:space:]]' AND char_length(marking_guide) <= 5000)");
+
+                            t.HasCheckConstraint("ck_cq_part_answers_model_answer", "model_answer IS NULL OR (model_answer ~ '[^[:space:]]' AND char_length(model_answer) <= 10000)");
+
+                            t.HasCheckConstraint("ck_cq_part_answers_present", "model_answer IS NOT NULL OR marking_guide IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.CqPartPrompt", b =>
+                {
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<string>("LanguageCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("language_code");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("text");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("PartId", "LanguageCode")
+                        .HasName("pk_cq_part_prompts");
+
+                    b.HasIndex("LanguageCode")
+                        .HasDatabaseName("ix_cq_part_prompts_language_code");
+
+                    b.HasIndex("VersionId")
+                        .HasDatabaseName("ix_cq_part_prompts_version_id");
+
+                    b.HasIndex("PartId", "VersionId")
+                        .HasDatabaseName("ix_cq_part_prompts_part_id_version_id");
+
+                    b.ToTable("cq_part_prompts", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_cq_part_prompts_text", "text ~ '[^[:space:]]' AND char_length(text) <= 2000");
                         });
                 });
 
@@ -3930,6 +4049,52 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_version_decisions_users_actor_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.CqPart", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cq_parts_versions_version_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.CqPartAnswer", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Platform.Language", null)
+                        .WithMany()
+                        .HasForeignKey("LanguageCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cq_part_answers_languages_language_code");
+
+                    b.HasOne("LearningPlatform.Domain.Content.CqPart", null)
+                        .WithMany()
+                        .HasForeignKey("PartId", "VersionId")
+                        .HasPrincipalKey("Id", "VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cq_part_answers_parts");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.CqPartPrompt", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Platform.Language", null)
+                        .WithMany()
+                        .HasForeignKey("LanguageCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cq_part_prompts_languages_language_code");
+
+                    b.HasOne("LearningPlatform.Domain.Content.CqPart", null)
+                        .WithMany()
+                        .HasForeignKey("PartId", "VersionId")
+                        .HasPrincipalKey("Id", "VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cq_part_prompts_parts");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Content.QuestionDetail", b =>

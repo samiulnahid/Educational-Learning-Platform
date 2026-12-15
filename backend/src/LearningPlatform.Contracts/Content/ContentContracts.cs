@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace LearningPlatform.Contracts.Content;
 
 // C0 content governance, admin API (/api/v1/content/...). No Student endpoint exists in C0. Enum-like values are
-// strings: anchorKind Class | Subject | Chapter | Topic | Subtopic; contentType TextNote | McqQuestion (L4); status Active | Archived;
+// strings: anchorKind Class | Subject | Chapter | Topic | Subtopic; contentType TextNote | McqQuestion (L4) | CqQuestion (L6.2); status Active | Archived;
 // state Draft | Submitted | Retracted | RevisionRequested | Published | Superseded | Withdrawn | Archived; decision kind
 // Approved | RevisionRequested | Restored; withdrawal category FactualError | Inappropriate | Copyright | Other.
 // Versions (concurrency tokens) are opaque strings.
@@ -55,7 +55,7 @@ public sealed record ArchiveContentItemRequest(string Version);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SetContentPreviewRequest([property: JsonRequired] bool Preview, string Version);
 
-/// <summary>The items of one anchor, newest first; optionally of one content type only (L4: <c>TextNote</c> or <c>McqQuestion</c>).</summary>
+/// <summary>The items of one anchor, newest first; optionally of one content type only (<c>TextNote</c>, <c>McqQuestion</c> or <c>CqQuestion</c>).</summary>
 public sealed record ContentItemListRequest
 {
     public string? AnchorKind { get; set; }
@@ -119,7 +119,8 @@ public sealed record ContentVersionResponse(
     IReadOnlyList<ContentDecisionResponse> Decisions,
     string Version,
     IReadOnlyList<ContentAssetResponse> Assets,
-    McqQuestionResponse? Question = null);
+    McqQuestionResponse? Question = null,
+    CqQuestionResponse? CqQuestion = null);
 
 public sealed record TextNoteTranslationResponse(string LanguageCode, string Title, string Body);
 

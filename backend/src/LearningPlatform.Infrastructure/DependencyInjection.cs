@@ -93,6 +93,8 @@ public static class DependencyInjection
         services.AddScoped<Application.Content.IContentReadQueries, Content.ContentReadQueries>();
         services.AddScoped<Application.Content.Questions.IQuestionRepository, Content.QuestionRepository>();
         services.AddScoped<Application.Content.Questions.IQuestionReadQueries, Content.QuestionReadQueries>();
+        services.AddScoped<Application.Content.Questions.ICqQuestionRepository, Content.CqQuestionRepository>();
+        services.AddScoped<Application.Content.Questions.ICqQuestionReadQueries, Content.CqQuestionReadQueries>();
         services.AddScoped<Application.Assessment.IQuizRepository, Assessment.QuizRepository>();
         services.AddScoped<Application.Assessment.IQuizReadQueries, Assessment.QuizReadQueries>();
         services.AddScoped<Application.Assessment.IQuizAttemptRepository, Assessment.QuizAttemptRepository>();

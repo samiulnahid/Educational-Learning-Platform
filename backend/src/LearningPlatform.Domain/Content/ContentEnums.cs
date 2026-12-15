@@ -15,11 +15,15 @@ public enum ContentAnchorKind
 /// (L4): a multiple-choice question; its translations carry a short admin label (title) and the question stem (body), and
 /// its options, answer key, explanations, difficulty and tags belong to the version (content.question_* tables). Students
 /// never read a question as a lesson: only through a quiz attempt (L5), never with its key before submitting.
+/// <see cref="CqQuestion"/> (L6.2): a creative question; its translations carry the admin label (title) and the stem
+/// (body), and its 1–10 sub-questions with marks, prompts, model answers and marking guides belong to the version
+/// (content.cq_* tables; difficulty and tags in content.question_details). Students never read it in L6.2.
 /// </summary>
 public enum ContentType
 {
     TextNote,
     McqQuestion,
+    CqQuestion,
 }
 
 /// <summary>The difficulty of a question (L4). Stored as text.</summary>

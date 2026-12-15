@@ -4287,6 +4287,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/cq-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Creates a CqQuestion item with its first Draft version (label and stem translations, difficulty, tags, parts). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.CreateCqQuestionRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.CreateCqQuestionRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.CreateCqQuestionRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentItemDetailResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/cq-questions/{itemId}/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replaces the whole CQ of the caller's own Draft (the version's token is required). Another content type is <c>422
+         *     content.item.wrong_content_type</c>. Whether every part has a prompt and a model answer in the platform default
+         *     language is checked at submit (`422 content.cq_question.incomplete`).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.SaveCqQuestionDraftRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.SaveCqQuestionDraftRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.SaveCqQuestionDraftRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentItemDetailResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/localization": {
         parameters: {
             query?: never;
@@ -10920,12 +11092,51 @@ export interface components {
             assets: components["schemas"]["LearningPlatform.Contracts.Content.ContentAssetResponse"][];
             /** @description The question part of a version (admin only: it carries the answer key). */
             question?: components["schemas"]["LearningPlatform.Contracts.Content.McqQuestionResponse"] | null;
+            /** @description The CQ part of a version (admin only: it carries the model answers and marking guides). */
+            cqQuestion?: components["schemas"]["LearningPlatform.Contracts.Content.CqQuestionResponse"] | null;
+        };
+        /** @description One sub-question in display position (the list order). */
+        "LearningPlatform.Contracts.Content.CqPartInput": {
+            /** Format: int32 */
+            marks: number;
+            prompts: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextInput"][];
+            modelAnswers: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextInput"][];
+            markingGuides: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextInput"][];
+        };
+        "LearningPlatform.Contracts.Content.CqPartResponse": {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            position: number;
+            /** Format: int32 */
+            marks: number;
+            prompts: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextResponse"][];
+            modelAnswers: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextResponse"][];
+            markingGuides: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextResponse"][];
+        };
+        /** @description The CQ part of a version (admin only: it carries the model answers and marking guides). */
+        "LearningPlatform.Contracts.Content.CqQuestionResponse": {
+            difficulty: string;
+            tags: string[];
+            /** Format: int32 */
+            totalMarks: number;
+            parts: components["schemas"]["LearningPlatform.Contracts.Content.CqPartResponse"][];
         };
         /** @description A new Draft version copied from an existing version of the same item. `Version` is the item's. */
         "LearningPlatform.Contracts.Content.CreateContentVersionRequest": {
             /** Format: uuid */
             sourceVersionId: string;
             version: string;
+        };
+        /** @description A new CqQuestion item with its first Draft version, anchored to an L1 node or a Class. */
+        "LearningPlatform.Contracts.Content.CreateCqQuestionRequest": {
+            anchorKind: string;
+            /** Format: uuid */
+            anchorId: string;
+            translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
+            difficulty: string;
+            tags: string[];
+            parts: components["schemas"]["LearningPlatform.Contracts.Content.CqPartInput"][];
         };
         /** @description A new McqQuestion item with its first Draft version, anchored to an L1 node or a Class. */
         "LearningPlatform.Contracts.Content.CreateMcqQuestionRequest": {
@@ -10993,6 +11204,14 @@ export interface components {
         "LearningPlatform.Contracts.Content.RestoreContentRequest": {
             version: string;
             reason: string;
+        };
+        /** @description Replaces the whole CQ of the caller's Draft (labels and stems, difficulty, tags, parts). `Version` is the version's. */
+        "LearningPlatform.Contracts.Content.SaveCqQuestionDraftRequest": {
+            version: string;
+            translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
+            difficulty: string;
+            tags: string[];
+            parts: components["schemas"]["LearningPlatform.Contracts.Content.CqPartInput"][];
         };
         /** @description Replaces the whole question of the caller's Draft (labels and stems, difficulty, tags, options, explanations). `Version` is the version's. */
         "LearningPlatform.Contracts.Content.SaveMcqQuestionDraftRequest": {

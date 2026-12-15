@@ -7,6 +7,9 @@
 // publishability rule are the real API's (integration-tested); the stub treats every anchor as published.
 // L4: MCQ questions are content items too (`contentType: "McqQuestion"`, the question on each version, created and
 // saved through /api/v1/content/questions, an exact-duplicate warning, completeness at submit, no preview or files).
+// L6.2: CQs likewise (`contentType: "CqQuestion"`, `cqQuestion` on each version, /api/v1/content/cq-questions, 1–10
+// sub-questions of 1–20 marks, a prompt and a model answer per sub-question in the default language at submit; no
+// duplicate warning, preview or files). Never in a Student response.
 // Not production code.
 
 import { createHash, randomUUID } from "node:crypto";
@@ -15,6 +18,7 @@ const PATH =
   /^\/api\/v1\/content\/items(?:\/([^/]+)(?:\/(archive|preview|versions)(?:\/([^/]+)(?:\/([a-z-]+)(?:\/([^/]+))?)?)?)?)?$/;
 const QUESTION_PATH =
   /^\/api\/v1\/content\/questions(?:\/([^/]+)\/(?:versions\/([^/]+)|(duplicates)))?$/;
+const CQ_PATH = /^\/api\/v1\/content\/cq-questions(?:\/([^/]+)\/versions\/([^/]+))?$/;
 const KINDS = ["Class", "Subject", "Chapter", "Topic", "Subtopic"];
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
 const CATEGORIES = ["FactualError", "Inappropriate", "Copyright", "Other"];
@@ -84,7 +88,8 @@ export function createContentStub({
     return world.content;
   };
 
-  const isPath = (pathname) => PATH.test(pathname) || QUESTION_PATH.test(pathname);
+  const isPath = (pathname) =>
+    PATH.test(pathname) || QUESTION_PATH.test(pathname) || CQ_PATH.test(pathname);
 
   const invalid = (res, field) =>
     send(res, 400, {
@@ -110,9 +115,10 @@ export function createContentStub({
    * A version as the API sends it: its languages always; its full text (`translations`) only when `withText` (in an
    * item response the open and the Published version; GET …/versions/{versionId} always), `null` otherwise.
    */
-  const versionResponse = ({ assets, question, ...version }, withText) => ({
+  const versionResponse = ({ assets, question, cqQuestion, ...version }, withText) => ({
     ...version,
     question: withText && question ? questionResponse(question) : null,
+    cqQuestion: withText && cqQuestion ? cqResponse(cqQuestion) : null,
     languages: version.translations
       .map((translation) => translation.languageCode)
       .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
@@ -188,6 +194,21 @@ export function createContentStub({
     explanations: question.explanations.map((text) => ({ ...text })),
   });
 
+  /** L6.2: a CQ as the API sends it (admin only): parts in order, total marks. */
+  const cqResponse = (cq) => ({
+    difficulty: cq.difficulty,
+    tags: [...cq.tags],
+    totalMarks: cq.parts.reduce((total, part) => total + part.marks, 0),
+    parts: cq.parts.map((part, index) => ({
+      id: part.id,
+      position: index + 1,
+      marks: part.marks,
+      prompts: part.prompts.map((text) => ({ ...text })),
+      modelAnswers: part.modelAnswers.map((text) => ({ ...text })),
+      markingGuides: part.markingGuides.map((text) => ({ ...text })),
+    })),
+  });
+
   /** L4: texts in distinct enabled languages, non-blank and within `max` after trimming. */
   const textsOf = (list, max, allowEmpty) => {
     if (!Array.isArray(list) || (!allowEmpty && list.length === 0)) return undefined;
@@ -208,8 +229,8 @@ export function createContentStub({
     return result;
   };
 
-  /** L4: the question part of a create or save request as the API validates it, or `undefined`. */
-  const questionOf = (body) => {
+  /** L4 (shared by L6.2): the difficulty and normalized tags of a question request, or `undefined`. */
+  const difficultyAndTagsOf = (body) => {
     if (
       !DIFFICULTIES.includes(body?.difficulty) ||
       !Array.isArray(body?.tags) ||
@@ -224,6 +245,14 @@ export function createContentStub({
       new Set(tags).size !== tags.length
     )
       return undefined;
+    return { difficulty: body.difficulty, tags };
+  };
+
+  /** L4: the question part of a create or save request as the API validates it, or `undefined`. */
+  const questionOf = (body) => {
+    const meta = difficultyAndTagsOf(body);
+    if (!meta) return undefined;
+    const { tags } = meta;
     const list = body?.options;
     if (
       !Array.isArray(list) ||
@@ -242,6 +271,36 @@ export function createContentStub({
     if (!explanations) return undefined;
     return { difficulty: body.difficulty, tags, options, explanations };
   };
+
+  /** L6.2: the CQ part of a create or save request as the API validates it (L6-D11), or `undefined`. */
+  const cqOf = (body) => {
+    const base = difficultyAndTagsOf(body);
+    const list = body?.parts;
+    if (!base || !Array.isArray(list) || list.length < 1 || list.length > 10) return undefined;
+    const parts = [];
+    for (const part of list) {
+      if (!Number.isInteger(part?.marks) || part.marks < 1 || part.marks > 20) return undefined;
+      const prompts = textsOf(part?.prompts, 2000, false);
+      const modelAnswers = textsOf(part?.modelAnswers ?? [], 10_000, true);
+      const markingGuides = textsOf(part?.markingGuides ?? [], 5000, true);
+      if (!prompts || !modelAnswers || !markingGuides) return undefined;
+      parts.push({ id: randomUUID(), marks: part.marks, prompts, modelAnswers, markingGuides });
+    }
+    return { difficulty: base.difficulty, tags: base.tags, parts };
+  };
+
+  const copyCq = (cq) =>
+    cq && {
+      ...cq,
+      tags: [...cq.tags],
+      parts: cq.parts.map((part) => ({
+        ...part,
+        id: randomUUID(),
+        prompts: part.prompts.map((text) => ({ ...text })),
+        modelAnswers: part.modelAnswers.map((text) => ({ ...text })),
+        markingGuides: part.markingGuides.map((text) => ({ ...text })),
+      })),
+    };
 
   const copyQuestion = (question) =>
     question && {
@@ -297,6 +356,8 @@ export function createContentStub({
     };
     const content = state(user.world);
     const now = new Date().toISOString();
+    const cqPath = CQ_PATH.exec(url.pathname);
+    if (cqPath) return cqQuestions(req, res, cookies, { cqPath, content, viewer, has, user, now });
     const questionPath = QUESTION_PATH.exec(url.pathname);
     if (questionPath)
       return questions(req, res, cookies, { questionPath, content, has, viewer, user, now });
@@ -443,6 +504,7 @@ export function createContentStub({
         source.id,
       );
       copy.question = copyQuestion(source.question);
+      copy.cqQuestion = copyCq(source.cqQuestion);
       copy.assets = source.assets.map((asset) => ({
         ...asset,
         id: randomUUID(),
@@ -509,6 +571,15 @@ export function createContentStub({
           )
         )
           return problem(res, 422, "content.question.incomplete");
+        if (
+          item.contentType === "CqQuestion" &&
+          !version.cqQuestion?.parts.every(
+            (part) =>
+              part.prompts.some((text) => text.languageCode === DEFAULT_LANGUAGE) &&
+              part.modelAnswers.some((text) => text.languageCode === DEFAULT_LANGUAGE),
+          )
+        )
+          return problem(res, 422, "content.cq_question.incomplete");
         Object.assign(version, {
           state: "Submitted",
           submittedAt: now,
@@ -652,6 +723,57 @@ export function createContentStub({
     if (version.state !== "Draft") return problem(res, 422, "content.version.not_editable");
     version.translations = translations;
     version.question = question;
+    version.token = token();
+    return send(res, 200, detail(item, viewer));
+  }
+
+  /** L6.2: create a CQ and save a CQ Draft (author only, Draft only); like the question routes, without duplicates. */
+  async function cqQuestions(req, res, cookies, { cqPath, content, viewer, has, user, now }) {
+    const [, itemId, versionId] = cqPath;
+    if (!verifyStateChange(req, res, cookies)) return;
+    const body = await readJson(req);
+    if (!has(AUTHOR)) return problem(res, 403, "auth.forbidden");
+    const translations = translationsOf(body);
+    const cq = cqOf(body);
+    if (!itemId) {
+      if (req.method !== "POST") return problem(res, 404, "stub.not_found");
+      if (!KINDS.includes(body?.anchorKind) || !body?.anchorId || !translations || !cq)
+        return invalid(res, "parts");
+      const item = {
+        id: randomUUID(),
+        contentType: "CqQuestion",
+        anchorKind: body.anchorKind,
+        anchorId: body.anchorId,
+        classId:
+          body.anchorKind === "Class" ? body.anchorId : "00000000-0000-7000-8000-000000001006",
+        status: "Active",
+        publishedVersionId: null,
+        isPreview: false,
+        createdAt: now,
+        token: token(),
+        versions: [],
+      };
+      newVersion(item, user.id, translations).cqQuestion = cq;
+      content.items.set(item.id, item);
+      return send(res, 201, detail(item, viewer));
+    }
+    if (req.method !== "PUT") return problem(res, 404, "stub.not_found");
+    const item = content.items.get(itemId);
+    if (!item || !item.versions.some((version) => visible(version, viewer)))
+      return problem(res, 404, "content.item.not_found");
+    const version = item.versions.find(
+      (candidate) => candidate.id === versionId && visible(candidate, viewer),
+    );
+    if (!version) return problem(res, 404, "content.version.not_found");
+    if (!translations || !cq) return invalid(res, "parts");
+    if (version.authorId !== user.id) return problem(res, 403, "content.version.author_only");
+    if (body?.version !== version.token)
+      return problem(res, 409, "content.version.version_conflict");
+    if (item.contentType !== "CqQuestion")
+      return problem(res, 422, "content.item.wrong_content_type");
+    if (version.state !== "Draft") return problem(res, 422, "content.version.not_editable");
+    version.translations = translations;
+    version.cqQuestion = cq;
     version.token = token();
     return send(res, 200, detail(item, viewer));
   }

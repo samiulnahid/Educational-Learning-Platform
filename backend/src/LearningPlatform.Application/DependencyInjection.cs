@@ -125,6 +125,7 @@ public static class DependencyInjection
         services.AddScoped<Content.Student.StudentContentHandlers>();
         // L4/L5: the question bank (governed content), practice quizzes (admin) and Student attempts.
         services.AddScoped<Content.Questions.QuestionHandlers>();
+        services.AddScoped<Content.Questions.CqQuestionHandlers>();
         services.AddScoped<Assessment.Quizzes.QuizHandlers>();
         services.AddScoped<Assessment.Attempts.StudentQuizHandlers>();
         services.AddScoped<Assessment.Tests.TestHandlers>();

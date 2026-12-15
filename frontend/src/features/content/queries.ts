@@ -6,8 +6,11 @@ import {
   type AnchorKind,
   archiveItem,
   setPreview,
+  createCqQuestion,
   createQuestion,
   createTextNote,
+  type CqQuestionInput,
+  saveCqQuestionDraft,
   getQuestionDuplicates,
   type QuestionInput,
   saveQuestionDraft,
@@ -101,6 +104,21 @@ export const useSaveQuestionDraft = () => {
   return useContentMutation(
     (variables: QuestionInput & { itemId: string; versionId: string; version: string }) =>
       saveQuestionDraft(apiClient, variables.itemId, variables.versionId, variables),
+    (detail) => queryClient.setQueryData(contentKeys.item(detail.item.id), detail),
+  );
+};
+
+export const useCreateCqQuestion = () =>
+  useContentMutation((variables: CqQuestionInput & { anchorKind: AnchorKind; anchorId: string }) =>
+    createCqQuestion(apiClient, variables),
+  );
+
+/** As useSaveQuestionDraft, for a CQ (L6.2). */
+export const useSaveCqQuestionDraft = () => {
+  const queryClient = useQueryClient();
+  return useContentMutation(
+    (variables: CqQuestionInput & { itemId: string; versionId: string; version: string }) =>
+      saveCqQuestionDraft(apiClient, variables.itemId, variables.versionId, variables),
     (detail) => queryClient.setQueryData(contentKeys.item(detail.item.id), detail),
   );
 };

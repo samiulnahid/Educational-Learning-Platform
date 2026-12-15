@@ -224,7 +224,12 @@ public sealed class ContentItemHandlers(
 
 /// <summary>Maps the content rows to responses, applying the read-access rules for the caller (C0 §6).</summary>
 public sealed class ContentItemReads(
-    IContentReadQueries queries, IContentAssetRepository assets, ContentAccess access, ILocalizationSettingsReader localization, IQuestionReadQueries questions)
+    IContentReadQueries queries,
+    IContentAssetRepository assets,
+    ContentAccess access,
+    ILocalizationSettingsReader localization,
+    IQuestionReadQueries questions,
+    ICqQuestionReadQueries cqQuestions)
 {
     public async Task<Result<ContentItemDetailResponse>> DetailAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
@@ -257,6 +262,10 @@ public sealed class ContentItemReads(
         var questionsOf = detail.Item.ContentType == ContentType.McqQuestion
             ? await questions.GetAsync(withText, cancellationToken)
             : new Dictionary<Guid, QuestionContent>();
+        // L6.2: a CQ version carries its CQ (with the model answers and marking guides: admin only) the same way.
+        var cqQuestionsOf = detail.Item.ContentType == ContentType.CqQuestion
+            ? await cqQuestions.GetAsync(withText, cancellationToken)
+            : new Dictionary<Guid, CqQuestionContent>();
         var titles = detail.Titles.ToLookup(title => title.VersionId);
         var decisions = detail.Decisions.ToLookup(decision => decision.VersionId);
         var versions = visible.Select(version => ToResponse(
@@ -265,7 +274,8 @@ public sealed class ContentItemReads(
             withText.Contains(version.Id) ? texts[version.Id] : null,
             decisions[version.Id],
             files[version.Id],
-            questionsOf.GetValueOrDefault(version.Id))).ToArray();
+            questionsOf.GetValueOrDefault(version.Id),
+            cqQuestionsOf.GetValueOrDefault(version.Id))).ToArray();
         var titled = Title(visible.Select(version => (version.Id, version.State,
             titles[version.Id].Select(title => new TextNoteContent(title.LanguageCode, title.Title, string.Empty)).ToArray() as IReadOnlyList<TextNoteContent>)),
             detail.Item.PublishedVersionId, languages);
@@ -285,8 +295,10 @@ public sealed class ContentItemReads(
         }
 
         var files = await assets.ListForVersionsAsync([versionId], cancellationToken);
+        // Each read returns only versions of its own content type (an McqQuestion or a CqQuestion item).
         var question = (await questions.GetAsync([versionId], cancellationToken)).GetValueOrDefault(versionId);
-        return ToResponse(row.Version, row.Translations.Select(text => text.LanguageCode), row.Translations, row.Decisions, files, question);
+        var cqQuestion = question is null ? (await cqQuestions.GetAsync([versionId], cancellationToken)).GetValueOrDefault(versionId) : null;
+        return ToResponse(row.Version, row.Translations.Select(text => text.LanguageCode), row.Translations, row.Decisions, files, question, cqQuestion);
     }
 
     /// <summary>Whether an item response carries the version's full text: the open (Draft or Submitted) and the Published version.</summary>
@@ -299,7 +311,8 @@ public sealed class ContentItemReads(
         IEnumerable<TextNoteContent>? texts,
         IEnumerable<ContentVersionDecision> decisions,
         IEnumerable<ContentAssetRow> files,
-        QuestionContent? question) =>
+        QuestionContent? question,
+        CqQuestionContent? cqQuestion) =>
         new(
             version.Id,
             version.Number,
@@ -326,7 +339,8 @@ public sealed class ContentItemReads(
                 .ToArray(),
             ContentVersionToken.Format(version.Version),
             files.Select(ContentAssetHandlers.ToResponse).ToArray(),
-            question is null ? null : ToResponse(question));
+            question is null ? null : ToResponse(question),
+            cqQuestion is null ? null : ToResponse(cqQuestion));
 
     internal static McqQuestionResponse ToResponse(QuestionContent question) =>
         new(
@@ -335,6 +349,17 @@ public sealed class ContentItemReads(
             question.Options.Select((option, index) => new McqOptionResponse(
                 option.Id, index + 1, option.IsCorrect, option.Texts.Select(text => new QuestionTextResponse(text.LanguageCode, text.Text)).ToArray())).ToArray(),
             question.Explanations.Select(text => new QuestionTextResponse(text.LanguageCode, text.Text)).ToArray());
+
+    internal static CqQuestionResponse ToResponse(CqQuestionContent question) =>
+        new(
+            question.Difficulty.ToString(),
+            question.Tags.ToArray(),
+            question.TotalMarks,
+            question.Parts.Select((part, index) => new CqPartResponse(
+                part.Id, index + 1, part.Marks, Texts(part.Prompts), Texts(part.ModelAnswers), Texts(part.MarkingGuides))).ToArray());
+
+    private static QuestionTextResponse[] Texts(IEnumerable<QuestionText> texts) =>
+        texts.Select(text => new QuestionTextResponse(text.LanguageCode, text.Text)).ToArray();
 
     public async Task<PagedResponse<ContentItemSummaryResponse>> ListAsync(
         ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, int page, int pageSize, CancellationToken cancellationToken = default)
