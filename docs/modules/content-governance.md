@@ -417,7 +417,7 @@ deletes the `exam.*` grants before their eligibility and permission rows, and dr
   general. A platform-wide per-user rate limiter is a follow-up requirement before public launch.
 - **No Worker finalization:** expired attempts are finalized lazily, never by a Worker job.
 - **`lp_api` triggers untested:** no trigger test runs under the `lp_api` role for L6.1.
-- **`exam.grade` has no effect yet:** it is for L6.3.
+- **`exam.grade` had no effect in L6.1:** L6.3 uses it for grading (§12).
 
 ## 11. L6.2 CQ Authoring (implemented 2026-12-15; merged into `main` by PR #16 at `3d99a83`)
 
@@ -475,11 +475,12 @@ Bangla and English (`content.cq`, `content.cqValidation`).
 - `lp_api` CQ trigger tests: added in L6.3 (the CQ authoring, answering and grading classes run under `lp_api`).
 - Model answers are plain text (no Markdown rendering, images or files).
 
-## 12. L6.3 CQ Student Answering and Manual Grading (implemented 2026-12-15; on `feature/l6-3-cq-answering-grading`; not committed)
+## 12. L6.3 CQ Student Answering and Manual Grading (implemented 2026-12-15; merged into `main` by PR #17 at `2766bdd`)
 
-**Status:** implemented and verified locally on `feature/l6-3-cq-answering-grading` (from `origin/main` at `3d99a83`);
-not committed, pushed or merged. Migration `20261215063011_Assessment_CqGrading` is applied only to disposable
-Testcontainers. `grant-m1-api.PROPOSED.sql` remains a proposal, NOT deployed.
+**Status:** merged into `main` by PR #17 (merge commit `2766bdd0646ec2885f9c5d51eb09736a4bae38df`, containing
+`54032b083c6997fdf611254178b7faede11c00fc`); not deployed. Migration `20261215063011_Assessment_CqGrading` was applied
+only to disposable Testcontainers databases, never to a persistent database. `grant-m1-api.PROPOSED.sql` remains a
+proposal, NOT deployed.
 
 **Owner decisions (approved 2026-12-15):**
 - **L6-D12 (answer format):** typed plain text only, one answer per CQ sub-question, at most 5,000 characters (after
