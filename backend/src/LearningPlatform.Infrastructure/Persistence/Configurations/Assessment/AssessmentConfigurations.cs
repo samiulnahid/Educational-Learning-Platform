@@ -352,14 +352,18 @@ internal sealed class TestAttemptAnswerConfiguration : IEntityTypeConfiguration<
         builder.ToTable("test_attempt_answers", AssessmentMapping.Schema, table =>
         {
             table.HasCheckConstraint("ck_test_attempt_answers_position", $"position >= 1 AND position <= {TestRules.MaxQuestions}");
+            // L6.3: a CQ question of an attempt has no options (an empty order) and is never auto-graded (its parts are).
             table.HasCheckConstraint("ck_test_attempt_answers_option_order",
-                $"cardinality(option_order) >= {QuestionRules.MinOptions} AND cardinality(option_order) <= {QuestionRules.MaxOptions}"
+                $"(cardinality(option_order) = 0 OR (cardinality(option_order) >= {QuestionRules.MinOptions} AND cardinality(option_order) <= {QuestionRules.MaxOptions}))"
                 + " AND array_position(option_order, NULL::uuid) IS NULL");
             table.HasCheckConstraint("ck_test_attempt_answers_selection",
                 $"selected_option_ids IS NULL OR (selected_option_ids <@ option_order AND cardinality(selected_option_ids) >= 1 AND cardinality(selected_option_ids) <= {QuestionRules.MaxOptions})");
+            table.HasCheckConstraint("ck_test_attempt_answers_cq_ungraded", "cardinality(option_order) > 0 OR is_correct IS NULL");
         });
 
         builder.HasKey(answer => new { answer.AttemptId, answer.Position }).HasName("pk_test_attempt_answers");
+        // L6.3: the target of the CQ parts' composite key (a part belongs to an attempt question of the same version).
+        builder.HasAlternateKey(answer => new { answer.AttemptId, answer.Position, answer.VersionId }).HasName("ux_test_attempt_answers_attempt_id_position_version_id");
         builder.Property(answer => answer.OptionOrder).HasColumnType("uuid[]");
         builder.Property(answer => answer.SelectedOptionIds).HasColumnType("uuid[]");
         builder.HasOne<TestAttempt>().WithMany().HasForeignKey(answer => answer.AttemptId)
@@ -375,5 +379,76 @@ internal sealed class TestAttemptAnswerConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(answer => new { answer.AttemptId, answer.QuestionPosition }).IsUnique().HasDatabaseName("ux_test_attempt_answers_attempt_id_question_position");
         builder.HasIndex(answer => new { answer.TestId, answer.QuestionPosition, answer.VersionId }).HasDatabaseName("ix_test_attempt_answers_test_id_question_position_version_id");
         builder.HasIndex(answer => answer.VersionId).HasDatabaseName("ix_test_attempt_answers_version_id");
+    }
+}
+
+/// <summary>
+/// L6.3: one CQ sub-question of a test attempt with the Student's answer and its grade. The cross-row rules (rows are
+/// inserted only when the attempt starts, copying the part's marks; answers change only while it is InProgress; marks only
+/// once it finished, by its assigned grader who is not the CQ's author, and never after the test's results are released)
+/// are created by the migration in SQL.
+/// </summary>
+internal sealed class TestAttemptCqPartConfiguration : IEntityTypeConfiguration<TestAttemptCqPart>
+{
+    public void Configure(EntityTypeBuilder<TestAttemptCqPart> builder)
+    {
+        builder.ToTable("test_attempt_cq_parts", AssessmentMapping.Schema, table =>
+        {
+            table.HasCheckConstraint("ck_test_attempt_cq_parts_part_position", $"part_position >= 1 AND part_position <= {CqRules.MaxParts}");
+            table.HasCheckConstraint("ck_test_attempt_cq_parts_max_marks", $"max_marks >= {CqRules.MinMarks} AND max_marks <= {CqRules.MaxMarks}");
+            table.HasCheckConstraint("ck_test_attempt_cq_parts_answer",
+                $"answer_text IS NULL OR (answer_text ~ '[^[:space:]]' AND char_length(answer_text) <= {CqAnswerRules.AnswerMaxLength})");
+            table.HasCheckConstraint("ck_test_attempt_cq_parts_answered_at", "(answer_text IS NULL) = (answered_at IS NULL)");
+            table.HasCheckConstraint("ck_test_attempt_cq_parts_marks", "marks IS NULL OR (marks >= 0 AND marks <= max_marks)");
+            table.HasCheckConstraint("ck_test_attempt_cq_parts_comment",
+                $"comment IS NULL OR (comment ~ '[^[:space:]]' AND char_length(comment) <= {CqAnswerRules.CommentMaxLength})");
+            table.HasCheckConstraint("ck_test_attempt_cq_parts_grade",
+                "(marks IS NULL AND comment IS NULL AND graded_by IS NULL AND graded_at IS NULL) OR (marks IS NOT NULL AND graded_by IS NOT NULL AND graded_at IS NOT NULL)");
+        });
+
+        builder.HasKey(part => new { part.AttemptId, part.PartId }).HasName("pk_test_attempt_cq_parts");
+        builder.HasOne<TestAttemptAnswer>().WithMany().HasForeignKey(part => new { part.AttemptId, part.Position, part.VersionId })
+            .HasPrincipalKey(answer => new { answer.AttemptId, answer.Position, answer.VersionId })
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_test_attempt_cq_parts_answers");
+        builder.HasOne<CqPart>().WithMany().HasForeignKey(part => new { part.PartId, part.VersionId })
+            .HasPrincipalKey(part => new { part.Id, part.VersionId })
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_test_attempt_cq_parts_cq_parts");
+        builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(part => part.GradedBy)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_test_attempt_cq_parts_users_graded_by");
+
+        builder.HasIndex(part => new { part.AttemptId, part.Position, part.VersionId }).HasDatabaseName("ix_test_attempt_cq_parts_attempt_id_position_version_id");
+        builder.HasIndex(part => new { part.PartId, part.VersionId }).HasDatabaseName("ix_test_attempt_cq_parts_part_id_version_id");
+        builder.HasIndex(part => part.GradedBy).HasDatabaseName("ix_test_attempt_cq_parts_graded_by");
+    }
+}
+
+/// <summary>L6.3: the grader assigned to a finished attempt with CQs (one at a time; never its CQs' author).</summary>
+internal sealed class TestAttemptGraderConfiguration : IEntityTypeConfiguration<TestAttemptGrader>
+{
+    public void Configure(EntityTypeBuilder<TestAttemptGrader> builder)
+    {
+        builder.ToTable("test_attempt_graders", AssessmentMapping.Schema);
+        builder.HasKey(grader => grader.AttemptId).HasName("pk_test_attempt_graders");
+        ContentMapping.Xmin(builder.Property(grader => grader.Version));
+        builder.HasOne<TestAttempt>().WithMany().HasForeignKey(grader => grader.AttemptId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_test_attempt_graders_test_attempts_attempt_id");
+        builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(grader => grader.GraderId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_test_attempt_graders_users_grader_id");
+        builder.HasIndex(grader => grader.GraderId).HasDatabaseName("ix_test_attempt_graders_grader_id");
+    }
+}
+
+/// <summary>L6.3: the explicit, final release of the results of a test with CQs.</summary>
+internal sealed class TestResultReleaseConfiguration : IEntityTypeConfiguration<TestResultRelease>
+{
+    public void Configure(EntityTypeBuilder<TestResultRelease> builder)
+    {
+        builder.ToTable("test_result_releases", AssessmentMapping.Schema);
+        builder.HasKey(release => release.TestId).HasName("pk_test_result_releases");
+        builder.HasOne<Test>().WithMany().HasForeignKey(release => release.TestId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_test_result_releases_tests_test_id");
+        builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(release => release.ReleasedBy)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_test_result_releases_users_released_by");
+        builder.HasIndex(release => release.ReleasedBy).HasDatabaseName("ix_test_result_releases_released_by");
     }
 }

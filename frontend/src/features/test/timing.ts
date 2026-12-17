@@ -33,51 +33,52 @@ export const URGENT_MS = 5 * 60 * 1000;
 export type SaveStatus = "saving" | "saved" | "failed";
 
 /**
- * Saves each question's latest selection, one request at a time per question, in order: a change made while a save is
- * in flight is sent after it (only the latest), so an older selection can never overwrite a newer one. Different
- * questions save independently. `stop()` drops what is queued (the attempt has finished or the page unmounted);
- * `resume()` accepts changes again.
+ * Saves each key's latest value (an MCQ question's selection; L6.3: a CQ part's text), one request at a time per key, in
+ * order: a change made while a save is in flight is sent after it (only the latest), so an older value can never
+ * overwrite a newer one. Different keys save independently. `stop()` drops what is queued (the attempt has finished or
+ * the page unmounted); `resume()` accepts changes again.
  */
-export function createAutosaver(
-  save: (position: number, optionIds: string[]) => Promise<void>,
-  onStatus: (position: number, status: SaveStatus, error?: unknown) => void,
+export function createAutosaver<K extends string | number = number, V = string[]>(
+  save: (key: K, value: V) => Promise<void>,
+  onStatus: (key: K, status: SaveStatus, error?: unknown) => void,
 ) {
-  const inFlight = new Set<number>();
-  const pending = new Map<number, string[]>();
+  const inFlight = new Set<K>();
+  const pending = new Map<K, V>();
   let stopped = false;
 
-  const run = async (position: number, optionIds: string[]) => {
-    inFlight.add(position);
-    onStatus(position, "saving");
+  const run = async (key: K, value: V) => {
+    inFlight.add(key);
+    onStatus(key, "saving");
     let failure: unknown;
     let failed = false;
     try {
-      await save(position, optionIds);
+      await save(key, value);
     } catch (error) {
       failed = true;
       failure = error;
     }
-    inFlight.delete(position);
+    inFlight.delete(key);
     if (stopped) return;
-    const next = pending.get(position);
-    if (next) {
-      pending.delete(position);
-      void run(position, next);
+    if (pending.has(key)) {
+      const next = pending.get(key) as V;
+      pending.delete(key);
+      void run(key, next);
       return;
     }
-    onStatus(position, failed ? "failed" : "saved", failure);
+    onStatus(key, failed ? "failed" : "saved", failure);
   };
 
   return {
-    change(position: number, optionIds: readonly string[]) {
+    change(key: K, value: V) {
       if (stopped) return;
-      const copy = [...optionIds];
-      if (inFlight.has(position)) {
-        pending.set(position, copy);
-        onStatus(position, "saving");
+      // Arrays are copied so a later change of the caller's array never alters a queued value.
+      const copy = (Array.isArray(value) ? [...(value as unknown[])] : value) as V;
+      if (inFlight.has(key)) {
+        pending.set(key, copy);
+        onStatus(key, "saving");
         return;
       }
-      void run(position, copy);
+      void run(key, copy);
     },
     /** Whether any save is in flight or queued. */
     busy: () => inFlight.size > 0 || pending.size > 0,

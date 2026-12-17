@@ -222,7 +222,7 @@ public sealed class CqQuestionApiTests(StudentContentApiFactory factory) : IClas
     }
 
     [Fact]
-    public async Task PublishedCq_NeverReachesStudents_QuizPools_OrTimedTests()
+    public async Task PublishedCq_NeverReachesStudentsDirectly_OrQuizPools_AndIsATestQuestionWithoutReservation()
     {
         var (author, reviewer) = await _kit.TwoAdminsAsync(Class6);
         _kit.GrantAcademicAdmin(Permissions.ExamManage);
@@ -246,12 +246,13 @@ public sealed class CqQuestionApiTests(StudentContentApiFactory factory) : IClas
         await AssertProblemAsync(await Api.SendAsync(HttpMethod.Post, $"/api/v1/quizzes/{quiz.Id}/publish", reviewer, new QuizActionRequest(quiz.Version)),
             HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.QuizNotEnoughQuestions);
 
-        // Not in a timed test: never reserved, never a test question.
+        // L6.3 (L6-D16): a timed-test question, never reserved (CQs are never in practice quizzes).
         await AssertProblemAsync(await Api.SendAsync(HttpMethod.Put, $"/api/v1/tests/question-reservations/{cq.Item.Id}", author, new SetQuestionReservationRequest(true)),
             HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.ReservationNotAQuestion);
-        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Post, "/api/v1/tests", author, new CreateTestRequest(
+        var test = await ReadAsync<TestResponse>(await Api.SendAsync(HttpMethod.Post, "/api/v1/tests", author, new CreateTestRequest(
                 "Subject", subject, [new(_kit.DefaultLanguage, "Exam", null)], 10, DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1), 1, [cq.Item.Id])),
-            HttpStatusCode.UnprocessableEntity, AssessmentErrorCodes.TestQuestionInvalid);
+            HttpStatusCode.Created);
+        Assert.Equal(("CqQuestion", true), (test.Questions[0].ContentType, test.HasCqQuestions));
         Assert.Contains("only McqQuestion items are reserved", _kit.DbError(
             $"INSERT INTO assessment.reserved_questions (item_id, is_reserved, changed_by, changed_at) VALUES ('{cq.Item.Id}', true, '{author.UserId}', now())"),
             StringComparison.Ordinal);

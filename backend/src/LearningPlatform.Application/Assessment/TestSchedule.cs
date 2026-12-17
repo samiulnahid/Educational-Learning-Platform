@@ -42,6 +42,16 @@ public static class TestSchedule
         return now >= settings.ClosesAt;
     }
 
+    /// <summary>
+    /// L6.3: an MCQ-only test releases its results when its window closes (L6.1, unchanged; L6-D20); a test with CQs only
+    /// by the explicit release, once every CQ answer is graded (L6-D17).
+    /// </summary>
+    public static bool ResultsReleased(TestRow test, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        return test.HasCqQuestions ? test.ResultsReleasedAt is not null : ResultsReleased(test.Settings, now);
+    }
+
     /// <summary>The positions 1…count in a random order: the Student's question order (each test question once).</summary>
     public static int[] ShuffledPositions(int count)
     {

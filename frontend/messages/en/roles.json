@@ -120,7 +120,7 @@
     },
     "exam_grade": {
       "label": "Grade exam answers",
-      "description": "Grade written exam answers. Reserved for upcoming written-question grading; it grants nothing yet."
+      "description": "Grade written (CQ) answers in timed tests of the classes you can access: claim an attempt, give marks and comments until the results are released."
     }
   },
   "badges": {

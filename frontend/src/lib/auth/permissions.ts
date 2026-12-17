@@ -50,8 +50,8 @@ export function hasAnyContentPermission(
 }
 
 /**
- * L5: whether the admin learning-content pages open at all — any content permission, `quiz.manage` or (L6.1)
- * `exam.manage` (quizzes and tests are listed on the same anchor pages). What each section offers is decided per
+ * L5: whether the admin learning-content pages open at all — any content permission, `quiz.manage`, (L6.1)
+ * `exam.manage` or (L6.3) `exam.grade` (quizzes, tests and their grading are on the same anchor pages). What each section offers is decided per
  * permission; the API decides every request.
  */
 export function hasContentOrQuizAccess(
@@ -60,6 +60,7 @@ export function hasContentOrQuizAccess(
   return (
     hasAnyContentPermission(user) ||
     hasPermission(user, PERMISSIONS.quizManage) ||
-    hasPermission(user, PERMISSIONS.examManage)
+    hasPermission(user, PERMISSIONS.examManage) ||
+    hasPermission(user, PERMISSIONS.examGrade)
   );
 }

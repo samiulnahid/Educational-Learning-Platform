@@ -54,6 +54,9 @@ public static class WebApplicationExtensions
             });
         }
 
+        // Endpoint request-body limits ([RequestSizeLimit]) on every server, before anything reads a body (L6.3).
+        app.UseMiddleware<RequestBodyLimitMiddleware>();
+
         app.UseCors(CorsExtensions.FrontendPolicy);
 
         // CSRF defence for state-changing requests (security-zone §5.2): the origin check runs before

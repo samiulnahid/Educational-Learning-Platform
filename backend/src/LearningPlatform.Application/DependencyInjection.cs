@@ -130,6 +130,8 @@ public static class DependencyInjection
         services.AddScoped<Assessment.Attempts.StudentQuizHandlers>();
         services.AddScoped<Assessment.Tests.TestHandlers>();
         services.AddScoped<Assessment.Attempts.StudentTestHandlers>();
+        services.AddScoped<Assessment.Attempts.TestAttemptFinisher>();
+        services.AddScoped<Assessment.Grading.CqGradingHandlers>();
 
         // OB-61 object tracking: the budgets are checked once at start-up; the cleanup run is the Worker's hourly job
         // (its persistence and the file store come from Infrastructure).

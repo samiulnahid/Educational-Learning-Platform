@@ -4,11 +4,16 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import type { AnchorKind } from "@/features/content/api";
 import {
+  claimGradingAttempt,
   createTest,
+  getGradingAttempt,
   getTestAttempt,
+  getTestGrading,
+  gradeCqPart,
   listCandidates,
   listMyTests,
   listTests,
+  releaseTestResults,
   runTestAction,
   setReservation,
   setTestPreview,
@@ -16,6 +21,7 @@ import {
   submitTestAttempt,
   type TestAction,
   type TestInput,
+  unassignGradingAttempt,
   updateTest,
 } from "@/features/test/api";
 import type { TestAttempt } from "@/features/test/schemas";
@@ -35,6 +41,8 @@ export const testKeys = {
   mine: (anchorKind: AnchorKind, anchorId: string, page: number) =>
     ["test", "mine", anchorKind, anchorId, page] as const,
   attempt: (id: string) => ["test", "attempt", id] as const,
+  grading: (testId: string) => ["test", "grading", testId] as const,
+  gradingAttempt: (attemptId: string) => ["test", "grading-attempt", attemptId] as const,
 };
 
 export function useTests(anchorKind: AnchorKind, anchorId: string, page: number) {
@@ -96,6 +104,43 @@ export function useSetReservation() {
       ]),
   });
 }
+
+/** L6.3: the explicit release of a CQ test's results; every test view is reloaded (like every admin write). */
+export const useReleaseTestResults = () =>
+  useTestMutation((variables: { id: string; version: string }) =>
+    releaseTestResults(apiClient, variables.id, variables.version),
+  );
+
+// ---- Grading (L6.3). Every grading write reloads every test view (queues, counts and release state). ----
+
+export function useTestGrading(testId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: testKeys.grading(testId),
+    queryFn: ({ signal }) => getTestGrading(apiClient, testId, { signal }),
+    enabled,
+  });
+}
+
+export function useGradingAttempt(attemptId: string | undefined) {
+  return useQuery({
+    queryKey: testKeys.gradingAttempt(attemptId ?? ""),
+    queryFn: ({ signal }) => getGradingAttempt(apiClient, attemptId ?? "", { signal }),
+    enabled: Boolean(attemptId),
+    refetchOnWindowFocus: false,
+  });
+}
+
+export const useClaimGradingAttempt = () =>
+  useTestMutation((attemptId: string) => claimGradingAttempt(apiClient, attemptId));
+
+export const useUnassignGradingAttempt = () =>
+  useTestMutation((attemptId: string) => unassignGradingAttempt(apiClient, attemptId));
+
+export const useGradeCqPart = () =>
+  useTestMutation(
+    (variables: { attemptId: string; partId: string; marks: number; comment: string | null }) =>
+      gradeCqPart(apiClient, variables.attemptId, variables.partId, variables),
+  );
 
 // ---- Student ----
 

@@ -28,7 +28,16 @@ public static class TestFrontend
     /// state-changing request that does not set them itself. Cookies are never stored between requests.
     /// </summary>
     public static HttpClient CreateBrowserClient(this WebApplicationFactory<Program> factory) =>
-        factory.CreateDefaultClient(BaseAddress, new CsrfHandler());
+        factory is ILoopbackKestrelHost kestrel
+            ? new HttpClient(new CsrfHandler { InnerHandler = new LoopbackProxyHandler(kestrel.LoopbackAddress) }) { BaseAddress = BaseAddress }
+            : factory.CreateDefaultClient(BaseAddress, new CsrfHandler());
+
+    /// <summary>
+    /// A client of a <see cref="ILoopbackKestrelHost"/> WITHOUT the browser behavior (no <c>Origin</c>, no CSRF token): every
+    /// header is the caller's. Requests go over a real loopback socket as from a TLS-terminating proxy.
+    /// </summary>
+    public static HttpClient CreateRawLoopbackClient(this ILoopbackKestrelHost kestrel) =>
+        new(new LoopbackProxyHandler(kestrel.LoopbackAddress)) { BaseAddress = BaseAddress };
 
     /// <summary>The antiforgery cookie (<c>lp_csrf=…</c>) and request token, fetched with optional extra cookies.</summary>
     public static async Task<CsrfTokens> FetchCsrfAsync(HttpMessageInvoker client, string? cookieHeader = null)
@@ -51,6 +60,26 @@ public static class TestFrontend
     /// <param name="RequestToken">The value for <c>X-CSRF-TOKEN</c>.</param>
     /// <param name="SetCookieHeader">The full <c>Set-Cookie</c> header, for attribute checks.</param>
     public sealed record CsrfTokens(string Cookie, string RequestToken, string SetCookieHeader);
+
+    /// <summary>
+    /// Sends <c>https://localhost/...</c> requests to the Kestrel host's loopback port over plain HTTP with
+    /// <c>X-Forwarded-Proto: https</c>, as the production TLS-terminating proxy does (loopback is a trusted proxy,
+    /// <c>ForwardedHeadersSetup</c>), so <c>Secure</c> cookies and the CSRF checks behave as in production. Cookies are
+    /// never stored and redirects never followed.
+    /// </summary>
+    private sealed class LoopbackProxyHandler(Uri loopback)
+        : DelegatingHandler(new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false })
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var original = request.RequestUri!;
+            request.RequestUri = new UriBuilder(original) { Scheme = Uri.UriSchemeHttp, Host = loopback.Host, Port = loopback.Port }.Uri;
+            request.Headers.Host = original.Authority;
+            request.Headers.Remove("X-Forwarded-Proto");
+            request.Headers.Add("X-Forwarded-Proto", Uri.UriSchemeHttps);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
 
     private sealed class CsrfHandler : DelegatingHandler
     {
@@ -79,4 +108,14 @@ public static class TestFrontend
         public static bool IsStateChanging(HttpMethod method) =>
             method != HttpMethod.Get && method != HttpMethod.Head && method != HttpMethod.Options && method != HttpMethod.Trace;
     }
+}
+
+/// <summary>
+/// A test host served by a real Kestrel server on a loopback port (L6.3: request-size limits and rate limits at the actual
+/// HTTP boundary) instead of the in-memory test server. <see cref="TestFrontend.CreateBrowserClient"/> reaches it over a socket.
+/// </summary>
+public interface ILoopbackKestrelHost
+{
+    /// <summary>The server's bound <c>http://127.0.0.1:port</c> address (starts the server when needed).</summary>
+    Uri LoopbackAddress { get; }
 }

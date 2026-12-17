@@ -13,6 +13,7 @@ using LearningPlatform.Contracts.Assessment;
 using LearningPlatform.Contracts.Common;
 using LearningPlatform.Domain.Assessment;
 using LearningPlatform.Domain.Audit;
+using LearningPlatform.Domain.Content;
 
 namespace LearningPlatform.Application.Assessment.Attempts;
 
@@ -30,6 +31,13 @@ namespace LearningPlatform.Application.Assessment.Attempts;
 /// by the next request that touches it. Scores, grades, the answer key and explanations are released only once the window
 /// has closed. Every start and finish is audited (ids and counts only, never answers).
 /// </para>
+/// <para>
+/// L6.3 (L6-D12, L6-D16–L6-D20): a test may also hold CQs. Each CQ part takes a typed plain-text answer (at most 5,000
+/// characters), autosaved one part at a time until the deadline; graders mark the parts after the attempt finishes. The
+/// results of a test with CQs (MCQ results and CQ marks, reported separately) are released only by the explicit release
+/// once every CQ answer is graded; model answers are shown after that release, through the database function that returns
+/// only the Student's own; marking guides never. An MCQ-only test keeps the L6.1 release at the window's close.
+/// </para>
 /// </summary>
 public sealed class StudentTestHandlers(
     StudentClassScope studentScope,
@@ -45,7 +53,9 @@ public sealed class StudentTestHandlers(
     ILocalizationSettingsReader localization,
     ITransactionRunner transactions,
     IAuditLog auditLog,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    ICqTestReads cqReads,
+    TestAttemptFinisher finisher)
 {
     /// <summary>The published tests of one visible anchor of an approved class, by opening time, each with its state, access and the Student's attempts.</summary>
     public async Task<Result<PagedResponse<StudentTestResponse>>> ListAsync(StudentTestListRequest request, CancellationToken cancellationToken = default)
@@ -150,13 +160,29 @@ public sealed class StudentTestHandlers(
             }
 
             var pinned = test.Questions.ToDictionary(question => question.Position);
-            var keys = await questions.GetAsync(pinned.Values.Select(question => question.VersionId!.Value).ToArray(), token);
+            var keys = await questions.GetAsync(
+                pinned.Values.Where(question => question.ContentType == ContentType.McqQuestion).Select(question => question.VersionId!.Value).ToArray(), token);
+            // L6.3: a CQ question has no options; its parts (positions and marks copied) take the Student's answers.
+            var cqParts = await cqReads.GetPartsAsync(
+                pinned.Values.Where(question => question.ContentType == ContentType.CqQuestion).Select(question => question.VersionId!.Value).ToArray(), token);
             var order = TestSchedule.ShuffledPositions(test.Questions.Count);
             for (var index = 0; index < order.Length; index++)
             {
                 var question = pinned[order[index]];
+                var versionId = question.VersionId!.Value;
+                if (question.ContentType == ContentType.CqQuestion)
+                {
+                    await attempts.InsertAnswerAsync(attempt.Id, testId, new NewTestAttemptAnswer(index + 1, question.Position, versionId, []), token);
+                    foreach (var part in cqParts[versionId])
+                    {
+                        await attempts.InsertCqPartAsync(attempt.Id, index + 1, versionId, part, token);
+                    }
+
+                    continue;
+                }
+
                 await attempts.InsertAnswerAsync(attempt.Id, testId, new NewTestAttemptAnswer(
-                    index + 1, question.Position, question.VersionId!.Value, QuizSelection.ShuffleOptions(keys[question.VersionId.Value])), token);
+                    index + 1, question.Position, versionId, QuizSelection.ShuffleOptions(keys[versionId])), token);
             }
 
             auditLog.Record(AttemptAudit(AssessmentAuditEvents.TestAttemptStarted, attempt.Id, test, attempt.AttemptNumber, new Dictionary<string, object?>
@@ -227,6 +253,7 @@ public sealed class StudentTestHandlers(
         var selected = request.OptionIds ?? [];
         var answer = current.Value.Answers.FirstOrDefault(row => row.Position == position);
         if (answer is null
+            || answer.IsCq
             || selected.Distinct().Count() != selected.Count
             || !selected.All(answer.OptionOrder.Contains)
             || (selected.Count > 1 && !QuizSelection.SelectsMultiple((await questions.GetAsync([answer.VersionId], cancellationToken))[answer.VersionId])))
@@ -254,6 +281,66 @@ public sealed class StudentTestHandlers(
             }
 
             await attempts.SaveAnswerAsync(attempt.Id, position, selected, token);
+            return TransactionOutcome<Result<bool>>.Commit(true);
+        }, cancellationToken);
+
+        if (saved.IsFailure)
+        {
+            return saved.Error!;
+        }
+
+        return saved.Value ? await AttemptAsync(attemptId, cancellationToken) : AssessmentErrors.TestAttemptFinished;
+    }
+
+    /// <summary>
+    /// L6.3: saves the typed answer of one CQ part of an InProgress attempt before its deadline (plain text, at most 5,000
+    /// characters after trimming; empty clears it). At or after the deadline the attempt is finished with its saved answers
+    /// instead and the call is <c>409 assessment.test_attempt.finished</c>. A part not of the question at
+    /// <paramref name="position"/>, or a text that is too long, is <c>400 assessment.test_attempt.invalid_cq_answer</c>.
+    /// Never audited (answers are not recorded anywhere but the attempt).
+    /// </summary>
+    public async Task<Result<StudentTestAttemptResponse>> SaveCqAnswerAsync(
+        Guid attemptId, int position, Guid partId, SaveTestCqAnswerRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var current = await OwnAttemptAsync(attemptId, cancellationToken);
+        if (current.IsFailure)
+        {
+            return current.Error!;
+        }
+
+        if (current.Value!.Status != TestAttemptStatus.InProgress)
+        {
+            return AssessmentErrors.TestAttemptFinished;
+        }
+
+        var text = CqAnswerRules.NormalizeAnswer(request.Text, out var invalid);
+        if (invalid || !current.Value.Parts.Any(part => part.Position == position && part.PartId == partId))
+        {
+            return AssessmentErrors.TestAttemptInvalidCqAnswer;
+        }
+
+        var saved = await transactions.ExecuteWithOutcomeAsync<Result<bool>>(async token =>
+        {
+            if (await attempts.LockAsync(attemptId, StudentId, token) is not { } attempt)
+            {
+                return TransactionOutcome<Result<bool>>.Rollback(AssessmentErrors.TestAttemptNotFound);
+            }
+
+            if (attempt.Status != TestAttemptStatus.InProgress)
+            {
+                return TransactionOutcome<Result<bool>>.Rollback(AssessmentErrors.TestAttemptFinished);
+            }
+
+            var now = timeProvider.GetUtcNow();
+            if (!TestSchedule.IsBeforeDeadline(attempt.DeadlineAt, now))
+            {
+                // Too late: the attempt is finished with what was saved (committed), and this answer is not taken.
+                await finisher.FinishAsync(attempt, token);
+                return TransactionOutcome<Result<bool>>.Commit(false);
+            }
+
+            await attempts.SaveCqAnswerAsync(attempt.Id, partId, text, now, token);
             return TransactionOutcome<Result<bool>>.Commit(true);
         }, cancellationToken);
 
@@ -403,45 +490,8 @@ public sealed class StudentTestHandlers(
         }
     }
 
-    /// <summary>
-    /// Grades every question once from the saved selection (unanswered: incorrect) and finishes the locked attempt:
-    /// Submitted now, or Expired at its deadline when that has passed.
-    /// </summary>
-    private async Task FinishAsync(TestAttemptRow attempt, CancellationToken cancellationToken)
-    {
-        var now = timeProvider.GetUtcNow();
-        var expired = !TestSchedule.IsBeforeDeadline(attempt.DeadlineAt, now);
-        var keys = await questions.GetAsync(attempt.Answers.Select(answer => answer.VersionId).ToArray(), cancellationToken);
-        var correct = 0;
-        foreach (var answer in attempt.Answers)
-        {
-            var isCorrect = answer.SelectedOptionIds is { Count: > 0 } selected && QuizSelection.IsCorrect(keys[answer.VersionId], selected.ToArray());
-            correct += isCorrect ? 1 : 0;
-            await attempts.GradeAsync(attempt.Id, answer.Position, isCorrect, cancellationToken);
-        }
-
-        var status = expired ? TestAttemptStatus.Expired : TestAttemptStatus.Submitted;
-        await attempts.FinishAsync(attempt.Id, status, correct, expired ? attempt.DeadlineAt : now, cancellationToken);
-        var test = await tests.GetAsync(attempt.TestId, cancellationToken);
-        auditLog.Record(new AuditEvent(expired ? AssessmentAuditEvents.TestAttemptExpired : AssessmentAuditEvents.TestAttemptSubmitted, AuditOutcome.Success)
-        {
-            ActorRole = currentUser.Role,
-            EntityType = AssessmentAuditEvents.EntityTestAttempt,
-            EntityId = attempt.Id.ToString(),
-            Metadata = new Dictionary<string, object?>
-            {
-                ["testId"] = attempt.TestId,
-                ["classId"] = attempt.ClassId,
-                ["attemptNumber"] = attempt.AttemptNumber,
-                ["anchorKind"] = test?.AnchorKind.ToString(),
-            },
-            Changes = new Dictionary<string, object?>
-            {
-                ["answeredCount"] = attempt.Answers.Count(answer => answer.SelectedOptionIds is { Count: > 0 }),
-                ["questionCount"] = attempt.QuestionCount,
-            },
-        });
-    }
+    /// <summary>Finishes the locked attempt (MCQs graded from the saved selections; CQs left to their grader).</summary>
+    private Task FinishAsync(TestAttemptRow attempt, CancellationToken cancellationToken) => finisher.FinishAsync(attempt, cancellationToken);
 
     private AuditEvent AttemptAudit(string action, Guid attemptId, TestRow test, int attemptNumber, IReadOnlyDictionary<string, object?> changes) =>
         new(action, AuditOutcome.Success)
@@ -470,7 +520,7 @@ public sealed class StudentTestHandlers(
         var now = timeProvider.GetUtcNow();
         var languages = await LanguagesAsync(cancellationToken);
         var inProgress = attempt.Status == TestAttemptStatus.InProgress;
-        var released = !inProgress && TestSchedule.ResultsReleased(test.Settings, now);
+        var released = !inProgress && TestSchedule.ResultsReleased(test, now);
         var title = StudentContentHandlers.Choose(test.Texts.Select(text => (text.LanguageCode, text.Title)).ToArray(), languages).Text;
 
         // Finished but not yet released: nothing about the questions, the answers or the score.
@@ -479,11 +529,23 @@ public sealed class StudentTestHandlers(
         {
             var versionIds = attempt.Answers.Select(answer => answer.VersionId).Distinct().ToArray();
             var stems = (await content.GetTranslationsAsync(versionIds, cancellationToken)).ToLookup(text => text.VersionId, text => text.Text);
-            var keyed = await questions.GetAsync(versionIds, cancellationToken);
+            var keyed = await questions.GetAsync(attempt.Answers.Where(answer => !answer.IsCq).Select(answer => answer.VersionId).Distinct().ToArray(), cancellationToken);
+            // L6.3: CQ prompts (never the answers table); model answers only after the release, through the database
+            // function that returns the Student's own and never a marking guide.
+            var cqVersionIds = attempt.Answers.Where(answer => answer.IsCq).Select(answer => answer.VersionId).Distinct().ToArray();
+            var cqParts = cqVersionIds.Length == 0 ? new Dictionary<Guid, IReadOnlyList<CqStudentPart>>() : await cqReads.GetPartsAsync(cqVersionIds, cancellationToken);
+            var modelAnswers = released && cqVersionIds.Length > 0
+                ? await cqReads.GetReleasedModelAnswersAsync(attempt.Id, StudentId, cancellationToken)
+                : Array.Empty<(Guid, QuestionText)>().ToLookup(row => row.Item1, row => row.Item2);
             items = attempt.Answers.OrderBy(answer => answer.Position).Select(answer =>
             {
-                var data = keyed[answer.VersionId];
                 var stem = StudentContentHandlers.Choose(stems[answer.VersionId].Select(text => (text.LanguageCode, text.Body)).ToArray(), languages);
+                if (answer.IsCq)
+                {
+                    return CqQuestionResponse(answer, attempt, cqParts, modelAnswers, stem, languages, released);
+                }
+
+                var data = keyed[answer.VersionId];
                 var options = data.Options.ToDictionary(option => option.Id);
                 return new StudentTestQuestionResponse(
                     answer.Position,
@@ -514,7 +576,57 @@ public sealed class StudentTestHandlers(
             test.Settings.ClosesAt,
             released,
             released ? attempt.CorrectCount : null,
-            items);
+            items,
+            test.HasCqQuestions,
+            attempt.McqQuestionCount,
+            released && test.HasCqQuestions ? attempt.CqTotals.Marks : null,
+            test.HasCqQuestions ? attempt.CqTotals.MaxMarks : null);
+    }
+
+    /// <summary>L6.3: a CQ question of an attempt: prompts and the Student's answers; marks, comments and model answers once released.</summary>
+    private static StudentTestQuestionResponse CqQuestionResponse(
+        TestAttemptAnswerRow answer,
+        TestAttemptRow attempt,
+        IReadOnlyDictionary<Guid, IReadOnlyList<CqStudentPart>> cqParts,
+        ILookup<Guid, QuestionText> modelAnswers,
+        (string Language, string Text) stem,
+        (string Interface, string Default) languages,
+        bool released)
+    {
+        var prompts = cqParts.GetValueOrDefault(answer.VersionId)?.ToDictionary(part => part.PartId) ?? [];
+        var parts = attempt.Parts.Where(part => part.Position == answer.Position).OrderBy(part => part.PartPosition).Select(part =>
+        {
+            var texts = prompts.TryGetValue(part.PartId, out var found) ? found.Prompts : [];
+            var prompt = texts.FirstOrDefault(text => text.LanguageCode == stem.Language)
+                ?? texts.FirstOrDefault(text => text.LanguageCode == languages.Interface)
+                ?? texts.FirstOrDefault(text => text.LanguageCode == languages.Default)
+                ?? texts.FirstOrDefault();
+            return new StudentTestCqPartResponse(
+                part.PartId,
+                part.PartPosition,
+                part.MaxMarks,
+                prompt?.Text ?? string.Empty,
+                prompt?.LanguageCode ?? stem.Language,
+                prompt is not null && prompt.LanguageCode != languages.Interface,
+                part.AnswerText,
+                // Before the release: nothing about the grade, the comment or the model answer.
+                released ? part.Marks : null,
+                released ? part.Comment : null,
+                released ? Text(modelAnswers[part.PartId].ToArray(), prompt?.LanguageCode ?? stem.Language, languages) : null);
+        }).ToArray();
+        return new StudentTestQuestionResponse(
+            answer.Position,
+            stem.Text,
+            stem.Language,
+            stem.Language != languages.Interface,
+            false,
+            [],
+            [],
+            null,
+            null,
+            null,
+            nameof(ContentType.CqQuestion),
+            parts);
     }
 
     /// <summary>The text in the stem's language, else the interface language, else the platform default, else the first.</summary>
@@ -528,7 +640,7 @@ public sealed class StudentTestHandlers(
     {
         var title = StudentContentHandlers.Choose(test.Texts.Select(text => (text.LanguageCode, text.Title)).ToArray(), languages);
         var description = test.Texts.First(text => text.LanguageCode == title.Language).Description;
-        var released = TestSchedule.ResultsReleased(test.Settings, now);
+        var released = TestSchedule.ResultsReleased(test, now);
         var openAttempt = state?.InProgressAttemptId is { } open && TestSchedule.IsBeforeDeadline(state.InProgressDeadlineAt!.Value, now) ? open : (Guid?)null;
         return new StudentTestResponse(
             test.Id,
@@ -550,9 +662,13 @@ public sealed class StudentTestHandlers(
             released,
             openAttempt,
             released && state is { LastFinishedAttemptId: { } id, LastCorrectCount: { } correct, LastQuestionCount: { } count, LastFinishedAt: { } at }
-                ? new StudentTestResultSummary(id, correct, count, at)
+                ? new StudentTestResultSummary(
+                    id, correct, count, at, state.LastMcqQuestionCount,
+                    test.HasCqQuestions ? state.LastCqMarks : null,
+                    test.HasCqQuestions ? state.LastCqMaxMarks : null)
                 : null,
-            now);
+            now,
+            test.HasCqQuestions);
     }
 
     private async Task<(string Interface, string Default)> LanguagesAsync(CancellationToken cancellationToken) =>

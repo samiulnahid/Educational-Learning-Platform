@@ -19,7 +19,7 @@ using static LearningPlatform.IntegrationTests.Academic.AcademicTestClient;
 namespace LearningPlatform.IntegrationTests.Assessment;
 
 /// <summary>The API with test entitlements (none by default) and an adjustable clock (test windows and deadlines).</summary>
-public sealed class TimedTestApiFactory : ContainersApiFactory
+public class TimedTestApiFactory : ContainersApiFactory
 {
     public TestTimeProvider Clock { get; } = new();
 

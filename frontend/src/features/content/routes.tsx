@@ -35,6 +35,7 @@ async function requireContentAccess(): Promise<ContentAbilities> {
     canReadContent: hasAnyContentPermission(user),
     canManageQuizzes: hasPermission(user, PERMISSIONS.quizManage),
     canManageTests: hasPermission(user, PERMISSIONS.examManage),
+    canGrade: hasPermission(user, PERMISSIONS.examGrade),
     canAuthor: hasPermission(user, PERMISSIONS.contentAuthor),
     canReview: hasPermission(user, PERMISSIONS.contentReview),
     canWithdraw: hasPermission(user, PERMISSIONS.contentWithdraw),

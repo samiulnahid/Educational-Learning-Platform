@@ -64,11 +64,17 @@ public sealed class RateLimitingOptions
     /// </summary>
     public FixedWindowLimit TwoFactor { get; set; } = new() { PermitLimit = 10, WindowSeconds = 60 };
 
+    /// <summary>
+    /// Test answer saves (MCQ and CQ autosave) per signed-in Student: 120 per minute (L6.3). Generous for debounced
+    /// autosave; it stops a client flooding the attempt tables.
+    /// </summary>
+    public FixedWindowLimit TestAnswerSave { get; set; } = new() { PermitLimit = 120, WindowSeconds = 60 };
+
     internal IEnumerable<FixedWindowLimit> All() =>
     [
         Login, LoginEmail, Csrf, Refresh, Logout, Language,
         ForgotPassword, ForgotPasswordEmail, ResetPassword, AcceptInvitation, InvitationCreate, InvitationResend, PasswordChange,
-        TwoFactor,
+        TwoFactor, TestAnswerSave,
     ];
 
     public sealed class FixedWindowLimit
@@ -118,6 +124,7 @@ public static class RateLimitingSetup
         services.AddSingleton<ForgotPasswordEmailRateLimiter>();
         services.AddSingleton<InvitationResendRateLimiter>();
         services.AddSingleton<PasswordChangeRateLimiter>();
+        services.AddSingleton<TestAnswerSaveRateLimiter>();
 
         services.AddRateLimiter(options =>
         {
@@ -249,4 +256,17 @@ public sealed class PasswordChangeRateLimiter(IOptions<RateLimitingOptions> opti
     /// <returns><c>true</c> when the attempt may proceed; otherwise how long to wait, if known.</returns>
     public bool TryAcquire(Guid userId, out TimeSpan? retryAfter) =>
         TryAcquireCanonical("password-change:" + userId.ToString("N"), out retryAfter);
+}
+
+/// <summary>
+/// The per-user test answer-save limit (L6.3: 120 per minute, per instance), shared by MCQ saves and CQ autosaves.
+/// Keyed by the session's user id (hashed), never personal data. Checked in the endpoint because the rate-limiting
+/// middleware runs before authentication.
+/// </summary>
+public sealed class TestAnswerSaveRateLimiter(IOptions<RateLimitingOptions> options)
+    : HashedKeyRateLimiter(options.Value.TestAnswerSave)
+{
+    /// <returns><c>true</c> when the save may proceed; otherwise how long to wait, if known.</returns>
+    public bool TryAcquire(Guid userId, out TimeSpan? retryAfter) =>
+        TryAcquireCanonical("test-answer-save:" + userId.ToString("N"), out retryAfter);
 }

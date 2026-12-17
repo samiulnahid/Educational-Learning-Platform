@@ -1385,6 +1385,9 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     b.HasKey("AttemptId", "Position")
                         .HasName("pk_test_attempt_answers");
 
+                    b.HasAlternateKey("AttemptId", "Position", "VersionId")
+                        .HasName("ux_test_attempt_answers_attempt_id_position_version_id");
+
                     b.HasIndex("VersionId")
                         .HasDatabaseName("ix_test_attempt_answers_version_id");
 
@@ -1397,12 +1400,123 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                     b.ToTable("test_attempt_answers", "assessment", t =>
                         {
-                            t.HasCheckConstraint("ck_test_attempt_answers_option_order", "cardinality(option_order) >= 2 AND cardinality(option_order) <= 8 AND array_position(option_order, NULL::uuid) IS NULL");
+                            t.HasCheckConstraint("ck_test_attempt_answers_cq_ungraded", "cardinality(option_order) > 0 OR is_correct IS NULL");
+
+                            t.HasCheckConstraint("ck_test_attempt_answers_option_order", "(cardinality(option_order) = 0 OR (cardinality(option_order) >= 2 AND cardinality(option_order) <= 8)) AND array_position(option_order, NULL::uuid) IS NULL");
 
                             t.HasCheckConstraint("ck_test_attempt_answers_position", "position >= 1 AND position <= 100");
 
                             t.HasCheckConstraint("ck_test_attempt_answers_selection", "selected_option_ids IS NULL OR (selected_option_ids <@ option_order AND cardinality(selected_option_ids) >= 1 AND cardinality(selected_option_ids) <= 8)");
                         });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestAttemptCqPart", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("part_id");
+
+                    b.Property<string>("AnswerText")
+                        .HasColumnType("text")
+                        .HasColumnName("answer_text");
+
+                    b.Property<DateTimeOffset?>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answered_at");
+
+                    b.Property<string>("Comment")
+                        .HasColumnType("text")
+                        .HasColumnName("comment");
+
+                    b.Property<DateTimeOffset?>("GradedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("graded_at");
+
+                    b.Property<Guid?>("GradedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("graded_by");
+
+                    b.Property<int?>("Marks")
+                        .HasColumnType("integer")
+                        .HasColumnName("marks");
+
+                    b.Property<int>("MaxMarks")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_marks");
+
+                    b.Property<int>("PartPosition")
+                        .HasColumnType("integer")
+                        .HasColumnName("part_position");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("AttemptId", "PartId")
+                        .HasName("pk_test_attempt_cq_parts");
+
+                    b.HasIndex("GradedBy")
+                        .HasDatabaseName("ix_test_attempt_cq_parts_graded_by");
+
+                    b.HasIndex("PartId", "VersionId")
+                        .HasDatabaseName("ix_test_attempt_cq_parts_part_id_version_id");
+
+                    b.HasIndex("AttemptId", "Position", "VersionId")
+                        .HasDatabaseName("ix_test_attempt_cq_parts_attempt_id_position_version_id");
+
+                    b.ToTable("test_attempt_cq_parts", "assessment", t =>
+                        {
+                            t.HasCheckConstraint("ck_test_attempt_cq_parts_answer", "answer_text IS NULL OR (answer_text ~ '[^[:space:]]' AND char_length(answer_text) <= 5000)");
+
+                            t.HasCheckConstraint("ck_test_attempt_cq_parts_answered_at", "(answer_text IS NULL) = (answered_at IS NULL)");
+
+                            t.HasCheckConstraint("ck_test_attempt_cq_parts_comment", "comment IS NULL OR (comment ~ '[^[:space:]]' AND char_length(comment) <= 2000)");
+
+                            t.HasCheckConstraint("ck_test_attempt_cq_parts_grade", "(marks IS NULL AND comment IS NULL AND graded_by IS NULL AND graded_at IS NULL) OR (marks IS NOT NULL AND graded_by IS NOT NULL AND graded_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_test_attempt_cq_parts_marks", "marks IS NULL OR (marks >= 0 AND marks <= max_marks)");
+
+                            t.HasCheckConstraint("ck_test_attempt_cq_parts_max_marks", "max_marks >= 1 AND max_marks <= 20");
+
+                            t.HasCheckConstraint("ck_test_attempt_cq_parts_part_position", "part_position >= 1 AND part_position <= 10");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestAttemptGrader", b =>
+                {
+                    b.Property<Guid>("AttemptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attempt_id");
+
+                    b.Property<DateTimeOffset>("ChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<Guid?>("GraderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("grader_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("AttemptId")
+                        .HasName("pk_test_attempt_graders");
+
+                    b.HasIndex("GraderId")
+                        .HasDatabaseName("ix_test_attempt_graders_grader_id");
+
+                    b.ToTable("test_attempt_graders", "assessment");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestQuestion", b =>
@@ -1444,6 +1558,29 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_test_questions_position", "position >= 1 AND position <= 100");
                         });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestResultRelease", b =>
+                {
+                    b.Property<Guid>("TestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("test_id");
+
+                    b.Property<DateTimeOffset>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at");
+
+                    b.Property<Guid>("ReleasedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("released_by");
+
+                    b.HasKey("TestId")
+                        .HasName("pk_test_result_releases");
+
+                    b.HasIndex("ReleasedBy")
+                        .HasDatabaseName("ix_test_result_releases_released_by");
+
+                    b.ToTable("test_result_releases", "assessment");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestTranslation", b =>
@@ -3902,6 +4039,47 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_test_attempt_answers_versions_version_id");
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestAttemptCqPart", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("GradedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_test_attempt_cq_parts_users_graded_by");
+
+                    b.HasOne("LearningPlatform.Domain.Content.CqPart", null)
+                        .WithMany()
+                        .HasForeignKey("PartId", "VersionId")
+                        .HasPrincipalKey("Id", "VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_test_attempt_cq_parts_cq_parts");
+
+                    b.HasOne("LearningPlatform.Domain.Assessment.TestAttemptAnswer", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId", "Position", "VersionId")
+                        .HasPrincipalKey("AttemptId", "Position", "VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_test_attempt_cq_parts_answers");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestAttemptGrader", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Assessment.TestAttempt", null)
+                        .WithMany()
+                        .HasForeignKey("AttemptId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_test_attempt_graders_test_attempts_attempt_id");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("GraderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_test_attempt_graders_users_grader_id");
+                });
+
             modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestQuestion", b =>
                 {
                     b.HasOne("LearningPlatform.Domain.Content.ContentItem", null)
@@ -3923,6 +4101,23 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasForeignKey("VersionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_test_questions_versions_version_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestResultRelease", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("ReleasedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_test_result_releases_users_released_by");
+
+                    b.HasOne("LearningPlatform.Domain.Assessment.Test", null)
+                        .WithMany()
+                        .HasForeignKey("TestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_test_result_releases_tests_test_id");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Assessment.TestTranslation", b =>

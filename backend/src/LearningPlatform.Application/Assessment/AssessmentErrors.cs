@@ -44,6 +44,20 @@ public static class AssessmentErrorCodes
     public const string TestAttemptInvalidAnswer = "assessment.test_attempt.invalid_answer";
     public const string ReservationNotAQuestion = "assessment.reservation.not_a_question";
     public const string ReservationInUse = "assessment.reservation.in_use";
+
+    // L6.3 CQ answering, grading and the release of results.
+    public const string TestAttemptInvalidCqAnswer = "assessment.test_attempt.invalid_cq_answer";
+    public const string GradingAttemptNotFinished = "assessment.grading.attempt_not_finished";
+    public const string GradingNoCq = "assessment.grading.no_cq";
+    public const string GradingAlreadyAssigned = "assessment.grading.already_assigned";
+    public const string GradingNotAssigned = "assessment.grading.not_assigned";
+    public const string GradingOwnCq = "assessment.grading.own_cq";
+    public const string GradingReleased = "assessment.grading.released";
+    public const string GradingInvalidGrade = "assessment.grading.invalid_grade";
+    public const string TestReleaseNotNeeded = "assessment.test.release_not_needed";
+    public const string TestReleaseWindowOpen = "assessment.test.release_window_open";
+    public const string TestReleaseUngraded = "assessment.test.release_ungraded";
+    public const string TestAlreadyReleased = "assessment.test.already_released";
 }
 
 /// <summary>The expected failures of the assessment module; the messages are English fallbacks of the localized texts.</summary>
@@ -73,7 +87,7 @@ public static class AssessmentErrors
     public static readonly Error TestPreviewNotPublished = Error.BusinessRule(AssessmentErrorCodes.TestPreviewNotPublished, "Only a published test can be a free preview.");
     public static readonly Error TestAuthorOnly = Error.Forbidden(AssessmentErrorCodes.TestAuthorOnly, "Only the test's author can edit its Draft.");
     public static readonly Error TestSelfPublishForbidden = Error.BusinessRule(AssessmentErrorCodes.TestSelfPublishForbidden, "An author cannot publish their own test. Another administrator must review and publish it.");
-    public static readonly Error TestQuestionInvalid = Error.BusinessRule(AssessmentErrorCodes.TestQuestionInvalid, "Every question of a test must be an active MCQ question of the test's class.");
+    public static readonly Error TestQuestionInvalid = Error.BusinessRule(AssessmentErrorCodes.TestQuestionInvalid, "Every question of a test must be an active MCQ or CQ question of the test's class.");
     public static readonly Error TestQuestionUnavailable = Error.BusinessRule(AssessmentErrorCodes.TestQuestionUnavailable, "A question of the test has no published version visible at or below the test's academic item.");
     public static readonly Error TestQuestionNotReserved = Error.BusinessRule(AssessmentErrorCodes.TestQuestionNotReserved, "Every question of a test must be reserved for tests before it is published.");
     public static readonly Error TestWindowPassed = Error.BusinessRule(AssessmentErrorCodes.TestWindowPassed, "The test's availability window has already closed. Change the schedule first.");
@@ -87,6 +101,18 @@ public static class AssessmentErrors
     public static readonly Error TestAttemptInvalidAnswer = Error.Validation(AssessmentErrorCodes.TestAttemptInvalidAnswer, "The answer names a question or an option that is not part of this attempt.");
     public static readonly Error ReservationNotAQuestion = Error.BusinessRule(AssessmentErrorCodes.ReservationNotAQuestion, "Only MCQ questions can be reserved for tests.");
     public static readonly Error ReservationInUse = Error.BusinessRule(AssessmentErrorCodes.ReservationInUse, "The question is used by a published test whose window has not closed, so it stays reserved.");
+    public static readonly Error TestAttemptInvalidCqAnswer = Error.Validation(AssessmentErrorCodes.TestAttemptInvalidCqAnswer, "The answer names a part that is not part of this attempt, or it is longer than 5,000 characters.");
+    public static readonly Error GradingAttemptNotFinished = Error.BusinessRule(AssessmentErrorCodes.GradingAttemptNotFinished, "The attempt is still in progress, so it cannot be graded yet.");
+    public static readonly Error GradingNoCq = Error.BusinessRule(AssessmentErrorCodes.GradingNoCq, "The attempt has no CQ answers to grade.");
+    public static readonly Error GradingAlreadyAssigned = Error.Conflict(AssessmentErrorCodes.GradingAlreadyAssigned, "Another grader is assigned to this attempt.");
+    public static readonly Error GradingNotAssigned = Error.Forbidden(AssessmentErrorCodes.GradingNotAssigned, "Only the attempt's assigned grader can see and grade its answers.");
+    public static readonly Error GradingOwnCq = Error.BusinessRule(AssessmentErrorCodes.GradingOwnCq, "You wrote a CQ of this attempt, so you cannot grade it.");
+    public static readonly Error GradingReleased = Error.BusinessRule(AssessmentErrorCodes.GradingReleased, "The test's results are released, so its grades are final.");
+    public static readonly Error GradingInvalidGrade = Error.Validation(AssessmentErrorCodes.GradingInvalidGrade, "The marks must be a whole number from 0 to the part's marks, and the comment at most 2,000 characters.");
+    public static readonly Error TestReleaseNotNeeded = Error.BusinessRule(AssessmentErrorCodes.TestReleaseNotNeeded, "This test has no CQs: its results are released automatically when its window closes.");
+    public static readonly Error TestReleaseWindowOpen = Error.BusinessRule(AssessmentErrorCodes.TestReleaseWindowOpen, "The results can be released only after the test's window has closed.");
+    public static readonly Error TestReleaseUngraded = Error.BusinessRule(AssessmentErrorCodes.TestReleaseUngraded, "Every CQ answer must be graded before the results are released.");
+    public static readonly Error TestAlreadyReleased = Error.Conflict(AssessmentErrorCodes.TestAlreadyReleased, "The test's results are already released.");
 }
 
 /// <summary>The audit actions and entity types of the assessment module (one event per admin change, same transaction).</summary>
@@ -119,4 +145,10 @@ public static class AssessmentAuditEvents
     public const string TestAttemptStarted = "assessment.test_attempt_started";
     public const string TestAttemptSubmitted = "assessment.test_attempt_submitted";
     public const string TestAttemptExpired = "assessment.test_attempt_expired";
+
+    // L6.3 grading (blind; marks and counts only, never answer or comment text) and the explicit release.
+    public const string TestAttemptGraderAssigned = "assessment.test_attempt_grader_assigned";
+    public const string TestAttemptGraderUnassigned = "assessment.test_attempt_grader_unassigned";
+    public const string CqPartGraded = "assessment.cq_part_graded";
+    public const string TestResultsReleased = "assessment.test_results_released";
 }

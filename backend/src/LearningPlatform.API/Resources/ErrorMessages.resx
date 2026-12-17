@@ -31,6 +31,12 @@
   <data name="request.invalid.framework_title" xml:space="preserve">
     <value>Bad Request</value>
   </data>
+  <data name="request.too_large.title" xml:space="preserve">
+    <value>Request too large</value>
+  </data>
+  <data name="request.too_large.detail" xml:space="preserve">
+    <value>The request body is larger than this endpoint allows.</value>
+  </data>
   <data name="auth.unauthenticated.framework_title" xml:space="preserve">
     <value>Unauthorized</value>
   </data>
@@ -671,7 +677,7 @@
     <value>Invalid question</value>
   </data>
   <data name="assessment.test.question_invalid.detail" xml:space="preserve">
-    <value>Every question of a test must be an active MCQ question of the test's class.</value>
+    <value>Every question of a test must be an active MCQ or CQ question of the test's class.</value>
   </data>
   <data name="assessment.test.question_unavailable.title" xml:space="preserve">
     <value>Question unavailable</value>
@@ -750,5 +756,77 @@
   </data>
   <data name="assessment.reservation.in_use.detail" xml:space="preserve">
     <value>The question is used by a published test whose window has not closed, so it stays reserved.</value>
+  </data>
+  <data name="assessment.test_attempt.invalid_cq_answer.title" xml:space="preserve">
+    <value>Invalid answer</value>
+  </data>
+  <data name="assessment.test_attempt.invalid_cq_answer.detail" xml:space="preserve">
+    <value>The answer names a part that is not part of this attempt, or it is longer than 5,000 characters.</value>
+  </data>
+  <data name="assessment.grading.attempt_not_finished.title" xml:space="preserve">
+    <value>Attempt in progress</value>
+  </data>
+  <data name="assessment.grading.attempt_not_finished.detail" xml:space="preserve">
+    <value>The attempt is still in progress, so it cannot be graded yet.</value>
+  </data>
+  <data name="assessment.grading.no_cq.title" xml:space="preserve">
+    <value>Nothing to grade</value>
+  </data>
+  <data name="assessment.grading.no_cq.detail" xml:space="preserve">
+    <value>The attempt has no CQ answers to grade.</value>
+  </data>
+  <data name="assessment.grading.already_assigned.title" xml:space="preserve">
+    <value>Grader already assigned</value>
+  </data>
+  <data name="assessment.grading.already_assigned.detail" xml:space="preserve">
+    <value>Another grader is assigned to this attempt.</value>
+  </data>
+  <data name="assessment.grading.not_assigned.title" xml:space="preserve">
+    <value>Not your attempt</value>
+  </data>
+  <data name="assessment.grading.not_assigned.detail" xml:space="preserve">
+    <value>Only the attempt's assigned grader can see and grade its answers.</value>
+  </data>
+  <data name="assessment.grading.own_cq.title" xml:space="preserve">
+    <value>Own question</value>
+  </data>
+  <data name="assessment.grading.own_cq.detail" xml:space="preserve">
+    <value>You wrote a CQ of this attempt, so you cannot grade it.</value>
+  </data>
+  <data name="assessment.grading.released.title" xml:space="preserve">
+    <value>Results released</value>
+  </data>
+  <data name="assessment.grading.released.detail" xml:space="preserve">
+    <value>The test's results are released, so its grades are final.</value>
+  </data>
+  <data name="assessment.grading.invalid_grade.title" xml:space="preserve">
+    <value>Invalid grade</value>
+  </data>
+  <data name="assessment.grading.invalid_grade.detail" xml:space="preserve">
+    <value>The marks must be a whole number from 0 to the part's marks, and the comment at most 2,000 characters.</value>
+  </data>
+  <data name="assessment.test.release_not_needed.title" xml:space="preserve">
+    <value>Release not needed</value>
+  </data>
+  <data name="assessment.test.release_not_needed.detail" xml:space="preserve">
+    <value>This test has no CQs: its results are released automatically when its window closes.</value>
+  </data>
+  <data name="assessment.test.release_window_open.title" xml:space="preserve">
+    <value>Test still open</value>
+  </data>
+  <data name="assessment.test.release_window_open.detail" xml:space="preserve">
+    <value>The results can be released only after the test's window has closed.</value>
+  </data>
+  <data name="assessment.test.release_ungraded.title" xml:space="preserve">
+    <value>Grading incomplete</value>
+  </data>
+  <data name="assessment.test.release_ungraded.detail" xml:space="preserve">
+    <value>Every CQ answer must be graded before the results are released.</value>
+  </data>
+  <data name="assessment.test.already_released.title" xml:space="preserve">
+    <value>Already released</value>
+  </data>
+  <data name="assessment.test.already_released.detail" xml:space="preserve">
+    <value>The test's results are already released.</value>
   </data>
 </root>

@@ -1,16 +1,20 @@
 import type { AnchorKind } from "@/features/content/api";
 import {
+  type GradingAttempt,
   parseCandidates,
+  parseGradingAttempt,
   parseReservation,
   parseStudentTestPage,
   parseTest,
   parseTestAttempt,
+  parseTestGrading,
   parseTestPage,
   type QuestionReservation,
   type StudentTestPage,
   type Test,
   type TestAttempt,
   type TestCandidate,
+  type TestGrading,
   type TestPage,
 } from "@/features/test/schemas";
 import type { ApiClient } from "@/lib/api/client";
@@ -24,6 +28,10 @@ import type { paths } from "@/lib/api/schema";
  * anchor of an approved class, an attempt with the server's deadline (no grace period), answers saved one by one, and the
  * score, key and explanations only once the window has closed. The API decides every request; this code displays its
  * answers and never decides time, access or grades.
+ *
+ * L6.3: CQ questions in tests (no reservation needed; never in practice quizzes); a typed answer per sub-question,
+ * autosaved; manual grading by one assigned `exam.grade` holder per attempt (blind; never the CQ's author); and the
+ * explicit release of a CQ test's results (`exam.manage`) once its window has closed and every CQ answer is graded.
  */
 
 export const TEST_PATHS = {
@@ -37,6 +45,13 @@ export const TEST_PATHS = {
   attempt: "/api/v1/me/test-attempts/{attemptId}",
   answer: "/api/v1/me/test-attempts/{attemptId}/answers/{position}",
   submit: "/api/v1/me/test-attempts/{attemptId}/submit",
+  cqAnswer: "/api/v1/me/test-attempts/{attemptId}/cq-answers/{position}/parts/{partId}",
+  releaseResults: "/api/v1/tests/{testId}/release-results",
+  testGrading: "/api/v1/tests/{testId}/grading",
+  gradingAttempt: "/api/v1/grading/attempts/{attemptId}",
+  claim: "/api/v1/grading/attempts/{attemptId}/claim",
+  unassign: "/api/v1/grading/attempts/{attemptId}/unassign",
+  grade: "/api/v1/grading/attempts/{attemptId}/parts/{partId}",
 } as const satisfies Record<string, keyof paths>;
 
 export const TEST_PAGE_SIZE = 20;
@@ -64,6 +79,18 @@ export const TEST_ERROR_CODES = [
   "assessment.test_attempt.not_found",
   "assessment.test_attempt.finished",
   "assessment.test_attempt.invalid_answer",
+  "assessment.test_attempt.invalid_cq_answer",
+  "assessment.test.release_not_needed",
+  "assessment.test.release_window_open",
+  "assessment.test.release_ungraded",
+  "assessment.test.already_released",
+  "assessment.grading.attempt_not_finished",
+  "assessment.grading.no_cq",
+  "assessment.grading.already_assigned",
+  "assessment.grading.not_assigned",
+  "assessment.grading.own_cq",
+  "assessment.grading.released",
+  "assessment.grading.invalid_grade",
   "assessment.reservation.not_a_question",
   "assessment.reservation.in_use",
   "content.subscription_required",
@@ -118,7 +145,7 @@ export async function listTests(
   );
 }
 
-/** The published MCQ questions at or below the anchor that a test of it may use (with their reservation). */
+/** The published MCQ (with their reservation) and CQ questions at or below the anchor that a test of it may use. */
 export async function listCandidates(
   client: Pick<ApiClient, "get">,
   anchorKind: AnchorKind,
@@ -242,6 +269,28 @@ export async function saveTestAnswer(
   );
 }
 
+/**
+ * L6.3: saves (replaces) the typed answer of one CQ sub-question; empty clears it. At most 5,000 characters after
+ * trimming (400 otherwise); refused at or after the deadline (409).
+ */
+export async function saveTestCqAnswer(
+  client: Pick<ApiClient, "put">,
+  id: string,
+  position: number,
+  partId: string,
+  text: string,
+): Promise<TestAttempt> {
+  return parseTestAttempt(
+    await client.put<unknown>(
+      TEST_PATHS.cqAnswer
+        .replace("{attemptId}", enc(id))
+        .replace("{position}", String(position))
+        .replace("{partId}", enc(partId)),
+      { text },
+    ),
+  );
+}
+
 /** Finishes the attempt with its saved answers (Expired instead when the deadline has passed). */
 export async function submitTestAttempt(
   client: Pick<ApiClient, "post">,
@@ -249,5 +298,77 @@ export async function submitTestAttempt(
 ): Promise<TestAttempt> {
   return parseTestAttempt(
     await client.post<unknown>(TEST_PATHS.submit.replace("{attemptId}", enc(id))),
+  );
+}
+
+// ---- Grading and release (L6.3) ----
+
+const gradingAttemptPath = (path: string, id: string) => path.replace("{attemptId}", enc(id));
+
+/** Releases the results of a test with CQs (final; `exam.manage`): the window has closed and every answer is graded. */
+export async function releaseTestResults(
+  client: Pick<ApiClient, "post">,
+  id: string,
+  version: string,
+): Promise<Test> {
+  return parseTest(
+    await client.post<unknown>(TEST_PATHS.releaseResults.replace("{testId}", enc(id)), { version }),
+  );
+}
+
+/** The grading queue of a test (`exam.grade` or `exam.manage`): its finished attempts, never the Students' identity. */
+export async function getTestGrading(
+  client: Pick<ApiClient, "get">,
+  testId: string,
+  options?: Signal,
+): Promise<TestGrading> {
+  return parseTestGrading(
+    await client.get<unknown>(TEST_PATHS.testGrading.replace("{testId}", enc(testId)), options),
+  );
+}
+
+/** One attempt's CQ answers with prompts, model answers and marking guides (its assigned grader only). */
+export async function getGradingAttempt(
+  client: Pick<ApiClient, "get">,
+  attemptId: string,
+  options?: Signal,
+): Promise<GradingAttempt> {
+  return parseGradingAttempt(
+    await client.get<unknown>(gradingAttemptPath(TEST_PATHS.gradingAttempt, attemptId), options),
+  );
+}
+
+/** Claims the attempt for the caller (idempotent for its grader; 409 when another grader holds it). */
+export async function claimGradingAttempt(
+  client: Pick<ApiClient, "post">,
+  attemptId: string,
+): Promise<GradingAttempt> {
+  return parseGradingAttempt(
+    await client.post<unknown>(gradingAttemptPath(TEST_PATHS.claim, attemptId)),
+  );
+}
+
+/** Gives the attempt back (its grader, or `exam.manage`); the grades given stay. */
+export async function unassignGradingAttempt(
+  client: Pick<ApiClient, "post">,
+  attemptId: string,
+): Promise<TestGrading> {
+  return parseTestGrading(
+    await client.post<unknown>(gradingAttemptPath(TEST_PATHS.unassign, attemptId)),
+  );
+}
+
+/** Grades (or regrades, until release) one sub-question: whole marks from 0 to its maximum, an optional comment. */
+export async function gradeCqPart(
+  client: Pick<ApiClient, "put">,
+  attemptId: string,
+  partId: string,
+  input: { marks: number; comment: string | null },
+): Promise<GradingAttempt> {
+  return parseGradingAttempt(
+    await client.put<unknown>(
+      gradingAttemptPath(TEST_PATHS.grade, attemptId).replace("{partId}", enc(partId)),
+      { marks: input.marks, comment: input.comment },
+    ),
   );
 }

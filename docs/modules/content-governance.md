@@ -419,9 +419,9 @@ deletes the `exam.*` grants before their eligibility and permission rows, and dr
 - **`lp_api` triggers untested:** no trigger test runs under the `lp_api` role for L6.1.
 - **`exam.grade` has no effect yet:** it is for L6.3.
 
-## 11. L6.2 CQ Authoring (implemented 2026-12-15; on `feature/l6-2-cq-authoring`; not committed)
+## 11. L6.2 CQ Authoring (implemented 2026-12-15; merged into `main` by PR #16 at `3d99a83`)
 
-**Status:** implemented and verified locally; not committed, pushed or merged. Migration
+**Status:** merged into `main` by PR #16 (merge commit `3d99a834841a5077011b73ee017d4043b8492402`); not deployed. Migration
 `20261215035605_Content_CqQuestions` is applied only to disposable Testcontainers, never to a persistent database.
 `grant-m1-api.PROPOSED.sql` remains a proposal, NOT deployed.
 
@@ -433,8 +433,7 @@ deletes the `exam.*` grants before their eligibility and permission rows, and dr
 - limits: prompt 2,000, model answer 10,000, marking guide 5,000 characters (after trimming and NFC);
 - OB-41 duplicate warnings stay MCQ-only.
 
-L6-D12, L6-D13 and L6-D14 are not approved and not part of L6.2: there is no Student CQ answering, CQ grading or CQ in
-tests yet.
+L6-D12, L6-D13 and L6-D14 were not part of L6.2. L6-D12 and L6-D13 were approved for L6.3 (§12); L6-D14 is deferred.
 
 **Model.** A CQ is a content item (`contentType: "CqQuestion"`) with the unchanged C0 workflow: Draft → Submitted →
 Published, reviewer ≠ author, withdraw, restore, archive, new versions (a new version copies the CQ with new part
@@ -472,6 +471,77 @@ and the model answers and guides, marked as admin-only. A CQ shows no preview, f
 Bangla and English (`content.cq`, `content.cqValidation`).
 
 **Known limitations:**
-- No Student answering, grading, CQ quizzes or CQ tests (L6-D12 to L6-D14 open).
-- `lp_api` triggers untested: no CQ trigger test runs under the `lp_api` role.
+- No CQ quizzes (L6-D16). Student answering, grading and CQ tests came in L6.3 (§12).
+- `lp_api` CQ trigger tests: added in L6.3 (the CQ authoring, answering and grading classes run under `lp_api`).
 - Model answers are plain text (no Markdown rendering, images or files).
+
+## 12. L6.3 CQ Student Answering and Manual Grading (implemented 2026-12-15; on `feature/l6-3-cq-answering-grading`; not committed)
+
+**Status:** implemented and verified locally on `feature/l6-3-cq-answering-grading` (from `origin/main` at `3d99a83`);
+not committed, pushed or merged. Migration `20261215063011_Assessment_CqGrading` is applied only to disposable
+Testcontainers. `grant-m1-api.PROPOSED.sql` remains a proposal, NOT deployed.
+
+**Owner decisions (approved 2026-12-15):**
+- **L6-D12 (answer format):** typed plain text only, one answer per CQ sub-question, at most 5,000 characters (after
+  NFC; NUL refused); no images, PDFs or files; answers autosave and are recoverable while the attempt is in progress.
+- **L6-D13 (grading):**
+  - one assigned grader per attempt, holding `exam.grade` and access to the test's class;
+  - blind grading (graders never see the Student's identity);
+  - the author of a CQ never grades answers to it;
+  - whole marks from 0 to the sub-question's marks, and an optional comment of at most 2,000 characters;
+  - grades may change until the results are released, then they are final;
+  - every grading and grade change is audited without answer or comment text.
+- **L6-D14 (previous exam papers):** deferred; not part of L6.3.
+- **L6-D16:** CQs appear only in timed tests, mixed with MCQs; practice quizzes stay MCQ-only.
+- **L6-D17:** a test with CQs is never released automatically when its window closes. `exam.manage` releases it
+  explicitly, only after the window has closed, no attempt is in progress and every CQ answer is graded.
+- **L6-D18:** after the release Students see the model answers; marking guides are never shown to Students.
+- **L6-D19:** MCQ results and CQ marks are reported separately; there is no combined percentage or weighting.
+- **L6-D20:** MCQ-only tests keep the L6.1 release (results once the window closes).
+
+(L6-D15 was already used for time zones in L6.1.)
+
+**Changes to L6.1 rules** (they apply only to tests with CQs; MCQ-only tests are unchanged):
+- "results after the window closes" becomes "results after the explicit release";
+- publishing requires reservations only for MCQs (CQs are never in practice quizzes, so there is nothing to reserve);
+- the attempt-finish check counts and marks only MCQ rows; `correct_count` and the score cover MCQs only.
+
+**Model and schema** (`assessment`):
+- A CQ test question is a `test_attempt_answers` row with an empty `option_order`.
+- `test_attempt_cq_parts`: one row per CQ part, created when the attempt starts. It holds the answer text, marks,
+  comment, `graded_by` and `graded_at`, copies the part's position and marks, and has no delete.
+- `test_attempt_graders`: one grader per attempt (`xmin` version token).
+- `test_result_releases`: one append-only row per released test.
+- Triggers (`check_violation`):
+  - answers change only while the attempt is InProgress, and only the answer and the grade change;
+  - grading happens only after the attempt has finished and only by the assigned grader, never by a CQ author;
+  - grades and graders are final after the release;
+  - a release needs a test with CQs, a closed window, no attempt in progress and every part graded;
+  - no DELETE or TRUNCATE on the new tables.
+- Model answers reach Students only through `assessment.released_cq_model_answers` (SECURITY INVOKER), which returns
+  rows only for released tests and never returns marking guides.
+- `Down` refuses while CQ tests, answers, graders or releases exist; rollback and re-apply are tested.
+
+**Security:**
+- **Answer saves (MCQ and CQ):** limited per user by a shared counter (`TestAnswerSave`, 120 per 60 s, `429` with
+  `Retry-After`), checked after authentication. Request size is capped at 16 KB (MCQ) and 64 KB (CQ).
+- **Grading:** class-scoped (`404` outside the scope); a Student gets `403`.
+- **Release:** the release is audited with its attempt count only.
+- **Audit:** `assessment.test_attempt_grader_assigned|unassigned`, `assessment.cq_part_graded` and
+  `assessment.test_results_released` record ids and marks, never answer or comment text.
+
+**Frontend:**
+- **Students:** the test form shows a text box per CQ sub-question, with a character counter, a save status and
+  autosave (1.2 s debounce, flushed on blur and before submit). After the release, results show MCQ and CQ separately,
+  with marks, the grader's comment and the model answer per sub-question.
+- **Graders:** the anchor page shows a grading panel on published CQ tests. It lists attempts blind ("Attempt n"),
+  with claim, open and unassign, and a grading form per sub-question.
+- **`exam.manage`:** releases the results once every CQ answer is graded.
+- All text is in Bangla and English.
+
+**Known limitations:**
+- Request-size caps are enforced by `RequestBodyLimitMiddleware` (`413 request.too_large`, before binding, with or
+  without `Content-Length`) and by Kestrel natively; they are tested over a real Kestrel socket. A refused body uses no
+  rate-limit permit.
+- The mocked E2E stub models release and grading simply.
+- Answers are plain text only (no rich text, images or files).

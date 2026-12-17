@@ -57,7 +57,7 @@ export function AnchorContentPage(props: {
         <PageHeader
           title={t("anchor.title", { kind: t(`anchorKinds.${props.anchorKind}`) })}
           description={t(
-            abilities.canManageTests
+            abilities.canManageTests || abilities.canGrade
               ? abilities.canManageQuizzes
                 ? "anchor.quizAndTestOnlyDescription"
                 : "anchor.testOnlyDescription"
@@ -66,7 +66,9 @@ export function AnchorContentPage(props: {
         />
       )}
       {abilities.canManageQuizzes || abilities.canPreview ? <AnchorQuizzes {...props} /> : null}
-      {abilities.canManageTests || abilities.canPreview ? <AnchorTests {...props} /> : null}
+      {abilities.canManageTests || abilities.canPreview || abilities.canGrade ? (
+        <AnchorTests {...props} />
+      ) : null}
     </div>
   );
 }

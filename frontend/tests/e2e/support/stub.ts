@@ -324,6 +324,16 @@ export const seedContentItem = (
       options: { isCorrect: boolean; texts: { languageCode: string; text: string }[] }[];
       explanations?: { languageCode: string; text: string }[];
     };
+    /** L6.3: makes it a published CQ (no author in the world, so anyone may grade it). */
+    cqQuestion?: {
+      difficulty?: "Easy" | "Medium" | "Hard";
+      parts: {
+        marks: number;
+        prompts: { languageCode: string; text: string }[];
+        modelAnswers?: { languageCode: string; text: string }[];
+        markingGuides?: { languageCode: string; text: string }[];
+      }[];
+    };
   },
 ) => call<{ id: string }>("POST", `/worlds/${encodeURIComponent(world)}/content-items`, item);
 

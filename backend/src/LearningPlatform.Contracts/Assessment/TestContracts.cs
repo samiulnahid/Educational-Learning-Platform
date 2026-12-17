@@ -82,7 +82,8 @@ public sealed record TestQuestionResponse(
     Guid? PublishedVersionId,
     string? Title,
     string? Difficulty,
-    bool IsReserved);
+    bool IsReserved,
+    string ContentType = "McqQuestion");
 
 /// <summary>
 /// A test for administrators. <c>CreatedBy</c> is its author (the only one who edits its Draft); <c>PublishedBy</c> is
@@ -107,10 +108,15 @@ public sealed record TestResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? PublishedAt,
     Guid? PublishedBy,
-    string Version);
+    string Version,
+    bool HasCqQuestions = false,
+    DateTimeOffset? ResultsReleasedAt = null);
 
-/// <summary>A published MCQ question a test may use, with whether it is reserved for tests.</summary>
-public sealed record TestQuestionCandidateResponse(Guid ItemId, Guid VersionId, string? Title, string Difficulty, bool IsReserved);
+/// <summary>
+/// A published question a test may use: an MCQ (with whether it is reserved for tests) or, L6.3, a CQ (never reserved:
+/// CQs are never offered in practice quizzes).
+/// </summary>
+public sealed record TestQuestionCandidateResponse(Guid ItemId, Guid VersionId, string? Title, string Difficulty, bool IsReserved, string ContentType = "McqQuestion");
 
 public sealed record QuestionReservationResponse(Guid ItemId, bool IsReserved);
 
@@ -128,8 +134,13 @@ public sealed record StudentTestListRequest
     public int PageSize { get; set; } = 20;
 }
 
-/// <summary>The Student's latest finished attempt of a test; given only once the results are released (the window closed).</summary>
-public sealed record StudentTestResultSummary(Guid AttemptId, int CorrectCount, int QuestionCount, DateTimeOffset FinishedAt);
+/// <summary>
+/// The Student's latest finished attempt of a test; given only once the results are released (MCQ-only tests: the window
+/// closed; tests with CQs: the explicit release). MCQ results and CQ marks are reported separately (L6-D19):
+/// <c>CorrectCount</c> of <c>McqQuestionCount</c>, and <c>CqMarks</c> of <c>CqMaxMarks</c> (null without CQs).
+/// </summary>
+public sealed record StudentTestResultSummary(
+    Guid AttemptId, int CorrectCount, int QuestionCount, DateTimeOffset FinishedAt, int McqQuestionCount = 0, int? CqMarks = null, int? CqMaxMarks = null);
 
 /// <summary>
 /// A test for a Student. <c>State</c> is Upcoming before <c>OpensAt</c>, Open until <c>ClosesAt</c>, then Closed;
@@ -155,11 +166,32 @@ public sealed record StudentTestResponse(
     bool ResultsReleased,
     Guid? InProgressAttemptId,
     StudentTestResultSummary? LastResult,
-    DateTimeOffset ServerNow);
+    DateTimeOffset ServerNow,
+    bool HasCqQuestions = false);
 
 /// <summary>Saves (replaces) the selection of one question of an InProgress attempt; an empty list clears it.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SaveTestAnswerRequest(IReadOnlyList<Guid> OptionIds);
+
+/// <summary>L6.3: saves (replaces) the typed answer of one CQ part (plain text, at most 5,000 characters); empty or null clears it.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveTestCqAnswerRequest(string? Text);
+
+/// <summary>
+/// L6.3: one CQ part of an attempt question. The prompt and marks always; the Student's answer always; the marks
+/// awarded, the grader's comment and the model answer only once the results are released. A marking guide is never given.
+/// </summary>
+public sealed record StudentTestCqPartResponse(
+    Guid PartId,
+    int Position,
+    int MaxMarks,
+    string Prompt,
+    string Language,
+    bool IsFallback,
+    string? Answer,
+    int? Marks,
+    string? Comment,
+    string? ModelAnswer);
 
 /// <summary>
 /// One question of an attempt in its shown language, options in this attempt's order. While InProgress the saved
@@ -175,7 +207,9 @@ public sealed record StudentTestQuestionResponse(
     IReadOnlyList<Guid> SelectedOptionIds,
     bool? IsCorrect,
     IReadOnlyList<Guid>? CorrectOptionIds,
-    string? Explanation);
+    string? Explanation,
+    string ContentType = "McqQuestion",
+    IReadOnlyList<StudentTestCqPartResponse>? CqParts = null);
 
 /// <summary>
 /// One of the Student's attempts. InProgress: the questions and saved selections, never the key. Finished before the
@@ -196,4 +230,8 @@ public sealed record StudentTestAttemptResponse(
     DateTimeOffset ResultsAvailableAt,
     bool ResultsReleased,
     int? CorrectCount,
-    IReadOnlyList<StudentTestQuestionResponse> Questions);
+    IReadOnlyList<StudentTestQuestionResponse> Questions,
+    bool HasCqQuestions = false,
+    int McqQuestionCount = 0,
+    int? CqMarks = null,
+    int? CqMaxMarks = null);

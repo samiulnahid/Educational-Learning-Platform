@@ -124,6 +124,23 @@ public sealed class TestsController : ApiControllerBase
     public async Task<ActionResult<TestResponse>> Unpublish(Guid testId, TestActionRequest request, [FromServices] TestHandlers handler, CancellationToken cancellationToken) =>
         Answer(await handler.UnpublishAsync(testId, request, cancellationToken));
 
+    /// <summary>
+    /// L6.3 (L6-D17): releases the results of a test with CQ questions (final). Only once the window has closed (<c>422
+    /// assessment.test.release_window_open</c>) and every CQ answer is graded (<c>422 assessment.test.release_ungraded</c>);
+    /// an MCQ-only test releases at its close (<c>422 assessment.test.release_not_needed</c>); <c>409
+    /// assessment.test.already_released</c> when released.
+    /// </summary>
+    [HttpPost("{testId:guid}/release-results")]
+    [RequirePermission(Permissions.ExamManage)]
+    [ProducesResponseType<TestResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<ActionResult<TestResponse>> ReleaseResults(Guid testId, TestActionRequest request, [FromServices] TestHandlers handler, CancellationToken cancellationToken) =>
+        Answer(await handler.ReleaseResultsAsync(testId, request, cancellationToken));
+
     /// <summary>Archives the test (final); its attempts and results stay.</summary>
     [HttpPost("{testId:guid}/archive")]
     [RequirePermission(Permissions.ExamManage)]

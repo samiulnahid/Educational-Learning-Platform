@@ -175,7 +175,8 @@ translation `title` is the admin label and `body` the stimulus. Each version car
 versions `question: null`. A Draft may lack model answers; submitting needs a prompt and a model answer for every part
 in the platform default language (`422 content.cq_question.incomplete`). CQs are never previews, have no files and no
 duplicate warning (`422 content.preview.not_supported`, `422 content.item.wrong_content_type`), and never appear in
-Student responses, quizzes or tests. Unknown fields are refused (`400`).
+Student content responses or practice quizzes; since L6.3 they can be timed-test questions (below). Unknown fields are
+refused (`400`).
 
 | Method | Path | Auth | Response | Purpose |
 |---|---|---|---|---|
@@ -277,7 +278,44 @@ Audit:
 - `assessment.question_reserved|released`;
 - `assessment.test_attempt_started|submitted|expired`.
 
-`exam.grade` is defined and delegable to AcademicAdmin, but no endpoint uses it yet (L6.3).
+### CQ answering, grading and release (L6.3)
+
+Owner decisions L6-D12, L6-D13 and L6-D16 to L6-D20 (`docs/modules/content-governance.md` §12).
+- **Tests:** a timed test may mix MCQs and CQs. Only MCQs are reserved. `TestResponse` adds `hasCqQuestions`,
+  `resultsReleasedAt` and each question's `contentType`; candidates include CQs.
+- **Results:** a test with CQs is released only explicitly. MCQ-only tests keep the L6.1 release.
+- **Students:** attempt questions carry `contentType` and, for CQs, `cqParts` (`partId`, `position`, `maxMarks`, `prompt`,
+  own `answer`). After the release, each part also carries the awarded `marks`, the grader's `comment` and the
+  `modelAnswer`, never the marking guide. Results report `mcqQuestionCount`/`correctCount` and `cqMarks`/`cqMaxMarks`
+  separately, with no combined score.
+- **Answer saves (MCQ and CQ):** share a per-user limit (`429 rate_limit.exceeded` with `Retry-After`). Request bodies
+  are capped at 16 KB (MCQ) and 64 KB (CQ): larger bodies, with or without `Content-Length`, get
+  `413 request.too_large` before anything is stored.
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| PUT | `/api/v1/me/test-attempts/{attemptId}/cq-answers/{position}/parts/{partId}` | `StudentOnly` | `StudentTestAttemptResponse` | Saves (replaces) one plain-text answer (`text`, at most 5,000 characters after NFC; empty clears) while the attempt is in progress |
+| POST | `/api/v1/tests/{testId}/release-results` | `exam.manage` | `TestResponse` | Releases a CQ test's results (`version`), once the window has closed, no attempt is in progress and every CQ answer is graded |
+| GET | `/api/v1/tests/{testId}/grading` | `exam.grade` or `exam.manage` | `TestGradingResponse` | The blind grading queue: finished attempts with CQs, without Student identity (`isAssigned`, `isAssignedToMe`, `gradedCount`/`partCount`, `marks`/`maxMarks`), `ungradedPartCount`, `canRelease`, `resultsReleasedAt` |
+| GET | `/api/v1/grading/attempts/{attemptId}` | `exam.grade` | `GradingAttemptResponse` | One attempt's CQ answers with prompts, model answers and marking guides; no Student identity |
+| POST | `/api/v1/grading/attempts/{attemptId}/claim` | `exam.grade` | `GradingAttemptResponse` | Assigns the caller as the attempt's grader (no body; again by the same grader changes nothing) |
+| POST | `/api/v1/grading/attempts/{attemptId}/unassign` | the grader, or `exam.manage` | `TestGradingResponse` | Removes the grader until the release (no body) |
+| PUT | `/api/v1/grading/attempts/{attemptId}/parts/{partId}` | `exam.grade`, assigned grader | `GradingAttemptResponse` | Grades or regrades one part (`marks` 0–part marks, whole; optional `comment`, at most 2,000 characters) |
+
+Every grading endpoint is class-scoped (`404` outside the scope).
+
+L6.3 error codes:
+- `assessment.test_attempt.invalid_cq_answer` and `assessment.grading.invalid_grade` (400);
+- `assessment.grading.not_assigned` (403);
+- `assessment.grading.already_assigned` and `assessment.test.already_released` (409);
+- the rest are 422:
+  - `assessment.grading.attempt_not_finished`, `.no_cq`, `.own_cq` and `.released`;
+  - `assessment.test.release_not_needed`, `.release_window_open` and `.release_ungraded`.
+
+Audit actions (no answer or comment text):
+- `assessment.test_attempt_grader_assigned|unassigned`;
+- `assessment.cq_part_graded`;
+- `assessment.test_results_released`.
 
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 

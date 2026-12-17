@@ -84,6 +84,7 @@ public static class ProblemDetailsEnricher
             StatusCodes.Status404NotFound => ErrorCodes.NotFound,
             StatusCodes.Status405MethodNotAllowed => ErrorCodes.MethodNotAllowed,
             StatusCodes.Status409Conflict => ErrorCodes.Conflict,
+            StatusCodes.Status413PayloadTooLarge => ErrorCodes.PayloadTooLarge,
             StatusCodes.Status422UnprocessableEntity => ErrorCodes.BusinessRuleViolation,
             StatusCodes.Status429TooManyRequests => ErrorCodes.RateLimitExceeded,
             StatusCodes.Status503ServiceUnavailable => ErrorCodes.ServiceUnavailable,

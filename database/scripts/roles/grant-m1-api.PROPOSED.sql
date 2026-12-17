@@ -357,6 +357,22 @@ LANGUAGE sql IMMUTABLE AS $expected$
         ('assessment', 'test_attempt_answers', 'INSERT', ARRAY['attempt_id', 'position', 'test_id', 'question_position',
             'version_id', 'option_order']),
         ('assessment', 'test_attempt_answers', 'UPDATE', ARRAY['selected_option_ids', 'is_correct']),
+        -- L6.3 CQ answers and manual grading: one row per CQ sub-question of an attempt (inserted at start, answer text
+        -- autosaved while InProgress, graded once finished, until the results are released); one grader assignment per
+        -- attempt (upserted: INSERT ... ON CONFLICT (attempt_id) DO UPDATE; xmin mapped); one release per test with CQs.
+        -- Never deleted (triggers refuse). Students read model answers only through assessment.released_cq_model_answers
+        -- (PUBLIC EXECUTE, SECURITY INVOKER: it relies on lp_api's SELECT on content.cq_part_answers above).
+        ('assessment', 'test_attempt_cq_parts', 'SELECT', ARRAY['attempt_id', 'position', 'part_id', 'version_id',
+            'part_position', 'max_marks', 'answer_text', 'answered_at', 'marks', 'comment', 'graded_by', 'graded_at']),
+        ('assessment', 'test_attempt_cq_parts', 'INSERT', ARRAY['attempt_id', 'position', 'part_id', 'version_id',
+            'part_position', 'max_marks']),
+        ('assessment', 'test_attempt_cq_parts', 'UPDATE', ARRAY['answer_text', 'answered_at', 'marks', 'comment', 'graded_by',
+            'graded_at']),
+        ('assessment', 'test_attempt_graders', 'SELECT', ARRAY['attempt_id', 'grader_id', 'changed_at', 'xmin']),
+        ('assessment', 'test_attempt_graders', 'INSERT', ARRAY['attempt_id', 'grader_id', 'changed_at']),
+        ('assessment', 'test_attempt_graders', 'UPDATE', ARRAY['grader_id', 'changed_at']),
+        ('assessment', 'test_result_releases', 'SELECT', ARRAY['test_id', 'released_by', 'released_at']),
+        ('assessment', 'test_result_releases', 'INSERT', ARRAY['test_id', 'released_by', 'released_at']),
 
         -- The outbox: the API enqueues account-token emails and cancels superseded ones. It never reads a payload or the
         -- delivery columns (the Worker delivers); SELECT covers only what the cancel statement reads.

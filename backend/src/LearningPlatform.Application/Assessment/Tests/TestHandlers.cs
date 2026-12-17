@@ -1,4 +1,5 @@
 using LearningPlatform.Application.Academic;
+using LearningPlatform.Application.Assessment.Attempts;
 using LearningPlatform.Application.Assessment.Quizzes;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Auditing;
@@ -27,6 +28,11 @@ namespace LearningPlatform.Application.Assessment.Tests;
 /// change); archiving is final. Reserving a question keeps it out of practice quizzes; it cannot be released while a
 /// published test whose window has not closed uses it. Every change is audited in the same transaction.
 /// </para>
+/// <para>
+/// L6.3 (L6-D16, L6-D17, L6-D20): a test may also hold CQ items, mixed with MCQs (CQs are never in practice quizzes, so
+/// they need no reservation). The results of a test with CQs are released only by an explicit release (exam.manage) once
+/// its window has closed and every CQ answer is graded; an MCQ-only test keeps releasing at its close.
+/// </para>
 /// </summary>
 public sealed class TestHandlers(
     ITransactionRunner transactions,
@@ -36,7 +42,8 @@ public sealed class TestHandlers(
     ContentAccess access,
     ILocalizationSettingsReader localization,
     IAuditLog auditLog,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    TestAttemptFinisher finisher)
 {
     public async Task<Result<PagedResponse<TestResponse>>> ListAsync(TestListRequest request, CancellationToken cancellationToken = default)
     {
@@ -72,7 +79,7 @@ public sealed class TestHandlers(
             : await DetailAsync(testId, cancellationToken);
     }
 
-    /// <summary>The published MCQ questions at or below an anchor of the caller's scope, with their reservation (exam.manage).</summary>
+    /// <summary>The published MCQ (with their reservation) and CQ questions at or below an anchor of the caller's scope (exam.manage).</summary>
     public async Task<Result<IReadOnlyList<TestQuestionCandidateResponse>>> CandidatesAsync(TestQuestionCandidateListRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -88,7 +95,8 @@ public sealed class TestHandlers(
         var candidates = await reads.GetCandidatesAsync(location.ClassId, anchorKind, anchorId, cancellationToken);
         return candidates
             .Select(candidate => new TestQuestionCandidateResponse(
-                candidate.ItemId, candidate.VersionId, TitleOf(candidate.Titles, language), candidate.Difficulty.ToString(), candidate.IsReserved))
+                candidate.ItemId, candidate.VersionId, TitleOf(candidate.Titles, language), candidate.Difficulty.ToString(), candidate.IsReserved,
+                candidate.ContentType.ToString()))
             .ToArray();
     }
 
@@ -198,9 +206,11 @@ public sealed class TestHandlers(
                 return AssessmentErrors.TestQuestionUnavailable;
             }
 
-            // FOR SHARE on the reservations (a release waits) and on the versions (a withdrawal or supersede waits).
-            var reserved = await tests.LockReservedAsync(itemIds, token);
-            if (!itemIds.All(reserved.Contains))
+            // FOR SHARE on the reservations (a release waits) and on the versions (a withdrawal or supersede waits). L6.3: only
+            // the MCQs need a reservation (CQs are never offered in practice quizzes).
+            var mcqIds = test.Questions.Where(question => question.ContentType == ContentType.McqQuestion).Select(question => question.ItemId).ToArray();
+            var reserved = await tests.LockReservedAsync(mcqIds, token);
+            if (!mcqIds.All(reserved.Contains))
             {
                 return AssessmentErrors.TestQuestionNotReserved;
             }
@@ -306,6 +316,51 @@ public sealed class TestHandlers(
     }
 
     /// <summary>
+    /// L6.3: releases the results of a test with CQs (exam.manage; final): only once its window has closed and every CQ
+    /// answer of every attempt is graded. Expired attempts are finished first. An MCQ-only test needs no release (<c>422
+    /// assessment.test.release_not_needed</c>): its results are released at its close.
+    /// </summary>
+    public async Task<Result<TestResponse>> ReleaseResultsAsync(Guid testId, TestActionRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var classId = await tests.LocateAsync(testId, cancellationToken);
+        if (classId is null || !await access.CanAccessClassAsync(classId.Value, cancellationToken))
+        {
+            return AssessmentErrors.TestNotFound;
+        }
+
+        // Attempts past their deadline (every attempt, once the window has closed) are finished first, each on its own.
+        await finisher.FinishExpiredOfTestAsync(testId, cancellationToken);
+        return await RunAsync(testId, request.Version, TestActor.Any, async (test, now, token) =>
+        {
+            if (!test.HasCqQuestions)
+            {
+                return AssessmentErrors.TestReleaseNotNeeded;
+            }
+
+            if (test.ResultsReleasedAt is not null)
+            {
+                return AssessmentErrors.TestAlreadyReleased;
+            }
+
+            var blockers = await tests.CountReleaseBlockersAsync(test.Id, token);
+            if (now < test.Settings.ClosesAt || blockers.InProgress > 0)
+            {
+                return AssessmentErrors.TestReleaseWindowOpen;
+            }
+
+            if (blockers.Ungraded > 0)
+            {
+                return AssessmentErrors.TestReleaseUngraded;
+            }
+
+            await tests.InsertReleaseAsync(test.Id, access.UserId, now, token);
+            auditLog.Record(Audit(AssessmentAuditEvents.TestResultsReleased, test, new Dictionary<string, object?> { ["attemptCount"] = blockers.Attempts }));
+            return true;
+        }, cancellationToken);
+    }
+
+    /// <summary>
     /// Reserves an MCQ question of the caller's scope for tests (no longer offered in practice quizzes) or releases it.
     /// A release is refused while a published test whose window has not closed uses the question. The same value again
     /// changes and audits nothing.
@@ -361,11 +416,11 @@ public sealed class TestHandlers(
 
     private bool CanRead => access.Has(Permissions.ExamManage) || access.Has(Permissions.ContentPreview);
 
-    /// <summary>Every item is an active McqQuestion of the class (the database checks the same on insert).</summary>
+    /// <summary>Every item is an active McqQuestion or (L6.3) CqQuestion of the class (the database checks the same on insert).</summary>
     private async Task<bool> AreQuestionsOfClassAsync(IReadOnlyList<Guid> itemIds, Guid classId, CancellationToken cancellationToken)
     {
         var items = await reads.GetItemsAsync(itemIds, cancellationToken);
-        return itemIds.All(id => items.TryGetValue(id, out var item) && item.ClassId == classId && item.IsActiveMcqQuestion);
+        return itemIds.All(id => items.TryGetValue(id, out var item) && item.ClassId == classId && item.IsActiveQuestion);
     }
 
     /// <summary>
@@ -447,7 +502,8 @@ public sealed class TestHandlers(
                     item?.PublishedVersionId,
                     item is null ? null : TitleOf(item.Titles, language),
                     item?.Difficulty?.ToString(),
-                    item?.IsReserved ?? false);
+                    item?.IsReserved ?? false,
+                    question.ContentType.ToString());
             }).ToArray(),
             test.Questions.Count,
             attempts.GetValueOrDefault(test.Id),
@@ -455,7 +511,9 @@ public sealed class TestHandlers(
             test.CreatedAt,
             test.PublishedAt,
             test.PublishedBy,
-            ContentVersionToken.Format(test.Version))).ToArray();
+            ContentVersionToken.Format(test.Version),
+            test.HasCqQuestions,
+            test.ResultsReleasedAt)).ToArray();
     }
 
     /// <summary>The title in the platform default language, else the first by language code.</summary>
