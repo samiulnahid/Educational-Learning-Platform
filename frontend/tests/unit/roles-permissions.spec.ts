@@ -310,9 +310,8 @@ test.describe("groupPermissions", () => {
 });
 
 test.describe("not effective yet (decision D2)", () => {
-  test("is exactly users.read, users.manage-status, marketing.manage and exam.grade (academic is effective since L1.3)", () => {
+  test("is exactly users.read, users.manage-status and marketing.manage (academic since L1.3, exam.grade since L6.3)", () => {
     expect([...NOT_EFFECTIVE_YET].toSorted()).toEqual([
-      "exam.grade",
       "marketing.manage",
       "users.manage-status",
       "users.read",
@@ -320,6 +319,7 @@ test.describe("not effective yet (decision D2)", () => {
     expect(isNotEffectiveYet("users.read")).toBe(true);
     expect(isNotEffectiveYet("academic.manage")).toBe(false);
     expect(isNotEffectiveYet("audit.read")).toBe(false);
+    expect(isNotEffectiveYet("exam.grade")).toBe(false);
   });
 
   test("lists only delegable permissions", () => {

@@ -847,11 +847,12 @@ export function createContentStub({
 
   /**
    * Test setup, like direct SQL: an item with one Published version (authored by nobody in the world), optionally a
-   * free preview. `translations`: [{ languageCode, title, body }]. Returns the item id.
+   * free preview. `translations`: [{ languageCode, title, body }]. `question` makes it an MCQ question; (L6.3)
+   * `cqQuestion` ({ difficulty?, parts: [{ marks, prompts, modelAnswers, markingGuides }] }) a CQ. Returns the item id.
    */
   function seed(
     worldName,
-    { anchorKind, anchorId, classId, translations, isPreview = false, question },
+    { anchorKind, anchorId, classId, translations, isPreview = false, question, cqQuestion },
   ) {
     const content = state(worldName);
     const now = new Date().toISOString();
@@ -868,7 +869,20 @@ export function createContentStub({
       versions: [],
     };
     if (question) item.contentType = "McqQuestion";
+    if (cqQuestion) item.contentType = "CqQuestion";
     const version = newVersion(item, "seed", translations);
+    if (cqQuestion)
+      version.cqQuestion = {
+        difficulty: cqQuestion.difficulty ?? "Medium",
+        tags: [],
+        parts: cqQuestion.parts.map((part) => ({
+          id: randomUUID(),
+          marks: part.marks,
+          prompts: part.prompts,
+          modelAnswers: part.modelAnswers ?? [],
+          markingGuides: part.markingGuides ?? [],
+        })),
+      };
     if (question)
       version.question = {
         difficulty: question.difficulty ?? "Medium",

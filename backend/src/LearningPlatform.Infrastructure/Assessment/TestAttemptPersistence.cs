@@ -41,6 +41,37 @@ internal sealed class TestAttemptRepository(AppDbContext db) : ITestAttemptRepos
             """, cancellationToken), "insert test attempt answer");
     }
 
+    public Task InsertCqPartAsync(Guid attemptId, int position, Guid versionId, CqStudentPart part, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(part);
+        Sql.RequireTransaction(db);
+        return Sql.ExpectOneAsync(db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO assessment.test_attempt_cq_parts (attempt_id, position, part_id, version_id, part_position, max_marks)
+            VALUES ({attemptId}, {position}, {part.PartId}, {versionId}, {part.Position}, {part.Marks})
+            """, cancellationToken), "insert test attempt CQ part");
+    }
+
+    public async Task<TestAttemptRow?> LockAnyAsync(Guid attemptId, CancellationToken cancellationToken = default)
+    {
+        Sql.RequireTransaction(db);
+        var students = await db.Database
+            .SqlQuery<Guid>($"SELECT student_id AS \"Value\" FROM assessment.test_attempts WHERE id = {attemptId} FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        return students.Count == 1 ? await TestAttemptReads.GetAsync(db, attemptId, students[0], cancellationToken) : null;
+    }
+
+    public Task SaveCqAnswerAsync(Guid attemptId, Guid partId, string? text, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        Sql.RequireTransaction(db);
+        DateTimeOffset? answeredAt = text is null ? null : at;
+        return Sql.ExpectOneAsync(db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE assessment.test_attempt_cq_parts SET answer_text = {text}, answered_at = {answeredAt}
+            WHERE attempt_id = {attemptId} AND part_id = {partId} AND marks IS NULL
+            """, cancellationToken), "save test CQ answer");
+    }
+
     public async Task<TestAttemptRow?> LockAsync(Guid attemptId, Guid studentId, CancellationToken cancellationToken = default)
     {
         Sql.RequireTransaction(db);
@@ -109,6 +140,23 @@ internal sealed class TestAttemptReadQueries(AppDbContext db) : ITestAttemptRead
             .Where(attempt => attempt.StudentId == studentId && ids.Contains(attempt.TestId))
             .Select(attempt => new { attempt.TestId, attempt.Id, attempt.Status, attempt.DeadlineAt, attempt.CorrectCount, attempt.QuestionCount, attempt.FinishedAt })
             .ToListAsync(cancellationToken);
+        var lasts = ids.ToDictionary(
+            id => id,
+            id => rows.Where(row => row.TestId == id && row.Status != TestAttemptStatus.InProgress)
+                .OrderByDescending(row => row.FinishedAt).ThenByDescending(row => row.Id).FirstOrDefault());
+
+        // L6.3: for each latest finished attempt, its MCQ count and its CQ marks (reported separately, L6-D19).
+        var lastIds = lasts.Values.Where(row => row is not null).Select(row => row!.Id).ToArray();
+        var mcqCounts = await db.Set<TestAttemptAnswer>().AsNoTracking()
+            .Where(answer => lastIds.Contains(answer.AttemptId) && answer.OptionOrder.Length > 0)
+            .GroupBy(answer => answer.AttemptId)
+            .Select(group => new { group.Key, Count = group.Count() })
+            .ToDictionaryAsync(row => row.Key, row => row.Count, cancellationToken);
+        var cqTotals = await db.Set<TestAttemptCqPart>().AsNoTracking()
+            .Where(part => lastIds.Contains(part.AttemptId))
+            .GroupBy(part => part.AttemptId)
+            .Select(group => new { group.Key, Marks = group.Sum(part => part.Marks ?? 0), MaxMarks = group.Sum(part => part.MaxMarks) })
+            .ToDictionaryAsync(row => row.Key, cancellationToken);
 
         return ids.ToDictionary(
             id => id,
@@ -116,9 +164,11 @@ internal sealed class TestAttemptReadQueries(AppDbContext db) : ITestAttemptRead
             {
                 var mine = rows.Where(row => row.TestId == id).ToArray();
                 var open = mine.FirstOrDefault(row => row.Status == TestAttemptStatus.InProgress);
-                var last = mine.Where(row => row.Status != TestAttemptStatus.InProgress)
-                    .OrderByDescending(row => row.FinishedAt).ThenByDescending(row => row.Id).FirstOrDefault();
-                return new StudentTestState(mine.Length, open?.Id, open?.DeadlineAt, last?.Id, last?.CorrectCount, last?.QuestionCount, last?.FinishedAt);
+                var last = lasts[id];
+                var totals = last is not null && cqTotals.TryGetValue(last.Id, out var found) ? found : null;
+                return new StudentTestState(
+                    mine.Length, open?.Id, open?.DeadlineAt, last?.Id, last?.CorrectCount, last?.QuestionCount, last?.FinishedAt,
+                    last is not null ? mcqCounts.GetValueOrDefault(last.Id) : 0, totals?.Marks ?? 0, totals?.MaxMarks ?? 0);
             });
     }
 
@@ -149,6 +199,18 @@ internal static class TestAttemptReads
             attempt.Id, attempt.TestId, attempt.StudentId, attempt.ClassId, attempt.AttemptNumber, attempt.Status, attempt.QuestionCount, attempt.CorrectCount,
             attempt.StartedAt, attempt.DeadlineAt, attempt.FinishedAt,
             answers.Select(answer => new TestAttemptAnswerRow(
-                answer.Position, answer.QuestionPosition, answer.VersionId, answer.OptionOrder, answer.SelectedOptionIds, answer.IsCorrect)).ToArray());
+                answer.Position, answer.QuestionPosition, answer.VersionId, answer.OptionOrder, answer.SelectedOptionIds, answer.IsCorrect)).ToArray(),
+            await PartsAsync(db, attemptId, cancellationToken));
     }
+
+    /// <summary>L6.3: the CQ parts of an attempt (question position, then part position).</summary>
+    public static async Task<IReadOnlyList<TestAttemptCqPartRow>> PartsAsync(AppDbContext db, Guid attemptId, CancellationToken cancellationToken) =>
+        (await db.Set<TestAttemptCqPart>().AsNoTracking()
+            .Where(part => part.AttemptId == attemptId)
+            .OrderBy(part => part.Position).ThenBy(part => part.PartPosition)
+            .ToListAsync(cancellationToken))
+        .Select(part => new TestAttemptCqPartRow(
+            part.Position, part.PartId, part.VersionId, part.PartPosition, part.MaxMarks, part.AnswerText, part.AnsweredAt,
+            part.Marks, part.Comment, part.GradedBy, part.GradedAt))
+        .ToArray();
 }

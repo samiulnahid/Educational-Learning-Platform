@@ -143,7 +143,7 @@ internal sealed class TestRepository(AppDbContext db) : ITestRepository
             $"""
             SELECT v.item_id, v.id AS version_id
             FROM content.versions v JOIN content.items i ON i.id = v.item_id AND i.published_version_id = v.id
-            WHERE v.item_id = ANY ({ids}) AND v.state = 'Published' AND i.status = 'Active' AND i.content_type = 'McqQuestion'
+            WHERE v.item_id = ANY ({ids}) AND v.state = 'Published' AND i.status = 'Active' AND i.content_type IN ('McqQuestion', 'CqQuestion')
             ORDER BY v.id
             FOR SHARE OF v
             """).ToListAsync(cancellationToken);
@@ -173,6 +173,27 @@ internal sealed class TestRepository(AppDbContext db) : ITestRepository
         await db.Set<TestQuestion>().AsNoTracking()
             .Join(db.Set<Test>().AsNoTracking(), question => question.TestId, test => test.Id, (question, test) => new { question.ItemId, test.Status, test.ClosesAt })
             .AnyAsync(row => row.ItemId == itemId && row.Status == QuizStatus.Published && row.ClosesAt > at, cancellationToken);
+
+    public async Task<(int InProgress, int Ungraded, int Attempts)> CountReleaseBlockersAsync(Guid testId, CancellationToken cancellationToken = default)
+    {
+        Sql.RequireTransaction(db);
+        var attempts = await db.Set<TestAttempt>().AsNoTracking().Where(attempt => attempt.TestId == testId)
+            .GroupBy(attempt => attempt.Status == TestAttemptStatus.InProgress)
+            .Select(group => new { InProgress = group.Key, Count = group.Count() })
+            .ToListAsync(cancellationToken);
+        var ungraded = await db.Set<TestAttemptCqPart>().AsNoTracking()
+            .Join(db.Set<TestAttempt>().AsNoTracking(), part => part.AttemptId, attempt => attempt.Id, (part, attempt) => new { attempt.TestId, part.Marks })
+            .CountAsync(row => row.TestId == testId && row.Marks == null, cancellationToken);
+        return (attempts.Where(row => row.InProgress).Sum(row => row.Count), ungraded, attempts.Sum(row => row.Count));
+    }
+
+    public Task InsertReleaseAsync(Guid testId, Guid releasedBy, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        Sql.RequireTransaction(db);
+        return Sql.ExpectOneAsync(db.Database.ExecuteSqlAsync(
+            $"INSERT INTO assessment.test_result_releases (test_id, released_by, released_at) VALUES ({testId}, {releasedBy}, {at})",
+            cancellationToken), "release test results");
+    }
 
     /// <summary>The columns use the snake_case naming convention of the model.</summary>
     private sealed class ItemVersion
@@ -224,6 +245,7 @@ internal sealed class TestReadQueries(AppDbContext db) : ITestReadQueries
         var items = await db.Database.SqlQuery<ItemRow>(
             $"""
             SELECT i.id AS item_id, i.class_id, (i.status = 'Active' AND i.content_type = 'McqQuestion') AS is_active_mcq,
+                   (i.status = 'Active' AND i.content_type = 'CqQuestion') AS is_active_cq,
                    v.id AS published_version_id, d.difficulty, COALESCE(r.is_reserved, false) AS is_reserved
             FROM content.items i
             LEFT JOIN content.versions v ON v.id = i.published_version_id AND v.state = 'Published'
@@ -239,7 +261,8 @@ internal sealed class TestReadQueries(AppDbContext db) : ITestReadQueries
             item.PublishedVersionId,
             item.Difficulty is null ? null : Enum.Parse<QuestionDifficulty>(item.Difficulty),
             item.PublishedVersionId is { } version ? titles[version].ToArray() : [],
-            item.IsReserved));
+            item.IsReserved,
+            item.IsActiveCq));
     }
 
     public async Task<IReadOnlyList<TestCandidate>> GetCandidatesAsync(Guid classId, ContentAnchorKind anchorKind, Guid anchorId, CancellationToken cancellationToken = default)
@@ -252,16 +275,22 @@ internal sealed class TestReadQueries(AppDbContext db) : ITestReadQueries
             ContentAnchorKind.Topic => " AND t.id = {1}",
             _ => " AND st.id = {1}",
         };
+        // L6.3: the same visibility rules for CQs (only constant SQL text is composed; every value is a parameter).
+        var cqPool = QuizReadQueries.PoolSql.Replace("i.content_type = 'McqQuestion'", "i.content_type = 'CqQuestion'", StringComparison.Ordinal);
 #pragma warning disable EF1002, EF1003
         var rows = await db.Database.SqlQueryRaw<CandidateRow>(
-            "SELECT pool.item_id, pool.version_id, pool.difficulty, COALESCE(r.is_reserved, false) AS is_reserved FROM ("
+            "SELECT pool.item_id, pool.version_id, pool.difficulty, COALESCE(r.is_reserved, false) AS is_reserved, 'McqQuestion' AS content_type FROM ("
             + QuizReadQueries.PoolSql + subtree
-            + ") AS pool LEFT JOIN assessment.reserved_questions r ON r.item_id = pool.item_id ORDER BY pool.item_id",
+            + ") AS pool LEFT JOIN assessment.reserved_questions r ON r.item_id = pool.item_id"
+            + " UNION ALL SELECT pool.item_id, pool.version_id, pool.difficulty, false AS is_reserved, 'CqQuestion' AS content_type FROM ("
+            + cqPool + subtree
+            + ") AS pool ORDER BY item_id",
             classId, anchorId).ToListAsync(cancellationToken);
 #pragma warning restore EF1002, EF1003
         var titles = await TitlesAsync(rows.Select(row => row.VersionId).ToArray(), cancellationToken);
         return rows.Select(row => new TestCandidate(
-            row.ItemId, row.VersionId, Enum.Parse<QuestionDifficulty>(row.Difficulty), row.IsReserved, titles[row.VersionId].ToArray())).ToArray();
+            row.ItemId, row.VersionId, Enum.Parse<QuestionDifficulty>(row.Difficulty), row.IsReserved, titles[row.VersionId].ToArray(),
+            Enum.Parse<ContentType>(row.ContentType))).ToArray();
     }
 
     public async Task<IReadOnlyDictionary<Guid, int>> CountAttemptsAsync(IReadOnlyCollection<Guid> testIds, CancellationToken cancellationToken = default)
@@ -274,6 +303,13 @@ internal sealed class TestReadQueries(AppDbContext db) : ITestReadQueries
             .Select(group => new { group.Key, Count = group.Count() })
             .ToDictionaryAsync(row => row.Key, row => row.Count, cancellationToken);
     }
+
+    public async Task<IReadOnlyList<Guid>> GetExpiredInProgressAsync(Guid testId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        await db.Set<TestAttempt>().AsNoTracking()
+            .Where(attempt => attempt.TestId == testId && attempt.Status == TestAttemptStatus.InProgress && attempt.DeadlineAt <= now)
+            .OrderBy(attempt => attempt.Id)
+            .Select(attempt => attempt.Id)
+            .ToListAsync(cancellationToken);
 
     private async Task<ILookup<Guid, (string LanguageCode, string Title)>> TitlesAsync(Guid[] versionIds, CancellationToken cancellationToken)
     {
@@ -295,6 +331,8 @@ internal sealed class TestReadQueries(AppDbContext db) : ITestReadQueries
 
         public bool IsActiveMcq { get; init; }
 
+        public bool IsActiveCq { get; init; }
+
         public Guid? PublishedVersionId { get; init; }
 
         public string? Difficulty { get; init; }
@@ -311,6 +349,8 @@ internal sealed class TestReadQueries(AppDbContext db) : ITestReadQueries
         public string Difficulty { get; init; } = string.Empty;
 
         public bool IsReserved { get; init; }
+
+        public string ContentType { get; init; } = string.Empty;
     }
 
     private sealed class TitleRow
@@ -341,8 +381,13 @@ internal static class TestReads
         var ids = tests.Select(test => test.Id).ToArray();
         var texts = (await db.Set<TestTranslation>().AsNoTracking().Where(text => ids.Contains(text.TestId)).ToListAsync(cancellationToken))
             .ToLookup(text => text.TestId);
-        var questions = (await db.Set<TestQuestion>().AsNoTracking().Where(question => ids.Contains(question.TestId)).ToListAsync(cancellationToken))
-            .ToLookup(question => question.TestId);
+        // L6.3: each question with its item's type (MCQ or CQ), and the explicit release of tests with CQs.
+        var questions = (await db.Set<TestQuestion>().AsNoTracking().Where(question => ids.Contains(question.TestId))
+                .Join(db.Set<ContentItem>().AsNoTracking(), question => question.ItemId, item => item.Id, (question, item) => new { Question = question, item.ContentType })
+                .ToListAsync(cancellationToken))
+            .ToLookup(row => row.Question.TestId);
+        var releases = await db.Set<TestResultRelease>().AsNoTracking().Where(release => ids.Contains(release.TestId))
+            .ToDictionaryAsync(release => release.TestId, release => release.ReleasedAt, cancellationToken);
         return tests.Select(test => new TestRow(
             test.Id,
             test.ClassId,
@@ -358,8 +403,9 @@ internal static class TestReads
             test.Version,
             texts[test.Id].OrderBy(text => text.LanguageCode, StringComparer.Ordinal)
                 .Select(text => new QuizText(text.LanguageCode, text.Title, text.Description)).ToArray(),
-            questions[test.Id].OrderBy(question => question.Position)
-                .Select(question => new TestQuestionRow(question.Position, question.ItemId, question.VersionId)).ToArray())).ToArray();
+            questions[test.Id].OrderBy(row => row.Question.Position)
+                .Select(row => new TestQuestionRow(row.Question.Position, row.Question.ItemId, row.Question.VersionId, row.ContentType)).ToArray(),
+            releases.TryGetValue(test.Id, out var releasedAt) ? releasedAt : null)).ToArray();
     }
 }
 

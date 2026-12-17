@@ -18,6 +18,7 @@ import type { AnchorKind } from "@/features/content/api";
 import type { ContentAbilities } from "@/features/content/labels";
 import { quizTitle } from "@/features/quiz/labels";
 import type { TestInput } from "@/features/test/api";
+import { GradingPanel } from "@/features/test/components/grading-panel";
 import { LocalTime, TimeZoneNote } from "@/features/test/components/local-time";
 import { isStalePin, testErrorMessage } from "@/features/test/labels";
 import {
@@ -58,6 +59,10 @@ type Message = { tone: "success" | "error"; text: string };
  * unpublishes a test nobody has attempted, archives, and reserves or releases questions; `content.preview` sets or
  * clears the free-preview designation of a Published test. The API decides every request (the publish checks, the
  * reservation rules and the class scope included) and explains every refusal.
+ *
+ * L6.3: a test may mix CQ questions with MCQs (CQs need no reservation: they are never in practice quizzes). A published
+ * test with CQs has a grading panel (`exam.grade`; the queue also for `exam.manage`) and its results are released
+ * explicitly (`exam.manage`) once its window has closed and every CQ answer is graded.
  */
 export function AnchorTests({
   anchorKind,
@@ -286,7 +291,9 @@ function TestCard({
                   {tContent(`difficulties.${question.difficulty}`)}
                 </span>
               ) : null}
-              {question.isReserved ? (
+              {question.contentType === "CqQuestion" ? (
+                <Badge variant="outline">{t("admin.cq")}</Badge>
+              ) : question.isReserved ? (
                 <Badge variant="outline">{t("admin.reserved")}</Badge>
               ) : (
                 <Badge variant="destructive">{t("admin.notReserved")}</Badge>
@@ -306,6 +313,11 @@ function TestCard({
         <Alert variant="destructive" role="note">
           <AlertDescription>{t("admin.staleWarning")}</AlertDescription>
         </Alert>
+      ) : null}
+      {test.hasCqQuestions &&
+      test.status !== "Draft" &&
+      (abilities.canGrade || abilities.canManageTests) ? (
+        <GradingPanel test={test} abilities={abilities} onDone={onDone} onError={onError} />
       ) : null}
 
       {editing ? (
@@ -619,9 +631,10 @@ function TestEditor({
 }
 
 /**
- * The published MCQ questions of the anchor and below (the API's candidates, with the version a publication would pin
- * now): included in order, moved, removed; and reserved for tests or released (`exam.manage`). A test publishes only
- * with every question reserved, and the exact published version of each is pinned at that moment.
+ * The published MCQ and (L6.3) CQ questions of the anchor and below (the API's candidates, with the version a publication
+ * would pin now): included in order, moved, removed; and MCQs reserved for tests or released (`exam.manage`). A test
+ * publishes only with every MCQ reserved (CQs need no reservation), and the exact published version of each question is
+ * pinned at that moment.
  */
 function QuestionPicker({
   idPrefix,
@@ -687,7 +700,9 @@ function QuestionPicker({
                 <span className="min-w-0 flex-1">{titleOf(itemId)}</span>
                 {candidates.data && !candidate ? (
                   <span className="text-xs text-destructive">{t("form.unavailable")}</span>
-                ) : candidate && !candidate.isReserved ? (
+                ) : candidate &&
+                  candidate.contentType === "McqQuestion" &&
+                  !candidate.isReserved ? (
                   <span className="text-xs text-destructive">{t("admin.notReserved")}</span>
                 ) : null}
                 <Button
@@ -760,12 +775,14 @@ function QuestionPicker({
                 <span className="text-muted-foreground">
                   {tContent(`difficulties.${candidate.difficulty}`)}
                 </span>
-                {candidate.isReserved ? (
+                {candidate.contentType === "CqQuestion" ? (
+                  <Badge variant="outline">{t("admin.cq")}</Badge>
+                ) : candidate.isReserved ? (
                   <Badge variant="outline">{t("admin.reserved")}</Badge>
                 ) : (
                   <Badge variant="secondary">{t("admin.inPractice")}</Badge>
                 )}
-                {abilities.canManageTests ? (
+                {abilities.canManageTests && candidate.contentType === "McqQuestion" ? (
                   <Button
                     type="button"
                     variant="outline"

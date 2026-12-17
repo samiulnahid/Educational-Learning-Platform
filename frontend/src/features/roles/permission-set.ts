@@ -10,14 +10,12 @@ import { isDelegableTo } from "@/features/roles/schemas";
 /**
  * Delegable permissions that grant nothing visible yet (owner decision D2): only SuperAdmin sees
  * accounts until the scope rules arrive (S3/S4) and no marketing endpoint exists before S3. The
- * academic permissions are effective since L1.3 (Admin › Academic structure). `exam.grade` (L6.1) has no endpoint
- * until manual grading (L6.3).
+ * academic permissions are effective since L1.3 (Admin › Academic structure); `exam.grade` since L6.3 (CQ grading).
  */
 export const NOT_EFFECTIVE_YET: readonly string[] = [
   "users.read",
   "users.manage-status",
   "marketing.manage",
-  "exam.grade",
 ];
 
 export function isNotEffectiveYet(code: string): boolean {

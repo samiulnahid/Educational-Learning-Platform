@@ -23,6 +23,8 @@ export type ContentAbilities = {
   canManageQuizzes: boolean;
   /** L6.1: may create, publish and archive timed tests and reserve questions (`exam.manage`). */
   canManageTests: boolean;
+  /** L6.3: may grade CQ answers of timed tests (`exam.grade`). */
+  canGrade: boolean;
 };
 
 /** The admin content pages: the items of one anchor, and one item. */

@@ -63,6 +63,7 @@ const BACKEND_ACTIONS = [
   "academic.node_updated",
   "academic.translation_removed",
   "academic.translation_saved",
+  "assessment.cq_part_graded",
   "assessment.question_released",
   "assessment.question_reserved",
   "assessment.quiz_archived",
@@ -74,12 +75,15 @@ const BACKEND_ACTIONS = [
   "assessment.quiz_updated",
   "assessment.test_archived",
   "assessment.test_attempt_expired",
+  "assessment.test_attempt_grader_assigned",
+  "assessment.test_attempt_grader_unassigned",
   "assessment.test_attempt_started",
   "assessment.test_attempt_submitted",
   "assessment.test_created",
   "assessment.test_preview_cleared",
   "assessment.test_preview_set",
   "assessment.test_published",
+  "assessment.test_results_released",
   "assessment.test_unpublished",
   "assessment.test_updated",
   "auth.lockout",
@@ -161,7 +165,7 @@ const invalid = (error: unknown) =>
 test.describe("action, outcome and entity-type labels", () => {
   test("the frontend knows exactly the 47 backend action codes", () => {
     expect([...AUDIT_ACTIONS]).toEqual(BACKEND_ACTIONS);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(66);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(70);
   });
 
   test("every action has a label in both languages, and nothing else is in the catalog", () => {
@@ -172,8 +176,8 @@ test.describe("action, outcome and entity-type labels", () => {
       for (const value of Object.values(catalog.actions)) expect(value.trim()).not.toBe("");
     }
     // Labels are distinct, so the filter's options and the list never show two equal names.
-    expect(new Set(Object.values(enAudit.actions)).size).toBe(66);
-    expect(new Set(Object.values(bnAudit.actions)).size).toBe(66);
+    expect(new Set(Object.values(enAudit.actions)).size).toBe(70);
+    expect(new Set(Object.values(bnAudit.actions)).size).toBe(70);
     // Bangla labels are in Bangla script; English labels have none.
     for (const value of Object.values(bnAudit.actions)) expect(value).toMatch(/[ঀ-৿]/);
     for (const value of Object.values(enAudit.actions)) expect(value).not.toMatch(/[ঀ-৿]/);

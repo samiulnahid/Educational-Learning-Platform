@@ -31,6 +31,12 @@
   <data name="request.invalid.framework_title" xml:space="preserve">
     <value>অনুরোধটি সঠিক নয়</value>
   </data>
+  <data name="request.too_large.title" xml:space="preserve">
+    <value>অনুরোধটি অনেক বড়</value>
+  </data>
+  <data name="request.too_large.detail" xml:space="preserve">
+    <value>অনুরোধের ডেটা এই কাজের জন্য অনুমোদিত সীমার চেয়ে বড়।</value>
+  </data>
   <data name="auth.unauthenticated.framework_title" xml:space="preserve">
     <value>লগ ইন প্রয়োজন</value>
   </data>
@@ -671,7 +677,7 @@
     <value>অবৈধ প্রশ্ন</value>
   </data>
   <data name="assessment.test.question_invalid.detail" xml:space="preserve">
-    <value>টেস্টের প্রতিটি প্রশ্নকে টেস্টের ক্লাসের একটি সক্রিয় MCQ প্রশ্ন হতে হবে।</value>
+    <value>টেস্টের প্রতিটি প্রশ্নকে টেস্টের ক্লাসের একটি সক্রিয় MCQ বা CQ প্রশ্ন হতে হবে।</value>
   </data>
   <data name="assessment.test.question_unavailable.title" xml:space="preserve">
     <value>প্রশ্ন পাওয়া যাচ্ছে না</value>
@@ -750,5 +756,77 @@
   </data>
   <data name="assessment.reservation.in_use.detail" xml:space="preserve">
     <value>প্রশ্নটি এমন একটি প্রকাশিত টেস্টে ব্যবহৃত হচ্ছে যার সময়সীমা শেষ হয়নি, তাই এটি সংরক্ষিত থাকবে।</value>
+  </data>
+  <data name="assessment.test_attempt.invalid_cq_answer.title" xml:space="preserve">
+    <value>অবৈধ উত্তর</value>
+  </data>
+  <data name="assessment.test_attempt.invalid_cq_answer.detail" xml:space="preserve">
+    <value>উত্তরে এমন একটি অংশ আছে যা এই প্রচেষ্টার অংশ নয়, অথবা উত্তরটি 5,000 অক্ষরের বেশি দীর্ঘ।</value>
+  </data>
+  <data name="assessment.grading.attempt_not_finished.title" xml:space="preserve">
+    <value>প্রচেষ্টা চলছে</value>
+  </data>
+  <data name="assessment.grading.attempt_not_finished.detail" xml:space="preserve">
+    <value>প্রচেষ্টাটি এখনো চলছে, তাই এখনই এটি মূল্যায়ন করা যাবে না।</value>
+  </data>
+  <data name="assessment.grading.no_cq.title" xml:space="preserve">
+    <value>মূল্যায়নের কিছু নেই</value>
+  </data>
+  <data name="assessment.grading.no_cq.detail" xml:space="preserve">
+    <value>এই প্রচেষ্টায় মূল্যায়নের মতো কোনো CQ উত্তর নেই।</value>
+  </data>
+  <data name="assessment.grading.already_assigned.title" xml:space="preserve">
+    <value>পরীক্ষক ইতিমধ্যে নির্ধারিত</value>
+  </data>
+  <data name="assessment.grading.already_assigned.detail" xml:space="preserve">
+    <value>এই প্রচেষ্টার জন্য অন্য একজন পরীক্ষক নির্ধারিত আছেন।</value>
+  </data>
+  <data name="assessment.grading.not_assigned.title" xml:space="preserve">
+    <value>আপনার প্রচেষ্টা নয়</value>
+  </data>
+  <data name="assessment.grading.not_assigned.detail" xml:space="preserve">
+    <value>শুধু প্রচেষ্টাটির নির্ধারিত পরীক্ষকই এর উত্তর দেখতে ও মূল্যায়ন করতে পারেন।</value>
+  </data>
+  <data name="assessment.grading.own_cq.title" xml:space="preserve">
+    <value>নিজের প্রশ্ন</value>
+  </data>
+  <data name="assessment.grading.own_cq.detail" xml:space="preserve">
+    <value>এই প্রচেষ্টার একটি CQ আপনার লেখা, তাই আপনি এটি মূল্যায়ন করতে পারবেন না।</value>
+  </data>
+  <data name="assessment.grading.released.title" xml:space="preserve">
+    <value>ফলাফল প্রকাশিত</value>
+  </data>
+  <data name="assessment.grading.released.detail" xml:space="preserve">
+    <value>টেস্টের ফলাফল প্রকাশিত হয়েছে, তাই এর নম্বর চূড়ান্ত।</value>
+  </data>
+  <data name="assessment.grading.invalid_grade.title" xml:space="preserve">
+    <value>অবৈধ নম্বর</value>
+  </data>
+  <data name="assessment.grading.invalid_grade.detail" xml:space="preserve">
+    <value>নম্বর হতে হবে 0 থেকে অংশটির পূর্ণমান পর্যন্ত একটি পূর্ণসংখ্যা, এবং মন্তব্য সর্বোচ্চ 2,000 অক্ষর।</value>
+  </data>
+  <data name="assessment.test.release_not_needed.title" xml:space="preserve">
+    <value>প্রকাশের প্রয়োজন নেই</value>
+  </data>
+  <data name="assessment.test.release_not_needed.detail" xml:space="preserve">
+    <value>এই টেস্টে কোনো CQ নেই: সময়সীমা শেষ হলে এর ফলাফল স্বয়ংক্রিয়ভাবে প্রকাশিত হয়।</value>
+  </data>
+  <data name="assessment.test.release_window_open.title" xml:space="preserve">
+    <value>টেস্ট এখনো খোলা</value>
+  </data>
+  <data name="assessment.test.release_window_open.detail" xml:space="preserve">
+    <value>টেস্টের সময়সীমা শেষ হওয়ার পরই শুধু ফলাফল প্রকাশ করা যাবে।</value>
+  </data>
+  <data name="assessment.test.release_ungraded.title" xml:space="preserve">
+    <value>মূল্যায়ন অসম্পূর্ণ</value>
+  </data>
+  <data name="assessment.test.release_ungraded.detail" xml:space="preserve">
+    <value>ফলাফল প্রকাশের আগে প্রতিটি CQ উত্তর মূল্যায়ন করতে হবে।</value>
+  </data>
+  <data name="assessment.test.already_released.title" xml:space="preserve">
+    <value>ইতিমধ্যে প্রকাশিত</value>
+  </data>
+  <data name="assessment.test.already_released.detail" xml:space="preserve">
+    <value>টেস্টের ফলাফল ইতিমধ্যে প্রকাশিত হয়েছে।</value>
   </data>
 </root>

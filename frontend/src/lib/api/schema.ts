@@ -4459,6 +4459,387 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tests/{testId}/grading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The grading queue of one test (`exam.grade` or `exam.manage`): every finished attempt with its grader
+         *     and progress, never the Student's identity. Attempts past their deadline are finished first.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestGradingResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/grading/attempts/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One attempt's CQ answers with prompts, model answers and marking guides, for its assigned grader only (`403 assessment.grading.not_assigned`). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.GradingAttemptResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/grading/attempts/{attemptId}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Claims a finished attempt with CQ answers for the caller (idempotent for its grader). <c>422
+         *     assessment.grading.attempt_not_finished</c>, `assessment.grading.no_cq`, `assessment.grading.own_cq` or
+         *     `assessment.grading.released`; `409 assessment.grading.already_assigned`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.GradingAttemptResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/grading/attempts/{attemptId}/unassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Releases the attempt's grader assignment (its grader, or an `exam.manage` holder); the grades given stay.
+         *     Answers with the test's grading queue.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestGradingResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/grading/attempts/{attemptId}/parts/{partId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Grades (or regrades) one sub-question of the attempt, by its assigned grader. <c>400
+         *     assessment.grading.invalid_grade</c> for marks outside 0..maximum or a comment over 2,000 characters.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                    partId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.GradeCqPartRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.GradeCqPartRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.GradeCqPartRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.GradingAttemptResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/localization": {
         parameters: {
             query?: never;
@@ -7164,6 +7545,138 @@ export interface paths {
                         "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
                     };
                 };
+                /** @description Content Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/test-attempts/{attemptId}/cq-answers/{position}/parts/{partId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * L6.3: autosaves the typed answer to one sub-question of a CQ question (plain text, at most 5,000 characters after
+         *     trimming; empty or null clears it) before the deadline. `409 assessment.test_attempt.finished` once the
+         *     attempt has finished or its deadline has passed; `400 assessment.test_attempt.invalid_cq_answer` for a
+         *     position or part not of the attempt or a too-long answer.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                    position: number;
+                    partId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SaveTestCqAnswerRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SaveTestCqAnswerRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.SaveTestCqAnswerRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestAttemptResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Content Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
             };
         };
         post?: never;
@@ -8726,6 +9239,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tests/{testId}/release-results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * L6.3 (L6-D17): releases the results of a test with CQ questions (final). Only once the window has closed (<c>422
+         *     assessment.test.release_window_open</c>) and every CQ answer is graded (`422 assessment.test.release_ungraded`);
+         *     an MCQ-only test releases at its close (`422 assessment.test.release_not_needed`); <c>409
+         *     assessment.test.already_released</c> when released.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    testId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestActionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.TestResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tests/{testId}/archive": {
         parameters: {
             query?: never;
@@ -10183,6 +10790,80 @@ export interface components {
             maxAttempts: number;
             questionItemIds: string[];
         };
+        /** @description Sets or changes the grade of one CQ part: whole marks from 0 to the part's marks and an optional comment. */
+        "LearningPlatform.Contracts.Assessment.GradeCqPartRequest": {
+            /** Format: int32 */
+            marks: number;
+            comment?: string | null;
+        };
+        /** @description One attempt for its assigned grader (no Student identity; MCQ questions are graded automatically and not shown). */
+        "LearningPlatform.Contracts.Assessment.GradingAttemptResponse": {
+            /** Format: uuid */
+            attemptId: string;
+            /** Format: uuid */
+            testId: string;
+            status: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            isAssignedToMe: boolean;
+            /** Format: date-time */
+            resultsReleasedAt?: string | null;
+            /** Format: int32 */
+            marks: number;
+            /** Format: int32 */
+            maxMarks: number;
+            questions: components["schemas"]["LearningPlatform.Contracts.Assessment.GradingQuestionResponse"][];
+        };
+        /** @description A finished attempt in a test's grading queue (no Student identity). */
+        "LearningPlatform.Contracts.Assessment.GradingAttemptSummaryResponse": {
+            /** Format: uuid */
+            attemptId: string;
+            status: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            isAssigned: boolean;
+            isAssignedToMe: boolean;
+            /** Format: int32 */
+            partCount: number;
+            /** Format: int32 */
+            gradedCount: number;
+            /** Format: int32 */
+            marks: number;
+            /** Format: int32 */
+            maxMarks: number;
+        };
+        /** @description One CQ part of an attempt for its grader: every language's prompt, model answer and marking guide, the Student's answer and the grade. */
+        "LearningPlatform.Contracts.Assessment.GradingPartResponse": {
+            /** Format: uuid */
+            partId: string;
+            /** Format: int32 */
+            position: number;
+            /** Format: int32 */
+            maxMarks: number;
+            prompts: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextResponse"][];
+            modelAnswers: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextResponse"][];
+            markingGuides: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextResponse"][];
+            answer?: string | null;
+            /** Format: int32 */
+            marks?: number | null;
+            comment?: string | null;
+            /** Format: date-time */
+            gradedAt?: string | null;
+        };
+        /** @description A CQ question of an attempt: its stimulus in every language and its parts. */
+        "LearningPlatform.Contracts.Assessment.GradingQuestionResponse": {
+            /** Format: int32 */
+            position: number;
+            /** Format: uuid */
+            versionId: string;
+            stimuli: components["schemas"]["LearningPlatform.Contracts.Assessment.GradingStimulusResponse"][];
+            parts: components["schemas"]["LearningPlatform.Contracts.Assessment.GradingPartResponse"][];
+        };
+        "LearningPlatform.Contracts.Assessment.GradingStimulusResponse": {
+            languageCode: string;
+            label: string;
+            stimulus: string;
+        };
         "LearningPlatform.Contracts.Assessment.QuestionReservationResponse": {
             /** Format: uuid */
             itemId: string;
@@ -10255,6 +10936,10 @@ export interface components {
         /** @description Saves (replaces) the selection of one question of an InProgress attempt; an empty list clears it. */
         "LearningPlatform.Contracts.Assessment.SaveTestAnswerRequest": {
             optionIds: string[];
+        };
+        /** @description L6.3: saves (replaces) the typed answer of one CQ part (plain text, at most 5,000 characters); empty or null clears it. */
+        "LearningPlatform.Contracts.Assessment.SaveTestCqAnswerRequest": {
+            text?: string | null;
         };
         /** @description Reserves a question for tests (never offered in practice quizzes) or releases it. */
         "LearningPlatform.Contracts.Assessment.SetQuestionReservationRequest": {
@@ -10371,6 +11056,33 @@ export interface components {
             /** Format: int32 */
             correctCount?: number | null;
             questions: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestQuestionResponse"][];
+            hasCqQuestions: boolean;
+            /** Format: int32 */
+            mcqQuestionCount: number;
+            /** Format: int32 */
+            cqMarks?: number | null;
+            /** Format: int32 */
+            cqMaxMarks?: number | null;
+        };
+        /**
+         * @description L6.3: one CQ part of an attempt question. The prompt and marks always; the Student's answer always; the marks
+         *     awarded, the grader's comment and the model answer only once the results are released. A marking guide is never given.
+         */
+        "LearningPlatform.Contracts.Assessment.StudentTestCqPartResponse": {
+            /** Format: uuid */
+            partId: string;
+            /** Format: int32 */
+            position: number;
+            /** Format: int32 */
+            maxMarks: number;
+            prompt: string;
+            language: string;
+            isFallback: boolean;
+            answer?: string | null;
+            /** Format: int32 */
+            marks?: number | null;
+            comment?: string | null;
+            modelAnswer?: string | null;
         };
         /**
          * @description One question of an attempt in its shown language, options in this attempt's order. While InProgress the saved
@@ -10388,6 +11100,8 @@ export interface components {
             isCorrect?: boolean | null;
             correctOptionIds?: string[] | null;
             explanation?: string | null;
+            contentType: string;
+            cqParts?: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestCqPartResponse"][] | null;
         };
         /**
          * @description A test for a Student. `State` is Upcoming before `OpensAt`, Open until `ClosesAt`, then Closed;
@@ -10422,12 +11136,21 @@ export interface components {
             resultsReleased: boolean;
             /** Format: uuid */
             inProgressAttemptId?: string | null;
-            /** @description The Student's latest finished attempt of a test; given only once the results are released (the window closed). */
+            /**
+             * @description The Student's latest finished attempt of a test; given only once the results are released (MCQ-only tests: the window
+             *     closed; tests with CQs: the explicit release). MCQ results and CQ marks are reported separately (L6-D19):
+             *     `CorrectCount` of `McqQuestionCount`, and `CqMarks` of `CqMaxMarks` (null without CQs).
+             */
             lastResult?: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestResultSummary"] | null;
             /** Format: date-time */
             serverNow: string;
+            hasCqQuestions: boolean;
         };
-        /** @description The Student's latest finished attempt of a test; given only once the results are released (the window closed). */
+        /**
+         * @description The Student's latest finished attempt of a test; given only once the results are released (MCQ-only tests: the window
+         *     closed; tests with CQs: the explicit release). MCQ results and CQ marks are reported separately (L6-D19):
+         *     `CorrectCount` of `McqQuestionCount`, and `CqMarks` of `CqMaxMarks` (null without CQs).
+         */
         "LearningPlatform.Contracts.Assessment.StudentTestResultSummary": {
             /** Format: uuid */
             attemptId: string;
@@ -10437,6 +11160,12 @@ export interface components {
             questionCount: number;
             /** Format: date-time */
             finishedAt: string;
+            /** Format: int32 */
+            mcqQuestionCount: number;
+            /** Format: int32 */
+            cqMarks?: number | null;
+            /** Format: int32 */
+            cqMaxMarks?: number | null;
         };
         /** @description Submits every answer at once; the attempt is graded and final. */
         "LearningPlatform.Contracts.Assessment.SubmitQuizAttemptRequest": {
@@ -10446,7 +11175,29 @@ export interface components {
         "LearningPlatform.Contracts.Assessment.TestActionRequest": {
             version: string;
         };
-        /** @description A published MCQ question a test may use, with whether it is reserved for tests. */
+        /**
+         * @description The grading state of a test: its attempts' progress and whether its results can be released (a test with CQs, the
+         *     window closed, every CQ answer graded, not yet released).
+         */
+        "LearningPlatform.Contracts.Assessment.TestGradingResponse": {
+            /** Format: uuid */
+            testId: string;
+            hasCqQuestions: boolean;
+            /** Format: date-time */
+            closesAt: string;
+            /** Format: date-time */
+            resultsReleasedAt?: string | null;
+            /** Format: int32 */
+            attemptCount: number;
+            /** Format: int32 */
+            ungradedPartCount: number;
+            canRelease: boolean;
+            attempts: components["schemas"]["LearningPlatform.Contracts.Assessment.GradingAttemptSummaryResponse"][];
+        };
+        /**
+         * @description A published question a test may use: an MCQ (with whether it is reserved for tests) or, L6.3, a CQ (never reserved:
+         *     CQs are never offered in practice quizzes).
+         */
         "LearningPlatform.Contracts.Assessment.TestQuestionCandidateResponse": {
             /** Format: uuid */
             itemId: string;
@@ -10455,6 +11206,7 @@ export interface components {
             title?: string | null;
             difficulty: string;
             isReserved: boolean;
+            contentType: string;
         };
         /**
          * @description A question of a test. `VersionId` is the pinned version once the test is published; `PublishedVersionId` is
@@ -10472,6 +11224,7 @@ export interface components {
             title?: string | null;
             difficulty?: string | null;
             isReserved: boolean;
+            contentType: string;
         };
         /**
          * @description A test for administrators. `CreatedBy` is its author (the only one who edits its Draft); `PublishedBy` is
@@ -10510,6 +11263,9 @@ export interface components {
             /** Format: uuid */
             publishedBy?: string | null;
             version: string;
+            hasCqQuestions: boolean;
+            /** Format: date-time */
+            resultsReleasedAt?: string | null;
         };
         /** @description Replaces the texts and rules of a Draft quiz. `Version` is the quiz's. */
         "LearningPlatform.Contracts.Assessment.UpdateQuizRequest": {

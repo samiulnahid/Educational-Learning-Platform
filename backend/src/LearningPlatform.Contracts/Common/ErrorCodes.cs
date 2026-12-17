@@ -12,6 +12,7 @@ public static class ErrorCodes
     public const string Forbidden = "auth.forbidden";
     public const string NotFound = "resource.not_found";
     public const string MethodNotAllowed = "request.method_not_allowed";
+    public const string PayloadTooLarge = "request.too_large";
     public const string Conflict = "resource.conflict";
     public const string BusinessRuleViolation = "business_rule.violation";
     public const string RateLimitExceeded = "rate_limit.exceeded";

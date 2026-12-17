@@ -1,16 +1,27 @@
 import { expect, test } from "@playwright/test";
 
 import {
+  claimGradingAttempt,
   createTest,
+  gradeCqPart,
+  releaseTestResults,
   saveTestAnswer,
+  saveTestCqAnswer,
   setReservation,
   startTestAttempt,
   submitTestAttempt,
   TEST_ERROR_CODES,
+  unassignGradingAttempt,
   updateTest,
 } from "@/features/test/api";
 import { isAttemptFinished, isStalePin, testErrorMessage } from "@/features/test/labels";
-import { parseStudentTestPage, parseTest, parseTestAttempt } from "@/features/test/schemas";
+import {
+  parseGradingAttempt,
+  parseStudentTestPage,
+  parseTest,
+  parseTestAttempt,
+  parseTestGrading,
+} from "@/features/test/schemas";
 import {
   emptyTestForm,
   fromLocalInput,
@@ -299,6 +310,163 @@ test("Attempts parse strictly; before release a finished attempt has no score an
   expect(page.items[0]!.state).toBe("Open");
 });
 
+test("L6.3 CQ and grading requests carry exactly their contract fields", async () => {
+  const calls: { method: string; path: string; body?: unknown }[] = [];
+  const record =
+    (method: string) =>
+    async (path: string, body?: unknown): Promise<unknown> => {
+      calls.push({ method, path, body });
+      throw new ApiError({ status: 499, code: "stop", title: "stop" });
+    };
+  const client = { post: record("POST"), put: record("PUT") } as unknown as ApiClient;
+  await expect(saveTestCqAnswer(client, "a", 2, "p/1", "My answer")).rejects.toThrow();
+  await expect(releaseTestResults(client, "t", "9")).rejects.toThrow();
+  await expect(claimGradingAttempt(client, "a")).rejects.toThrow();
+  await expect(unassignGradingAttempt(client, "a")).rejects.toThrow();
+  await expect(gradeCqPart(client, "a", "p", { marks: 3, comment: null })).rejects.toThrow();
+  expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+    "PUT /api/v1/me/test-attempts/a/cq-answers/2/parts/p%2F1",
+    "POST /api/v1/tests/t/release-results",
+    "POST /api/v1/grading/attempts/a/claim",
+    "POST /api/v1/grading/attempts/a/unassign",
+    "PUT /api/v1/grading/attempts/a/parts/p",
+  ]);
+  expect(calls.map((call) => call.body)).toEqual([
+    { text: "My answer" },
+    { version: "9" },
+    undefined,
+    undefined,
+    { marks: 3, comment: null },
+  ]);
+});
+
+test("L6.3: CQ questions parse with their parts; older payloads default to MCQ; grading is blind", () => {
+  const plain = parseTestAttempt(attemptResponse);
+  expect([plain.questions[0]!.contentType, plain.hasCqQuestions, plain.cqMarks]).toEqual([
+    "McqQuestion",
+    false,
+    undefined,
+  ]);
+  const cqPart = {
+    partId: "p",
+    position: 1,
+    maxMarks: 3,
+    prompt: "Explain",
+    language: "bn",
+    isFallback: false,
+    answer: "draft",
+    marks: null,
+    comment: null,
+    modelAnswer: null,
+  };
+  const mixed = parseTestAttempt({
+    ...attemptResponse,
+    questionCount: 2,
+    hasCqQuestions: true,
+    mcqQuestionCount: 1,
+    cqMarks: null,
+    cqMaxMarks: 3,
+    questions: [
+      attemptQuestion,
+      {
+        ...attemptQuestion,
+        position: 2,
+        options: [],
+        selectedOptionIds: [],
+        contentType: "CqQuestion",
+        cqParts: [cqPart],
+      },
+    ],
+  });
+  expect(mixed.questions[1]!.cqParts![0]!.answer).toBe("draft");
+  expect([mixed.mcqQuestionCount, mixed.cqMaxMarks]).toEqual([1, 3]);
+  expect(() =>
+    parseTestAttempt({
+      ...attemptResponse,
+      questions: [{ ...attemptQuestion, contentType: "Essay" }],
+    }),
+  ).toThrow(ApiError);
+
+  const queue = parseTestGrading({
+    testId: "t",
+    hasCqQuestions: true,
+    closesAt: "2026-12-20T08:00:00Z",
+    resultsReleasedAt: null,
+    attemptCount: 1,
+    ungradedPartCount: 2,
+    canRelease: false,
+    attempts: [
+      {
+        attemptId: "a",
+        status: "Submitted",
+        finishedAt: "2026-12-20T05:00:00Z",
+        isAssigned: false,
+        isAssignedToMe: false,
+        partCount: 2,
+        gradedCount: 0,
+        marks: 0,
+        maxMarks: 5,
+        studentId: "never-kept",
+      },
+    ],
+  });
+  // Extra fields are dropped: nothing identifies a Student in what the interface keeps.
+  expect(Object.keys(queue.attempts[0]!)).not.toContain("studentId");
+  const grading = parseGradingAttempt({
+    attemptId: "a",
+    testId: "t",
+    status: "Submitted",
+    finishedAt: null,
+    isAssignedToMe: true,
+    resultsReleasedAt: null,
+    marks: 0,
+    maxMarks: 3,
+    questions: [
+      {
+        position: 2,
+        versionId: "v",
+        stimuli: [{ languageCode: "bn", label: "", stimulus: "S" }],
+        parts: [
+          {
+            partId: "p",
+            position: 1,
+            maxMarks: 3,
+            prompts: [{ languageCode: "bn", text: "Explain" }],
+            modelAnswers: [{ languageCode: "bn", text: "M" }],
+            markingGuides: [{ languageCode: "bn", text: "G" }],
+            answer: "draft",
+            marks: null,
+            comment: null,
+            gradedAt: null,
+          },
+        ],
+      },
+    ],
+  });
+  expect(grading.questions[0]!.parts[0]!.markingGuides[0]!.text).toBe("G");
+});
+
+test("The autosaver also keys CQ parts by text and sends only the latest text", async () => {
+  const sent: string[] = [];
+  const releases: (() => void)[] = [];
+  const saver = createAutosaver<string, string>(
+    (key, text) =>
+      new Promise<void>((resolve) => {
+        sent.push(`${key}=${text}`);
+        releases.push(resolve);
+      }),
+    () => {},
+  );
+  saver.change("2|p", "a");
+  saver.change("2|p", "ab");
+  saver.change("2|p", "");
+  expect(sent).toEqual(["2|p=a"]);
+  releases.shift()!();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  // An empty text (a cleared answer) is still sent.
+  expect(sent).toEqual(["2|p=a", "2|p="]);
+});
+
 test("The countdown follows the server's clock and never goes below zero", () => {
   // The browser clock runs 2 minutes behind the server's.
   const receivedAt = Date.parse("2026-12-20T04:08:00Z");
@@ -408,8 +576,8 @@ test("Every test text exists in Bangla and English; the exam permissions are lab
   ).not.toContain("server.error");
   expect([PERMISSIONS.examManage, PERMISSIONS.examGrade]).toEqual(["exam.manage", "exam.grade"]);
   expect(hasContentOrQuizAccess({ permissions: ["exam.manage"] })).toBe(true);
-  expect(hasContentOrQuizAccess({ permissions: ["exam.grade"] })).toBe(false);
-  // exam.grade has no endpoint until manual grading (L6.3): shown as not effective yet.
-  expect(NOT_EFFECTIVE_YET).toContain("exam.grade");
+  // L6.3: graders reach the anchor pages of their classes, and exam.grade is effective.
+  expect(hasContentOrQuizAccess({ permissions: ["exam.grade"] })).toBe(true);
+  expect(NOT_EFFECTIVE_YET).not.toContain("exam.grade");
   expect(NOT_EFFECTIVE_YET).not.toContain("exam.manage");
 });

@@ -29,6 +29,13 @@ import {
 import { myClassesHref } from "@/features/student-academic/labels";
 import { isSubscriptionRequired } from "@/features/student-content/labels";
 import { saveTestAnswer } from "@/features/test/api";
+import {
+  CqQuestionFields,
+  CqQuestionResult,
+  initialCqTexts,
+  isCqAnswered,
+  useCqAutosave,
+} from "@/features/test/components/cq-answering";
 import { LocalTime, TimeZoneNote } from "@/features/test/components/local-time";
 import { isAttemptFinished, testAttemptHref, testErrorMessage } from "@/features/test/labels";
 import {
@@ -59,6 +66,9 @@ import { apiClient } from "@/lib/api/client";
  * API decides everything — approved class access first, then a subscription for anything that is not a free preview;
  * the window, the attempt limit, the deadline (no grace period), grading and the release of results — and never sends
  * the score, the key or the explanations before the window closes. Nothing here is authorization, timing or grading.
+ *
+ * L6.3: a test may also hold CQ questions (typed answers per sub-question, autosaved). Its results come only once the
+ * teachers have graded every answer and released them; MCQ results and CQ marks are shown separately, never combined.
  */
 
 /** A "Tests" toggle that loads the published tests of one academic item when it is opened. */
@@ -226,15 +236,36 @@ function TestEntry({ test }: { test: StudentTest }) {
             className="underline underline-offset-2"
             data-testid="test-last-result"
           >
-            {t("lastResult", {
-              correct: test.lastResult.correctCount,
-              total: test.lastResult.questionCount,
-            })}
+            {test.hasCqQuestions
+              ? [
+                  test.lastResult.mcqQuestionCount > 0
+                    ? t("lastResultMcq", {
+                        correct: test.lastResult.correctCount,
+                        total: test.lastResult.mcqQuestionCount,
+                      })
+                    : null,
+                  t("lastResultCq", {
+                    marks: test.lastResult.cqMarks ?? 0,
+                    max: test.lastResult.cqMaxMarks ?? 0,
+                  }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+              : t("lastResult", {
+                  correct: test.lastResult.correctCount,
+                  total: test.lastResult.questionCount,
+                })}
           </Link>
         </p>
       ) : test.attemptsUsed > 0 && !test.resultsReleased ? (
         <p className="text-muted-foreground" data-testid="test-results-pending">
-          {t("resultsAfter")} <LocalTime value={test.closesAt} />
+          {test.hasCqQuestions ? (
+            t("resultsAfterGrading")
+          ) : (
+            <>
+              {t("resultsAfter")} <LocalTime value={test.closesAt} />
+            </>
+          )}
         </p>
       ) : null}
       {canResume ? (
@@ -258,7 +289,10 @@ function TestEntry({ test }: { test: StudentTest }) {
                 </span>
                 <span>{t("instructionsDeadline")}</span>
                 <span>{t("instructionsAutosave")}</span>
-                <span>{t("instructionsResults")}</span>
+                {test.hasCqQuestions ? <span>{t("instructionsCq")}</span> : null}
+                <span>
+                  {test.hasCqQuestions ? t("instructionsResultsCq") : t("instructionsResults")}
+                </span>
               </span>
             }
             confirmLabel={t("startNow")}
@@ -391,6 +425,10 @@ function AttemptForm({ attempt, receivedAt }: { attempt: TestAttempt; receivedAt
     [attempt.serverNow, receivedAt],
   );
   const reload = () => queryClient.invalidateQueries({ queryKey: testKeys.attempt(attempt.id) });
+  const [texts, setTexts] = useState<Record<string, string>>(() =>
+    initialCqTexts(attempt.questions),
+  );
+  const cq = useCqAutosave(attempt.id);
 
   const saver = useMemo(
     () =>
@@ -413,10 +451,12 @@ function AttemptForm({ attempt, receivedAt }: { attempt: TestAttempt; receivedAt
     return () => saver.stop();
   }, [saver]);
 
-  const answered = attempt.questions.filter(
-    (question) => (selected[question.position] ?? []).length > 0,
+  const answered = attempt.questions.filter((question) =>
+    question.contentType === "CqQuestion"
+      ? isCqAnswered(texts, question)
+      : (selected[question.position] ?? []).length > 0,
   ).length;
-  const failed = Object.values(status).some((value) => value === "failed");
+  const failed = Object.values(status).some((value) => value === "failed") || cq.failed;
   const saving = Object.values(status).some((value) => value === "saving");
 
   const choose = (question: TestAttemptQuestion, optionId: string, checked: boolean) => {
@@ -436,8 +476,10 @@ function AttemptForm({ attempt, receivedAt }: { attempt: TestAttempt; receivedAt
 
   const send = () => {
     setError(undefined);
-    void submit
-      .mutateAsync(attempt.id)
+    // Typed answers waiting for their pause are saved first (the server keeps only what reached it in time).
+    void cq
+      .settle()
+      .then(() => submit.mutateAsync(attempt.id))
       .catch((failure: unknown) => setError(testErrorMessage(failure, tTest, (key) => tApi(key))));
   };
 
@@ -467,6 +509,17 @@ function AttemptForm({ attempt, receivedAt }: { attempt: TestAttempt; receivedAt
       >
         <ol className="grid gap-4">
           {attempt.questions.map((question) => {
+            if (question.contentType === "CqQuestion")
+              return (
+                <li key={question.position}>
+                  <CqQuestionFields
+                    question={question}
+                    texts={texts}
+                    autosave={cq}
+                    onText={(key, text) => setTexts((current) => ({ ...current, [key]: text }))}
+                  />
+                </li>
+              );
             const mine = selected[question.position] ?? [];
             const state = status[question.position];
             return (
@@ -576,7 +629,13 @@ function AttemptFinished({ attempt }: { attempt: TestAttempt }) {
         </AlertDescription>
       </Alert>
       <p className="text-sm" data-testid="results-available-at">
-        {t("resultsAfter")} <LocalTime value={attempt.resultsAvailableAt} />
+        {attempt.hasCqQuestions ? (
+          t("resultsAfterGrading")
+        ) : (
+          <>
+            {t("resultsAfter")} <LocalTime value={attempt.resultsAvailableAt} />
+          </>
+        )}
       </p>
       <TimeZoneNote />
       <div>
@@ -598,11 +657,35 @@ function AttemptResult({ attempt }: { attempt: TestAttempt }) {
         {attempt.status === "Expired" ? t("finishedExpired") : t("finishedSubmitted")}{" "}
         {attempt.finishedAt ? <LocalTime value={attempt.finishedAt} /> : null}
       </p>
-      <p className="text-lg font-semibold" data-testid="test-score">
-        {t("score", { correct: attempt.correctCount ?? 0, total: attempt.questionCount })}
-      </p>
+      {attempt.hasCqQuestions ? (
+        // L6-D19: the MCQ result and the CQ marks are reported separately, never combined.
+        <div className="grid gap-1" data-testid="test-score">
+          {attempt.mcqQuestionCount > 0 ? (
+            <p className="text-lg font-semibold" data-testid="test-score-mcq">
+              {t("scoreMcq", {
+                correct: attempt.correctCount ?? 0,
+                total: attempt.mcqQuestionCount,
+              })}
+            </p>
+          ) : null}
+          <p className="text-lg font-semibold" data-testid="test-score-cq">
+            {t("scoreCq", { marks: attempt.cqMarks ?? 0, max: attempt.cqMaxMarks ?? 0 })}
+          </p>
+          <p className="text-sm text-muted-foreground">{t("separateResults")}</p>
+        </div>
+      ) : (
+        <p className="text-lg font-semibold" data-testid="test-score">
+          {t("score", { correct: attempt.correctCount ?? 0, total: attempt.questionCount })}
+        </p>
+      )}
       <ol className="grid gap-4">
         {attempt.questions.map((question) => {
+          if (question.contentType === "CqQuestion")
+            return (
+              <li key={question.position}>
+                <CqQuestionResult question={question} />
+              </li>
+            );
           const selected = new Set(question.selectedOptionIds);
           const correct = new Set(question.correctOptionIds ?? []);
           return (

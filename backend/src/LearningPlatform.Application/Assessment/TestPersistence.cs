@@ -46,8 +46,8 @@ public interface ITestRepository
     Task<IReadOnlySet<Guid>> LockReservedAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Locks the current published versions of the items <c>FOR SHARE</c> (a concurrent withdrawal or supersede waits)
-    /// and returns item → version for the items that have one.
+    /// Locks the current published versions of the question items (MCQ and, L6.3, CQ) <c>FOR SHARE</c> (a concurrent
+    /// withdrawal or supersede waits) and returns item → version for the items that have one.
     /// </summary>
     Task<IReadOnlyDictionary<Guid, Guid>> LockPublishedVersionsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default);
 
@@ -59,6 +59,12 @@ public interface ITestRepository
 
     /// <summary>Whether a Published test whose window has not closed at <paramref name="at"/> uses the item.</summary>
     Task<bool> IsUsedByOpenTestAsync(Guid itemId, DateTimeOffset at, CancellationToken cancellationToken = default);
+
+    /// <summary>L6.3: whether the locked test has an attempt still InProgress and how many CQ parts of its attempts are ungraded.</summary>
+    Task<(int InProgress, int Ungraded, int Attempts)> CountReleaseBlockersAsync(Guid testId, CancellationToken cancellationToken = default);
+
+    /// <summary>L6.3: the final release of the results of a test with CQs (the database checks the same conditions).</summary>
+    Task InsertReleaseAsync(Guid testId, Guid releasedBy, DateTimeOffset at, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Test reads (no tracking).</summary>
@@ -77,12 +83,15 @@ public interface ITestReadQueries
     Task<IReadOnlyDictionary<Guid, TestItemInfo>> GetItemsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The published McqQuestion items at or below the anchor whose own anchor chain is visible now (the L5 pool rules),
-    /// reserved or not.
+    /// The published McqQuestion items (reserved or not) and, L6.3, CqQuestion items at or below the anchor whose own
+    /// anchor chain is visible now (the L5 pool rules).
     /// </summary>
     Task<IReadOnlyList<TestCandidate>> GetCandidatesAsync(Guid classId, ContentAnchorKind anchorKind, Guid anchorId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyDictionary<Guid, int>> CountAttemptsAsync(IReadOnlyCollection<Guid> testIds, CancellationToken cancellationToken = default);
+
+    /// <summary>L6.3: the InProgress attempts of a test (any Student) whose deadline has passed.</summary>
+    Task<IReadOnlyList<Guid>> GetExpiredInProgressAsync(Guid testId, DateTimeOffset now, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -103,8 +112,17 @@ public interface ITestAttemptRepository
 
     Task InsertAnswerAsync(Guid attemptId, Guid testId, NewTestAttemptAnswer answer, CancellationToken cancellationToken = default);
 
+    /// <summary>L6.3: one CQ part of a new attempt's question (unanswered; position and marks copied from the version).</summary>
+    Task InsertCqPartAsync(Guid attemptId, int position, Guid versionId, CqStudentPart part, CancellationToken cancellationToken = default);
+
     /// <summary>Locks the Student's attempt (<c>FOR UPDATE</c>) and reads it with its answers; <c>null</c> when it is not theirs.</summary>
     Task<TestAttemptRow?> LockAsync(Guid attemptId, Guid studentId, CancellationToken cancellationToken = default);
+
+    /// <summary>L6.3: locks any attempt (<c>FOR UPDATE</c>) for its finalization by an administrator's request.</summary>
+    Task<TestAttemptRow?> LockAnyAsync(Guid attemptId, CancellationToken cancellationToken = default);
+
+    /// <summary>L6.3: replaces the typed answer of one CQ part (<c>null</c> clears it).</summary>
+    Task SaveCqAnswerAsync(Guid attemptId, Guid partId, string? text, DateTimeOffset at, CancellationToken cancellationToken = default);
 
     /// <summary>Replaces the saved selection of one question (empty: unanswered).</summary>
     Task SaveAnswerAsync(Guid attemptId, int position, IReadOnlyList<Guid> selectedOptionIds, CancellationToken cancellationToken = default);
@@ -134,7 +152,8 @@ public sealed record TestSettings(int DurationMinutes, DateTimeOffset OpensAt, D
 
 public sealed record NewTest(Guid Id, Guid ClassId, ContentAnchorKind AnchorKind, Guid AnchorId, Guid CreatedBy, DateTimeOffset CreatedAt);
 
-public sealed record TestQuestionRow(int Position, Guid ItemId, Guid? VersionId);
+/// <summary>A question of a test; <see cref="ContentType"/> is its item's (MCQ or, L6.3, CQ).</summary>
+public sealed record TestQuestionRow(int Position, Guid ItemId, Guid? VersionId, ContentType ContentType = ContentType.McqQuestion);
 
 public sealed record TestRow(
     Guid Id,
@@ -150,7 +169,12 @@ public sealed record TestRow(
     Guid? PublishedBy,
     uint Version,
     IReadOnlyList<QuizText> Texts,
-    IReadOnlyList<TestQuestionRow> Questions);
+    IReadOnlyList<TestQuestionRow> Questions,
+    DateTimeOffset? ResultsReleasedAt = null)
+{
+    /// <summary>L6.3: whether the test has a CQ, so its results are released explicitly (L6-D17) instead of at the close.</summary>
+    public bool HasCqQuestions => Questions.Any(question => question.ContentType == ContentType.CqQuestion);
+}
 
 /// <summary>A question item as a test sees it: <see cref="Titles"/> are its published version's titles (language, title).</summary>
 public sealed record TestItemInfo(
@@ -160,9 +184,16 @@ public sealed record TestItemInfo(
     Guid? PublishedVersionId,
     QuestionDifficulty? Difficulty,
     IReadOnlyList<(string LanguageCode, string Title)> Titles,
-    bool IsReserved);
+    bool IsReserved,
+    bool IsActiveCqQuestion = false)
+{
+    /// <summary>An active question item a test may hold: an MCQ or, L6.3, a CQ.</summary>
+    public bool IsActiveQuestion => IsActiveMcqQuestion || IsActiveCqQuestion;
+}
 
-public sealed record TestCandidate(Guid ItemId, Guid VersionId, QuestionDifficulty Difficulty, bool IsReserved, IReadOnlyList<(string LanguageCode, string Title)> Titles);
+public sealed record TestCandidate(
+    Guid ItemId, Guid VersionId, QuestionDifficulty Difficulty, bool IsReserved, IReadOnlyList<(string LanguageCode, string Title)> Titles,
+    ContentType ContentType = ContentType.McqQuestion);
 
 public sealed record NewTestAttempt(
     Guid Id, Guid TestId, Guid StudentId, Guid ClassId, int AttemptNumber, int QuestionCount, DateTimeOffset StartedAt, DateTimeOffset DeadlineAt);
@@ -171,7 +202,25 @@ public sealed record NewTestAttempt(
 public sealed record NewTestAttemptAnswer(int Position, int QuestionPosition, Guid VersionId, IReadOnlyList<Guid> OptionOrder);
 
 public sealed record TestAttemptAnswerRow(
-    int Position, int QuestionPosition, Guid VersionId, IReadOnlyList<Guid> OptionOrder, IReadOnlyList<Guid>? SelectedOptionIds, bool? IsCorrect);
+    int Position, int QuestionPosition, Guid VersionId, IReadOnlyList<Guid> OptionOrder, IReadOnlyList<Guid>? SelectedOptionIds, bool? IsCorrect)
+{
+    /// <summary>L6.3: a CQ question of the attempt has no options; it is graded per part by a person.</summary>
+    public bool IsCq => OptionOrder.Count == 0;
+}
+
+/// <summary>L6.3: one CQ part of an attempt: the Student's answer and its grade (the grader's identity is never shown to Students).</summary>
+public sealed record TestAttemptCqPartRow(
+    int Position,
+    Guid PartId,
+    Guid VersionId,
+    int PartPosition,
+    int MaxMarks,
+    string? AnswerText,
+    DateTimeOffset? AnsweredAt,
+    int? Marks,
+    string? Comment,
+    Guid? GradedBy,
+    DateTimeOffset? GradedAt);
 
 public sealed record TestAttemptRow(
     Guid Id,
@@ -185,7 +234,16 @@ public sealed record TestAttemptRow(
     DateTimeOffset StartedAt,
     DateTimeOffset DeadlineAt,
     DateTimeOffset? FinishedAt,
-    IReadOnlyList<TestAttemptAnswerRow> Answers);
+    IReadOnlyList<TestAttemptAnswerRow> Answers,
+    IReadOnlyList<TestAttemptCqPartRow>? CqParts = null)
+{
+    public IReadOnlyList<TestAttemptCqPartRow> Parts => CqParts ?? [];
+
+    /// <summary>L6.3: the CQ marks awarded so far and the maximum (both 0 without CQs).</summary>
+    public (int Marks, int MaxMarks) CqTotals => (Parts.Sum(part => part.Marks ?? 0), Parts.Sum(part => part.MaxMarks));
+
+    public int McqQuestionCount => Answers.Count(answer => !answer.IsCq);
+}
 
 public sealed record StudentTestState(
     int AttemptsUsed,
@@ -194,4 +252,7 @@ public sealed record StudentTestState(
     Guid? LastFinishedAttemptId,
     int? LastCorrectCount,
     int? LastQuestionCount,
-    DateTimeOffset? LastFinishedAt);
+    DateTimeOffset? LastFinishedAt,
+    int LastMcqQuestionCount = 0,
+    int LastCqMarks = 0,
+    int LastCqMaxMarks = 0);
