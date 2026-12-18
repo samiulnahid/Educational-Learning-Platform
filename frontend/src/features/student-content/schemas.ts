@@ -12,6 +12,28 @@ import type { MyContentItem, MyContentItemDetail } from "@/features/student-cont
 
 const anchorKind = z.enum(["Class", "Subject", "Chapter", "Topic", "Subtopic"]);
 const access = z.enum(["Preview", "Subscribed", "Locked"]);
+// L2.1: the kind of a lesson.
+const kind = z.enum([
+  "Note",
+  "Overview",
+  "LearningObjectives",
+  "Explanation",
+  "Definition",
+  "Formula",
+  "FormulaSheet",
+  "Example",
+  "Application",
+  "CommonMistakes",
+  "StepByStep",
+]);
+
+/** L2.1: a file of the published version, sent only to a Student whose subscription opens the lesson. */
+const fileSchema = z.object({
+  id: z.string().min(1),
+  type: z.enum(["Pdf", "Png", "Jpeg", "Webp"]),
+  fileName: z.string().min(1),
+  sizeBytes: z.number().int().min(1),
+});
 
 const itemSchema = z.object({
   id: z.string().min(1),
@@ -19,6 +41,7 @@ const itemSchema = z.object({
   anchorKind,
   anchorId: z.string().min(1),
   access,
+  kind,
   text: z.object({
     title: z.string().min(1),
     language: z.string().min(1),
@@ -38,6 +61,8 @@ const detailSchema = z.object({
   language: z.string().min(1),
   isFallback: z.boolean(),
   publishedAt: z.string().nullable().optional(),
+  kind,
+  files: z.array(fileSchema),
 });
 
 export const parseMyContentPage = (data: unknown) =>

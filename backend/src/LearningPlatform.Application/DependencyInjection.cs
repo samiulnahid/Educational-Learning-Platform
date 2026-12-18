@@ -117,6 +117,7 @@ public static class DependencyInjection
         services.AddScoped<Content.ContentAccess>();
         services.AddScoped<Content.ContentCommands>();
         services.AddScoped<Content.Items.ContentItemReads>();
+        services.AddScoped<Content.Order.ContentLessonOrderHandlers>();
         services.AddScoped<Content.Items.ContentItemHandlers>();
         services.AddScoped<Content.Versions.ContentVersionHandlers>();
         // OB-61: files attached to content versions (private storage, streamed through the API).

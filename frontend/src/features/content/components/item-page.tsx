@@ -18,6 +18,7 @@ import {
 } from "@/features/content/api";
 import {
   ItemStatusBadge,
+  LessonKindBadge,
   PreviewBadge,
   VersionStateBadge,
 } from "@/features/content/components/badges";
@@ -136,6 +137,7 @@ export function ContentItemPage({
         role="group"
         aria-label={t("item.stateLabel")}
       >
+        {summary.kind ? <LessonKindBadge kind={summary.kind} /> : null}
         <ItemStatusBadge status={summary.status} published={Boolean(summary.publishedVersionId)} />
         {summary.isPreview ? <PreviewBadge /> : null}
       </div>
@@ -214,6 +216,9 @@ export function ContentItemPage({
             </Button>
           </div>
         </section>
+      ) : null}
+      {!isQuestion && !isCq ? (
+        <StudentView detail={detail} defaultLanguage={defaultLanguage} />
       ) : null}
       <section aria-labelledby="versions-heading" className="grid gap-4">
         <h2 id="versions-heading" className="text-lg font-semibold">
@@ -356,6 +361,9 @@ function VersionCard({
             value={t(`categories.${version.withdrawalCategory}`)}
           />
         ) : null}
+        {version.kind ? (
+          <Meta label={t("version.kind")} value={t(`kinds.${version.kind}`)} />
+        ) : null}
         {version.requiredLanguageCode ? (
           <Meta
             label={t("version.requiredLanguage")}
@@ -451,16 +459,19 @@ function VersionCard({
           languages={languages}
           defaultLanguage={defaultLanguage}
           initial={editing.translations}
+          initialKind={editing.kind ?? undefined}
           submitLabel={t("actions.saveDraft")}
           busy={busy}
           onCancel={() => setSession(undefined)}
-          onSubmit={async (translations) => {
+          onSubmit={async (translations, kind) => {
             try {
               await save.mutateAsync({
                 itemId,
                 versionId: version.id,
                 version: editing.token,
                 translations,
+                // Only a change of kind is sent; an unchanged kind keeps the body as it was before L2.1.
+                kind: kind !== editing.kind ? kind : undefined,
               });
               setSession(undefined);
               onDone({ tone: "success", text: t("done.saveDraft") });
@@ -523,6 +534,7 @@ function VersionCard({
                   setSession({
                     token: version.version,
                     translations: version.translations ?? [],
+                    kind: version.kind,
                     question: isQuestion ? questionFormOf(version, ordered) : undefined,
                     cq: isCq ? cqFormOf(version, ordered) : undefined,
                   })
@@ -692,6 +704,7 @@ function VersionCard({
 type EditingSession = {
   token: string;
   translations: Translations;
+  kind?: ContentVersion["kind"];
   question?: QuestionFormValues;
   cq?: CqFormValues;
 };
@@ -769,6 +782,82 @@ function VersionText({
         <TranslationList translations={loaded.data.translations ?? []} />
       )}
     </div>
+  );
+}
+
+/**
+ * L2.1: the published lesson as a Student with approved class access reads it: its kind, its text in the platform
+ * default language (or the first language it has), and the names of its files, which only subscribers can open (a free
+ * preview never opens files, OB-7). Shown on demand; nothing here is sent anywhere.
+ */
+function StudentView({
+  detail,
+  defaultLanguage,
+}: {
+  detail: ContentItemDetail;
+  defaultLanguage: string;
+}) {
+  const t = useTranslations("content");
+  const [open, setOpen] = useState(false);
+  const published = detail.versions.find(
+    (version) => version.id === detail.item.publishedVersionId,
+  );
+  const translations = published?.translations ?? [];
+  const translation =
+    translations.find((entry) => entry.languageCode === defaultLanguage) ?? translations[0];
+
+  return (
+    <section
+      aria-labelledby="student-view-heading"
+      className="grid gap-3 rounded-xl border bg-card p-4"
+    >
+      <h2 id="student-view-heading" className="text-lg font-semibold">
+        {t("studentView.title")}
+      </h2>
+      <p className="text-sm text-muted-foreground">{t("studentView.help")}</p>
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={open}
+          aria-controls="student-view-body"
+          onClick={() => setOpen((value) => !value)}
+          className="focus-visible:ring-ring"
+        >
+          {open ? t("studentView.hide") : t("studentView.show")}
+        </Button>
+      </div>
+      {!open ? null : (
+        <div id="student-view-body" className="grid gap-3 rounded-lg border bg-background p-4">
+          {!published || !translation ? (
+            <p className="text-sm text-muted-foreground">{t("studentView.nothing")}</p>
+          ) : (
+            <>
+              {published.kind ? (
+                <div>
+                  <LessonKindBadge kind={published.kind} />
+                </div>
+              ) : null}
+              <h3 lang={translation.languageCode} className="text-xl font-semibold">
+                {translation.title}
+              </h3>
+              <MarkdownPreview markdown={translation.body} lang={translation.languageCode} />
+              {published.assets.length > 0 ? (
+                <div className="grid gap-1">
+                  <p className="text-sm font-medium">{t("studentView.files")}</p>
+                  <ul className="list-disc ps-5 text-sm">
+                    {published.assets.map((asset) => (
+                      <li key={asset.id}>{asset.fileName}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

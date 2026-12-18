@@ -22,6 +22,21 @@ const versionState = z.enum([
   "Archived",
 ]);
 
+/** L2.1: the kind of a lesson (see LESSON_KINDS in api.ts). */
+const lessonKind = z.enum([
+  "Note",
+  "Overview",
+  "LearningObjectives",
+  "Explanation",
+  "Definition",
+  "Formula",
+  "FormulaSheet",
+  "Example",
+  "Application",
+  "CommonMistakes",
+  "StepByStep",
+]);
+
 const itemSummarySchema = z.object({
   id: z.string().min(1),
   // L4/L6.2: a question is a content item too (its label is the title); every other type is refused.
@@ -36,6 +51,9 @@ const itemSummarySchema = z.object({
   titleLanguage: nullableString,
   createdAt: z.string(),
   version: z.string().min(1),
+  // L2.1: the kind of the item's lesson (null for questions); its position among the lessons of its anchor.
+  kind: lessonKind.nullable().optional(),
+  sortOrder: z.number().int().default(0),
 });
 
 /** OB-61: one file of a version, as metadata (unknown fields such as storage details are dropped). */
@@ -122,6 +140,8 @@ const versionSchema = z.object({
     }),
   ),
   version: z.string().min(1),
+  // L2.1: the kind of a TextNote version (null for questions; absent in answers from an older API).
+  kind: lessonKind.nullable().optional(),
   // OB-61: file metadata only (never bytes or storage locations). Absent in answers from an older API.
   assets: z.array(assetSchema).default([]),
   // L4: the question of an McqQuestion version (null for a TextNote, and for a version whose text is not sent).
@@ -154,6 +174,16 @@ const duplicatesSchema = z.array(
 );
 export type QuestionDuplicate = z.infer<typeof duplicatesSchema>[number];
 export const parseDuplicates = (data: unknown) => parseOrThrow(duplicatesSchema, data);
+
+/** L2.1: the lessons of an anchor in order, as far as the caller can see them, with the order's token. */
+const lessonOrderSchema = z.object({
+  anchorKind,
+  anchorId: z.string().min(1),
+  items: z.array(itemSummarySchema),
+  version: z.string().min(1),
+});
+export type LessonOrder = z.infer<typeof lessonOrderSchema>;
+export const parseLessonOrder = (data: unknown) => parseOrThrow(lessonOrderSchema, data);
 
 export const parseItemDetail = (data: unknown) => parseOrThrow(itemDetailSchema, data);
 export const parseVersion = (data: unknown) => parseOrThrow(versionSchema, data);

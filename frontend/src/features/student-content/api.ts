@@ -11,6 +11,10 @@ import type { components, paths } from "@/lib/api/schema";
  * which opens its published text without one (never its files). A lesson outside the Student's classes, hidden, or
  * unpublished is answered `404`; a locked lesson is listed with its title only and its text is answered `403`
  * (`content.subscription_required`). This code only displays the answers.
+ *
+ * L2.1: every lesson carries its kind, and lessons come in the order their authors set. A lesson opened through a
+ * subscription also lists the files of its published version, each downloaded from `…/files/{assetId}` (the API
+ * checks approved class access and the subscription again on every download; a free preview never opens files).
  */
 
 type Schemas = components["schemas"];
@@ -19,6 +23,8 @@ export type MyContentItem =
   Schemas["LearningPlatform.Contracts.Content.StudentContentItemResponse"];
 export type MyContentItemDetail =
   Schemas["LearningPlatform.Contracts.Content.StudentContentItemDetailResponse"];
+export type MyContentFile =
+  Schemas["LearningPlatform.Contracts.Content.StudentContentFileResponse"];
 
 /** How the Student may open a lesson: a free preview, through a subscription, or not at all. */
 export const CONTENT_ACCESS = ["Preview", "Subscribed", "Locked"] as const;
@@ -29,6 +35,7 @@ export const SUBSCRIPTION_REQUIRED = "content.subscription_required";
 export const STUDENT_CONTENT_PATHS = {
   items: "/api/v1/me/content",
   item: "/api/v1/me/content/items/{itemId}",
+  file: "/api/v1/me/content/items/{itemId}/files/{assetId}",
 } as const satisfies Record<string, keyof paths>;
 
 export const STUDENT_CONTENT_PAGE_SIZE = 20;
@@ -49,6 +56,15 @@ export async function listMyContent(
     }),
   );
 }
+
+/**
+ * The download path of a file of a lesson. The browser follows its absolute URL itself (an attachment, authorized by
+ * the session cookie), so the file goes straight to disk, never into page memory.
+ */
+export const myContentFilePath = (itemId: string, fileId: string) =>
+  STUDENT_CONTENT_PATHS.file
+    .replace("{itemId}", encodeURIComponent(itemId))
+    .replace("{assetId}", encodeURIComponent(fileId));
 
 export async function getMyContentItem(
   client: Pick<ApiClient, "get">,

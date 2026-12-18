@@ -122,6 +122,23 @@ public static class ContentAudit
             Changes = changes,
         };
 
+    /// <summary>L2.1: an event about the lessons of one anchor (the entity id is the anchor's id).</summary>
+    public static AuditEvent Anchor(
+        string action, ContentAnchorKind anchorKind, Guid anchorId, Guid classId, string? actorRole, IReadOnlyDictionary<string, object?>? changes = null) =>
+        new(action, AuditOutcome.Success)
+        {
+            ActorRole = actorRole,
+            EntityType = ContentAuditEvents.EntityAnchor,
+            EntityId = anchorId.ToString(),
+            Metadata = new Dictionary<string, object?>
+            {
+                ["classId"] = classId,
+                ["anchorKind"] = anchorKind.ToString(),
+                ["anchorId"] = anchorId,
+            },
+            Changes = changes,
+        };
+
     public static string[] Languages(IEnumerable<TextNoteContent> translations) =>
         translations.Select(translation => translation.LanguageCode).Order(StringComparer.Ordinal).ToArray();
 

@@ -35,6 +35,8 @@ public static class ContentErrorCodes
     public const string CqQuestionIncomplete = "content.cq_question.incomplete";
     public const string PreviewNotSupported = "content.preview.not_supported";
     public const string WrongContentType = "content.item.wrong_content_type";
+    public const string OrderConflict = "content.order.conflict";
+    public const string OrderItemsMismatch = "content.order.items_mismatch";
     public const string Forbidden = "auth.forbidden";
 }
 
@@ -74,6 +76,10 @@ public static class ContentErrors
     /// <summary>L4: questions are never previews on their own; free preview of practice goes through a preview quiz.</summary>
     public static readonly Error PreviewNotSupported = Error.BusinessRule(ContentErrorCodes.PreviewNotSupported, "Only lessons can be free previews; designate a quiz instead.");
     public static readonly Error WrongContentType = Error.BusinessRule(ContentErrorCodes.WrongContentType, "This action does not apply to this kind of content.");
+    /// <summary>L2.1: the order token is stale (someone else reordered, or a lesson was added, published, withdrawn or archived).</summary>
+    public static readonly Error OrderConflict = Error.Conflict(ContentErrorCodes.OrderConflict, "The order of these lessons was changed by someone else. Reload it and try again.");
+    /// <summary>L2.1: a reorder must name every lesson of the anchor the caller may see, exactly once, and nothing else.</summary>
+    public static readonly Error OrderItemsMismatch = Error.BusinessRule(ContentErrorCodes.OrderItemsMismatch, "The new order must list every lesson of this academic item exactly once, and nothing else.");
     public static readonly Error AssetStorageUnavailable = Error.Unavailable(ContentErrorCodes.AssetStorageUnavailable, "File storage is not available. Try again later.");
     /// <summary>The shared 403 code; its title is the framework default, so the API localizes it like every other 403.</summary>
     public static readonly Error Forbidden = Error.Forbidden(ContentErrorCodes.Forbidden, "Forbidden");
@@ -84,6 +90,8 @@ public static class ContentAuditEvents
 {
     public const string EntityItem = "content_item";
     public const string EntityVersion = "content_version";
+    /// <summary>L2.1: the lessons of one academic item (the entity id is the anchor's id).</summary>
+    public const string EntityAnchor = "content_anchor";
 
     public const string ItemCreated = "content.item_created";
     public const string VersionCreated = "content.version_created";
@@ -100,4 +108,5 @@ public static class ContentAuditEvents
     public const string AssetDeleted = "content.asset_deleted";
     public const string ItemPreviewSet = "content.item_preview_set";
     public const string ItemPreviewCleared = "content.item_preview_cleared";
+    public const string ItemsReordered = "content.items_reordered";
 }

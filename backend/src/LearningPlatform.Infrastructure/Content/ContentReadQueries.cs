@@ -12,7 +12,8 @@ namespace LearningPlatform.Infrastructure.Content;
 internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors anchors) : IContentReadQueries
 {
     public async Task<(IReadOnlyList<ContentItemListRow> Items, int TotalCount)> ListItemsAsync(
-        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, ContentViewer viewer, int page, int pageSize, CancellationToken cancellationToken = default)
+        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, TextNoteKind? kind, ContentViewer viewer, int page, int pageSize,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(viewer);
         var versions = Visible(db.Set<ContentVersion>().AsNoTracking(), viewer);
@@ -23,6 +24,20 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
             items = items.Where(item => item.ContentType == type);
         }
 
+        if (kind is { } lessonKind)
+        {
+            // L2.1: the kind of the version the list shows (ContentItemReads.Title): the published one, else the newest
+            // version the viewer may see.
+            var all = db.Set<ContentVersion>().AsNoTracking();
+            items = items.Where(item => item.ContentType == ContentType.TextNote
+                && (item.PublishedVersionId != null
+                    ? all.Any(version => version.Id == item.PublishedVersionId && version.Kind == lessonKind)
+                    : versions.Where(version => version.ItemId == item.Id)
+                        .OrderByDescending(version => version.Number)
+                        .Select(version => version.Kind)
+                        .FirstOrDefault() == lessonKind));
+        }
+
         var total = await items.CountAsync(cancellationToken);
         var pageItems = await items
             .OrderByDescending(item => item.CreatedAt)
@@ -30,15 +45,40 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
+        return (await WithVisibleVersionsAsync(pageItems, versions, cancellationToken), total);
+    }
+
+    public async Task<IReadOnlyList<ContentItemListRow>> ListLessonsAsync(
+        ContentAnchorKind anchorKind, Guid anchorId, ContentViewer viewer, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(viewer);
+        var versions = Visible(db.Set<ContentVersion>().AsNoTracking(), viewer);
+        var lessons = await Anchored(db.Set<ContentItem>().AsNoTracking(), anchorKind, anchorId)
+            .Where(item => item.Status == ContentItemStatus.Active && item.ContentType == ContentType.TextNote
+                && versions.Any(version => version.ItemId == item.Id))
+            .ToListAsync(cancellationToken);
+        // Ordered in memory with the same keys as the reorder's locked read (ContentItemRepository.LockLessonsAsync), so
+        // both compute the same order token.
+        var ordered = lessons.OrderBy(item => item.SortOrder).ThenBy(item => item.CreatedAt).ThenBy(item => item.Id).ToList();
+        return await WithVisibleVersionsAsync(ordered, versions, cancellationToken);
+    }
+
+    /// <summary>The given items, in the given order, each with its visible versions (newest first) and their titles and kinds.</summary>
+    private async Task<IReadOnlyList<ContentItemListRow>> WithVisibleVersionsAsync(
+        IReadOnlyList<ContentItem> pageItems, IQueryable<ContentVersion> versions, CancellationToken cancellationToken)
+    {
         if (pageItems.Count == 0)
         {
-            return ([], total);
+            return [];
         }
 
         var itemIds = pageItems.Select(item => item.Id).ToArray();
         var pageVersions = await versions
             .Where(version => itemIds.Contains(version.ItemId))
-            .Select(version => new { version.Id, version.ItemId, version.Number, version.State, version.AuthorId, WasSubmitted = version.SubmittedAt != null })
+            .Select(version => new
+            {
+                version.Id, version.ItemId, version.Number, version.State, version.AuthorId, WasSubmitted = version.SubmittedAt != null, version.Kind,
+            })
             .ToListAsync(cancellationToken);
         var versionIds = pageVersions.Select(version => version.Id).ToArray();
         var titles = await db.Set<TextNoteTranslation>().AsNoTracking()
@@ -47,7 +87,7 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
             .Select(translation => new { translation.VersionId, translation.LanguageCode, translation.Title })
             .ToListAsync(cancellationToken);
 
-        var rows = pageItems.Select(item => new ContentItemListRow(
+        return pageItems.Select(item => new ContentItemListRow(
             item,
             pageVersions.Where(version => version.ItemId == item.Id)
                 .OrderByDescending(version => version.Number)
@@ -59,9 +99,9 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
                     version.WasSubmitted,
                     titles.Where(title => title.VersionId == version.Id)
                         .Select(title => new TextNoteContent(title.LanguageCode, title.Title, string.Empty))
-                        .ToArray()))
+                        .ToArray(),
+                    version.Kind))
                 .ToArray())).ToArray();
-        return (rows, total);
     }
 
     public async Task<ContentItemDetailRow?> GetItemAsync(Guid itemId, CancellationToken cancellationToken = default)
@@ -128,7 +168,7 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
             select new
             {
                 item.AnchorKind, item.ClassId, item.SubjectId, item.ChapterId, item.TopicId, item.SubtopicId, item.ContentType, item.IsPreview,
-                VersionId = version.Id, version.PublishedAt,
+                VersionId = version.Id, version.PublishedAt, version.Kind,
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (published is null)
@@ -157,7 +197,7 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
             .ToListAsync(cancellationToken);
         return new PublishedTextNote(
             itemId, published.VersionId, translations, published.ClassId, published.AnchorKind, anchorId, published.ContentType,
-            published.IsPreview, published.PublishedAt);
+            published.IsPreview, published.PublishedAt, published.Kind ?? TextNoteKind.Note);
     }
 
     public async Task<(IReadOnlyList<PublishedContentRow> Items, int TotalCount)> ListPublishedAsync(
@@ -169,11 +209,13 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
             join version in db.Set<ContentVersion>().AsNoTracking() on item.PublishedVersionId equals version.Id
             where item.Status == ContentItemStatus.Active && item.ContentType == ContentType.TextNote
                 && version.ItemId == item.Id && version.State == ContentVersionState.Published
-            select new { item.Id, item.ClassId, item.ContentType, item.IsPreview, item.CreatedAt, VersionId = version.Id };
+            select new { item.Id, item.ClassId, item.ContentType, item.IsPreview, item.SortOrder, item.CreatedAt, VersionId = version.Id, version.Kind };
 
         var total = await published.CountAsync(cancellationToken);
+        // L2.1: the authors' order, then creation.
         var rows = await published
-            .OrderBy(row => row.CreatedAt)
+            .OrderBy(row => row.SortOrder)
+            .ThenBy(row => row.CreatedAt)
             .ThenBy(row => row.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
@@ -191,7 +233,8 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
                 .ToListAsync(cancellationToken))
             .ToLookup(title => title.VersionId);
         return (rows.Select(row => new PublishedContentRow(
-            row.Id, row.ClassId, anchorKind, anchorId, row.ContentType, row.IsPreview, row.VersionId, titles[row.VersionId].ToArray())).ToArray(), total);
+            row.Id, row.ClassId, anchorKind, anchorId, row.ContentType, row.IsPreview, row.VersionId, titles[row.VersionId].ToArray(),
+            row.Kind ?? TextNoteKind.Note)).ToArray(), total);
     }
 
     /// <summary>The SQL form of <see cref="ContentWorkflowPolicy.CanSee"/> (C0 §6).</summary>

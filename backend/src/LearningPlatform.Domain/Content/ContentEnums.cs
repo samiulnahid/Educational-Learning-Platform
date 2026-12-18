@@ -26,6 +26,26 @@ public enum ContentType
     CqQuestion,
 }
 
+/// <summary>
+/// L2.1 (owner decision A, 2026-12-17): what a lesson (a <see cref="ContentType.TextNote"/> version) is, from a fixed
+/// list. Stored as text on the version, so a change is made in a Draft and goes through review like the text; a new
+/// version starts with its source's kind; content from before L2.1 is <see cref="Note"/>. Questions have no kind.
+/// </summary>
+public enum TextNoteKind
+{
+    Note,
+    Overview,
+    LearningObjectives,
+    Explanation,
+    Definition,
+    Formula,
+    FormulaSheet,
+    Example,
+    Application,
+    CommonMistakes,
+    StepByStep,
+}
+
 /// <summary>The difficulty of a question (L4). Stored as text.</summary>
 public enum QuestionDifficulty
 {

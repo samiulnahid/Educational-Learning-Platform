@@ -51,7 +51,35 @@
     "lockedDescription": "This lesson is part of a subscription, and subscriptions are not available on the platform yet. Free preview lessons can be read now.",
     "publishedAt": "Published {date}",
     "previewNote": "This is a free preview lesson. Its attached files are not part of the preview.",
-    "textLabel": "Lesson text"
+    "textLabel": "Lesson text",
+    "kinds": {
+      "Note": "Note",
+      "Overview": "Overview",
+      "LearningObjectives": "Learning objectives",
+      "Explanation": "Explanation",
+      "Definition": "Definition",
+      "Formula": "Formula",
+      "FormulaSheet": "Formula sheet",
+      "Example": "Example",
+      "Application": "Application",
+      "CommonMistakes": "Common mistakes",
+      "StepByStep": "Step-by-step"
+    },
+    "files": "Files",
+    "filesHelp": "Files attached to this lesson. They download to your device.",
+    "download": "Download {name}",
+    "fileGone": "This file is no longer available. The lesson was updated; reload it.",
+    "downloadError": "The file could not be downloaded. Try again.",
+    "kindLabel": "Kind of lesson",
+    "sizeKb": "{size} KB",
+    "sizeMb": "{size} MB",
+    "fileTypes": {
+      "Pdf": "PDF",
+      "Png": "PNG image",
+      "Jpeg": "JPEG image",
+      "Webp": "WebP image"
+    },
+    "downloadButton": "Download"
   },
   "groups": "Group: {groups}",
   "fallback": "Shown in {language}",

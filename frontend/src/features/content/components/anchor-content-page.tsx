@@ -11,8 +11,13 @@ import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import type { AnchorKind } from "@/features/content/api";
-import { ItemStatusBadge, PreviewBadge } from "@/features/content/components/badges";
+import { type AnchorKind, type LessonKind, LESSON_KINDS } from "@/features/content/api";
+import {
+  ItemStatusBadge,
+  LessonKindBadge,
+  PreviewBadge,
+} from "@/features/content/components/badges";
+import { LessonOrderPanel } from "@/features/content/components/lesson-order";
 import { CqQuestionEditor } from "@/features/content/components/cq-question-editor";
 import { QuestionEditor } from "@/features/content/components/question-editor";
 import { TextNoteEditor } from "@/features/content/components/text-note-editor";
@@ -38,7 +43,7 @@ import { isApiError } from "@/lib/api/errors";
  * chapter, topic or subtopic that the caller may see (the API applies the read rules and the class scope; an anchor
  * outside the scope is answered as not found), and — with `content.author` — forms for a new TextNote, MCQ or CQ.
  * L5: the anchor's practice quizzes, for holders of `quiz.manage` or `content.preview`. L6.1: its timed tests, for holders
- * of `exam.manage` or `content.preview`.
+ * of `exam.manage` or `content.preview`. L2.1: the kind of each lesson, a kind filter, and the lesson order Students see.
  */
 export function AnchorContentPage(props: {
   anchorKind: AnchorKind;
@@ -93,7 +98,8 @@ function AnchorItems({
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState<"note" | "question" | "cq">();
   const [error, setError] = useState<string>();
-  const items = useContentItems(anchorKind, anchorId, page);
+  const [kind, setKind] = useState<LessonKind>();
+  const items = useContentItems(anchorKind, anchorId, page, kind);
   const create = useCreateTextNote();
   const createQuestion = useCreateQuestion();
   const createCq = useCreateCqQuestion();
@@ -243,10 +249,16 @@ function AnchorItems({
             submitLabel={t("anchor.createDraft")}
             busy={create.isPending}
             onCancel={() => setCreating(undefined)}
-            onSubmit={async (translations) => {
+            onSubmit={async (translations, lessonKind) => {
               setError(undefined);
               try {
-                const created = await create.mutateAsync({ anchorKind, anchorId, translations });
+                const created = await create.mutateAsync({
+                  anchorKind,
+                  anchorId,
+                  translations,
+                  // The API's default is Note; only another kind is sent.
+                  kind: lessonKind !== "Note" ? lessonKind : undefined,
+                });
                 router.push(localizeHref(itemHref(created.item.id), locale));
               } catch (failure) {
                 setError(contentErrorMessage(failure, t, (key) => tApi(key)));
@@ -264,6 +276,27 @@ function AnchorItems({
         <h2 id="items-heading" className="text-lg font-semibold">
           {t("anchor.itemsHeading")}
         </h2>
+        <div className="grid max-w-xs gap-1">
+          <label htmlFor="content-kind-filter" className="text-sm font-medium">
+            {t("anchor.kindFilter")}
+          </label>
+          <select
+            id="content-kind-filter"
+            value={kind ?? ""}
+            onChange={(event) => {
+              setPage(1);
+              setKind(event.target.value ? (event.target.value as LessonKind) : undefined);
+            }}
+            className="h-9 rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <option value="">{t("anchor.allKinds")}</option>
+            {LESSON_KINDS.map((value) => (
+              <option key={value} value={value}>
+                {t(`kinds.${value}`)}
+              </option>
+            ))}
+          </select>
+        </div>
         {data.items.length === 0 ? (
           <EmptyState
             title={t("anchor.emptyTitle")}
@@ -293,6 +326,8 @@ function AnchorItems({
                 <div className="flex flex-wrap gap-2">
                   {item.contentType !== "TextNote" ? (
                     <Badge variant="outline">{t(`contentTypes.${item.contentType}`)}</Badge>
+                  ) : item.kind ? (
+                    <LessonKindBadge kind={item.kind} />
                   ) : null}
                   <ItemStatusBadge
                     status={item.status}
@@ -326,6 +361,11 @@ function AnchorItems({
           </nav>
         ) : null}
       </section>
+      <LessonOrderPanel
+        anchorKind={anchorKind}
+        anchorId={anchorId}
+        canAuthor={abilities.canAuthor}
+      />
     </div>
   );
 }

@@ -57,6 +57,18 @@ public interface IContentItemRepository
 
     /// <summary>C.2: sets or clears the free-preview designation of an Active item.</summary>
     Task SetPreviewAsync(Guid itemId, bool preview, CancellationToken cancellationToken = default);
+
+    /// <summary>L2.1: changes the lesson kind of a Draft TextNote version.</summary>
+    Task SetDraftKindAsync(Guid versionId, TextNoteKind kind, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// L2.1: locks (<c>SELECT … FOR UPDATE</c>, in id order, after the class lock) the Active TextNote items anchored
+    /// exactly to one anchor and returns them in their current order, each with the read-rule fields of its versions.
+    /// </summary>
+    Task<IReadOnlyList<LockedOrderItem>> LockLessonsAsync(ContentAnchorKind anchorKind, Guid anchorId, CancellationToken cancellationToken = default);
+
+    /// <summary>L2.1: sets the position of one Active item (inside the reorder transaction, after <see cref="LockLessonsAsync"/>).</summary>
+    Task SetSortOrderAsync(Guid itemId, int sortOrder, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Reads of the content module for the admin API (no tracking, projected).</summary>
@@ -67,8 +79,13 @@ public interface IContentReadQueries
     /// <see cref="ContentWorkflowPolicy.CanSee"/>, applied in SQL), newest first, paged in SQL, each with those visible
     /// versions only (newest first). The count is exact for the same rules.
     /// </summary>
+    /// <remarks>
+    /// With <paramref name="kind"/> (L2.1), only TextNote items whose shown version (the published one, else the newest
+    /// version the viewer may see) has that lesson kind.
+    /// </remarks>
     Task<(IReadOnlyList<ContentItemListRow> Items, int TotalCount)> ListItemsAsync(
-        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, ContentViewer viewer, int page, int pageSize, CancellationToken cancellationToken = default);
+        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, TextNoteKind? kind, ContentViewer viewer, int page, int pageSize,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// One item with all its versions, every version's languages and titles (never bodies) and decisions; <c>null</c>
@@ -94,13 +111,22 @@ public interface IContentReadQueries
     Task<PublishedTextNote?> GetVisiblePublishedAsync(Guid itemId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// C.2: the Active TextNote items (never questions, L4) anchored exactly to one anchor that have a Published version, oldest first, paged in SQL,
+    /// C.2: the Active TextNote items (never questions, L4) anchored exactly to one anchor that have a Published version, in
+    /// their order (L2.1: the authors' order, then creation), paged in SQL,
     /// each with its published version's titles (never bodies, never any other version). The caller has already
     /// checked that the anchor is visible (published chain) and in the Student's approved classes. A fixed number of
     /// queries.
     /// </summary>
     Task<(IReadOnlyList<PublishedContentRow> Items, int TotalCount)> ListPublishedAsync(
         ContentAnchorKind anchorKind, Guid anchorId, int page, int pageSize, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// L2.1: the Active TextNote items anchored exactly to one anchor that have at least one version
+    /// <paramref name="viewer"/> may see, in their order, each with those visible versions (newest first, titles and
+    /// kinds, never bodies). Unpaged: an anchor's lessons are ordered as one list. A fixed number of queries.
+    /// </summary>
+    Task<IReadOnlyList<ContentItemListRow>> ListLessonsAsync(
+        ContentAnchorKind anchorKind, Guid anchorId, ContentViewer viewer, CancellationToken cancellationToken = default);
 }
 
 /// <summary>A TextNote title and Markdown body in one language (normalized).</summary>
@@ -109,7 +135,8 @@ public sealed record TextNoteContent(string LanguageCode, string Title, string B
 public sealed record NewContentItem(
     Guid Id, Guid ClassId, ContentAnchorKind AnchorKind, Guid AnchorId, ContentType ContentType, Guid CreatedBy, DateTimeOffset CreatedAt);
 
-public sealed record NewContentVersion(Guid Id, Guid ItemId, int Number, Guid AuthorId, Guid? SourceVersionId, DateTimeOffset CreatedAt);
+/// <summary>A new Draft version. <c>Kind</c> (L2.1): a TextNote's lesson kind (the source's for a copy); <c>null</c> for a question.</summary>
+public sealed record NewContentVersion(Guid Id, Guid ItemId, int Number, Guid AuthorId, Guid? SourceVersionId, DateTimeOffset CreatedAt, TextNoteKind? Kind = null);
 
 public sealed record NewContentDecision(
     Guid Id, Guid VersionId, Guid AuthorId, Guid ActorId, ContentDecisionKind Kind, string? Text, DateTimeOffset CreatedAt);
@@ -123,13 +150,19 @@ public sealed record ContentItemRow(
 
 public sealed record ContentVersionRow(
     Guid Id, int Number, ContentVersionState State, Guid AuthorId, string? RequiredLanguageCode, DateTimeOffset? SubmittedAt,
-    DateTimeOffset? RetractedAt, uint Version, IReadOnlyList<string> LanguageCodes);
+    DateTimeOffset? RetractedAt, uint Version, IReadOnlyList<string> LanguageCodes, TextNoteKind? Kind = null);
+
+/// <summary>L2.1: a locked lesson of an anchor: its position and the read-rule fields of its versions.</summary>
+public sealed record LockedOrderItem(Guid ItemId, int SortOrder, DateTimeOffset CreatedAt, IReadOnlyList<ContentVersionVisibility> Versions);
+
+/// <summary>The fields of the C0 read rule of one version (<see cref="ContentWorkflowPolicy.CanSee"/>).</summary>
+public sealed record ContentVersionVisibility(ContentVersionState State, Guid AuthorId, bool WasSubmitted);
 
 public sealed record ContentItemListRow(ContentItem Item, IReadOnlyList<ContentVersionListRow> Versions);
 
 /// <summary>A version as a list needs it: enough to apply the read rules and pick a title.</summary>
 public sealed record ContentVersionListRow(
-    Guid Id, int Number, ContentVersionState State, Guid AuthorId, bool WasSubmitted, IReadOnlyList<TextNoteContent> Translations);
+    Guid Id, int Number, ContentVersionState State, Guid AuthorId, bool WasSubmitted, IReadOnlyList<TextNoteContent> Translations, TextNoteKind? Kind = null);
 
 public sealed record ContentItemDetailRow(
     ContentItem Item, IReadOnlyList<ContentVersion> Versions, IReadOnlyList<ContentVersionTitle> Titles, IReadOnlyList<ContentVersionDecision> Decisions);
@@ -153,9 +186,10 @@ public sealed record PublishedTextNote(
     Guid AnchorId,
     ContentType ContentType,
     bool IsPreview,
-    DateTimeOffset? PublishedAt);
+    DateTimeOffset? PublishedAt,
+    TextNoteKind Kind = TextNoteKind.Note);
 
 /// <summary>A published item for a Student list: where it is, whether it is a preview, its published version's titles.</summary>
 public sealed record PublishedContentRow(
     Guid ItemId, Guid ClassId, ContentAnchorKind AnchorKind, Guid AnchorId, ContentType ContentType, bool IsPreview, Guid VersionId,
-    IReadOnlyList<ContentVersionTitle> Titles);
+    IReadOnlyList<ContentVersionTitle> Titles, TextNoteKind Kind = TextNoteKind.Note);

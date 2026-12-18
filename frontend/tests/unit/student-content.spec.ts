@@ -28,6 +28,7 @@ const listItem = (access: string) => ({
   anchorKind: "Chapter",
   anchorId: ID,
   access,
+  kind: "Note",
   text: { title: "পাঠ", language: "bn", isFallback: false },
 });
 const detail = {
@@ -42,6 +43,8 @@ const detail = {
   language: "en",
   isFallback: true,
   publishedAt: "2026-12-14T08:00:00Z",
+  kind: "Note",
+  files: [],
 };
 const page = <T>(items: T[]) => ({
   items,

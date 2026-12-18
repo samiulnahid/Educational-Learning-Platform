@@ -58,7 +58,8 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
                 languages.Where(language => language.VersionId == version.Id)
                     .Select(language => language.LanguageCode)
                     .Order(StringComparer.Ordinal)
-                    .ToArray())).ToArray());
+                    .ToArray(),
+                version.Kind)).ToArray());
     }
 
     public async Task<IReadOnlyList<TextNoteContent>> GetTranslationsAsync(Guid versionId, CancellationToken cancellationToken = default)
@@ -93,9 +94,9 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
         RequireTransaction();
         await ExpectOneAsync(db.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO content.versions (id, item_id, number, state, author_id, source_version_id, created_at)
+            INSERT INTO content.versions (id, item_id, number, state, author_id, source_version_id, created_at, kind)
             VALUES ({version.Id}, {version.ItemId}, {version.Number}, {nameof(ContentVersionState.Draft)}, {version.AuthorId},
-                    {version.SourceVersionId}, {version.CreatedAt})
+                    {version.SourceVersionId}, {version.CreatedAt}, {version.Kind?.ToString()})
             """, cancellationToken), "insert version");
     }
 
@@ -216,6 +217,70 @@ internal sealed class ContentItemRepository(AppDbContext db) : IContentItemRepos
         Update(() => db.Database.ExecuteSqlAsync(
             $"UPDATE content.items SET is_preview = {preview} WHERE id = {itemId} AND status = 'Active'",
             cancellationToken), "set preview");
+
+    public Task SetDraftKindAsync(Guid versionId, TextNoteKind kind, CancellationToken cancellationToken = default) =>
+        Update(() => db.Database.ExecuteSqlAsync(
+            $"UPDATE content.versions SET kind = {kind.ToString()} WHERE id = {versionId} AND state = 'Draft' AND kind IS NOT NULL",
+            cancellationToken), "set draft kind");
+
+    public async Task<IReadOnlyList<LockedOrderItem>> LockLessonsAsync(ContentAnchorKind anchorKind, Guid anchorId, CancellationToken cancellationToken = default)
+    {
+        RequireTransaction();
+        // In id order, so two writers locking overlapping sets never wait for each other in opposite orders (the class
+        // lock already serializes them; this keeps the rows stable against any other writer).
+        FormattableString lockSql = anchorKind switch
+        {
+            ContentAnchorKind.Class => $"""
+                SELECT id AS "Value" FROM content.items
+                WHERE anchor_kind = 'Class' AND class_id = {anchorId} AND status = 'Active' AND content_type = 'TextNote' ORDER BY id FOR UPDATE
+                """,
+            ContentAnchorKind.Subject => $"""
+                SELECT id AS "Value" FROM content.items
+                WHERE anchor_kind = 'Subject' AND subject_id = {anchorId} AND status = 'Active' AND content_type = 'TextNote' ORDER BY id FOR UPDATE
+                """,
+            ContentAnchorKind.Chapter => $"""
+                SELECT id AS "Value" FROM content.items
+                WHERE anchor_kind = 'Chapter' AND chapter_id = {anchorId} AND status = 'Active' AND content_type = 'TextNote' ORDER BY id FOR UPDATE
+                """,
+            ContentAnchorKind.Topic => $"""
+                SELECT id AS "Value" FROM content.items
+                WHERE anchor_kind = 'Topic' AND topic_id = {anchorId} AND status = 'Active' AND content_type = 'TextNote' ORDER BY id FOR UPDATE
+                """,
+            _ => $"""
+                SELECT id AS "Value" FROM content.items
+                WHERE anchor_kind = 'Subtopic' AND subtopic_id = {anchorId} AND status = 'Active' AND content_type = 'TextNote' ORDER BY id FOR UPDATE
+                """,
+        };
+        var ids = await db.Database.SqlQuery<Guid>(lockSql).ToListAsync(cancellationToken);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        // Read after the lock: the committed state.
+        var lessons = await db.Set<ContentItem>().AsNoTracking()
+            .Where(item => ids.Contains(item.Id))
+            .Select(item => new { item.Id, item.SortOrder, item.CreatedAt })
+            .ToListAsync(cancellationToken);
+        var versions = (await db.Set<ContentVersion>().AsNoTracking()
+                .Where(version => ids.Contains(version.ItemId))
+                .Select(version => new { version.ItemId, version.State, version.AuthorId, WasSubmitted = version.SubmittedAt != null })
+                .ToListAsync(cancellationToken))
+            .ToLookup(version => version.ItemId);
+        return lessons
+            .OrderBy(item => item.SortOrder).ThenBy(item => item.CreatedAt).ThenBy(item => item.Id)
+            .Select(item => new LockedOrderItem(
+                item.Id,
+                item.SortOrder,
+                item.CreatedAt,
+                versions[item.Id].Select(version => new ContentVersionVisibility(version.State, version.AuthorId, version.WasSubmitted)).ToArray()))
+            .ToArray();
+    }
+
+    public Task SetSortOrderAsync(Guid itemId, int sortOrder, CancellationToken cancellationToken = default) =>
+        Update(() => db.Database.ExecuteSqlAsync(
+            $"UPDATE content.items SET sort_order = {sortOrder} WHERE id = {itemId} AND status = 'Active'",
+            cancellationToken), "set sort order");
 
     private Task MovePointerAsync(Guid itemId, Guid? versionId, CancellationToken cancellationToken) =>
         Update(() => db.Database.ExecuteSqlAsync(

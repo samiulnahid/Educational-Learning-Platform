@@ -5,6 +5,8 @@ import {
   type ContentItemDetail,
   type ContentItemPage,
   type ContentVersion,
+  type LessonOrder,
+  parseLessonOrder,
   parseAsset,
   parseItemDetail,
   parseDuplicates,
@@ -77,7 +79,31 @@ export const CONTENT_ERROR_CODES = [
   "content.cq_question.incomplete",
   "content.preview.not_supported",
   "content.item.wrong_content_type",
+  "content.order.conflict",
+  "content.order.items_mismatch",
 ] as const;
+
+/**
+ * L2.1: the kinds of a lesson (a TextNote version). Students see the lessons of an academic item grouped by kind; a
+ * new version keeps its source's kind, and only a Draft's kind can change (then reviewed and published with it).
+ */
+export const LESSON_KINDS = [
+  "Note",
+  "Overview",
+  "LearningObjectives",
+  "Explanation",
+  "Definition",
+  "Formula",
+  "FormulaSheet",
+  "Example",
+  "Application",
+  "CommonMistakes",
+  "StepByStep",
+] as const;
+export type LessonKind = (typeof LESSON_KINDS)[number];
+
+/** L2.1: the most lessons one reorder may name (the API's limit). */
+export const LESSON_ORDER_MAX_ITEMS = 200;
 
 /** L4/L6.2: the content types; a question's answer key (MCQ) or model answers (CQ) are visible to administrators only. */
 export const CONTENT_TYPES = ["TextNote", "McqQuestion", "CqQuestion"] as const;
@@ -100,6 +126,8 @@ export const CONTENT_PATHS = {
   questionDuplicates: "/api/v1/content/questions/{itemId}/duplicates",
   cqQuestions: "/api/v1/content/cq-questions",
   cqQuestionVersion: "/api/v1/content/cq-questions/{itemId}/versions/{versionId}",
+  lessons: "/api/v1/content/anchors/{anchorKind}/{anchorId}/lessons",
+  lessonsOrder: "/api/v1/content/anchors/{anchorKind}/{anchorId}/lessons/order",
 } as const satisfies Record<string, keyof paths>;
 
 /** The version actions that take only the version token. */
@@ -127,9 +155,9 @@ export async function listItems(
   anchorKind: AnchorKind,
   anchorId: string,
   page: number,
-  options?: Signal & { contentType?: ContentType },
+  options?: Signal & { contentType?: ContentType; kind?: LessonKind },
 ): Promise<ContentItemPage> {
-  const { contentType, ...signal } = options ?? {};
+  const { contentType, kind, ...signal } = options ?? {};
   return parseItemPage(
     await client.get<unknown>(CONTENT_PATHS.items, {
       query: {
@@ -138,6 +166,7 @@ export async function listItems(
         page,
         pageSize: CONTENT_PAGE_SIZE,
         ...(contentType ? { contentType } : {}),
+        ...(kind ? { kind } : {}),
       },
       ...signal,
     }),
@@ -164,13 +193,19 @@ export async function getVersion(
 
 export async function createTextNote(
   client: ApiClient,
-  input: { anchorKind: AnchorKind; anchorId: string; translations: TranslationInput[] },
+  input: {
+    anchorKind: AnchorKind;
+    anchorId: string;
+    translations: TranslationInput[];
+    kind?: LessonKind;
+  },
 ): Promise<ContentItemDetail> {
   return parseItemDetail(
     await client.post<unknown>(CONTENT_PATHS.items, {
       anchorKind: input.anchorKind,
       anchorId: input.anchorId,
       translations: translationsBody(input.translations),
+      ...(input.kind ? { kind: input.kind } : {}),
     }),
   );
 }
@@ -192,12 +227,13 @@ export async function saveDraft(
   client: ApiClient,
   itemId: string,
   versionId: string,
-  input: { version: string; translations: TranslationInput[] },
+  input: { version: string; translations: TranslationInput[]; kind?: LessonKind },
 ): Promise<ContentItemDetail> {
   return parseItemDetail(
     await client.put<unknown>(versionPath(itemId, versionId), {
       version: input.version,
       translations: translationsBody(input.translations),
+      ...(input.kind ? { kind: input.kind } : {}),
     }),
   );
 }
@@ -281,6 +317,44 @@ export async function setPreview(
   return parseItemDetail(
     await client.put<unknown>(CONTENT_PATHS.preview.replace("{itemId}", enc(itemId)), {
       preview: input.preview,
+      version: input.version,
+    }),
+  );
+}
+
+// ---------------------------------------------------------------- lesson order (L2.1)
+
+const lessonsPath = (path: string, anchorKind: AnchorKind, anchorId: string) =>
+  path.replace("{anchorKind}", enc(anchorKind)).replace("{anchorId}", enc(anchorId));
+
+/**
+ * The lessons (active TextNote items) of one anchor in the order Students see them, as far as the caller can see
+ * them, with the order's opaque `version` token. Any content permission reads it.
+ */
+export async function getLessonOrder(
+  client: Pick<ApiClient, "get">,
+  anchorKind: AnchorKind,
+  anchorId: string,
+  options?: Signal,
+): Promise<LessonOrder> {
+  return parseLessonOrder(
+    await client.get<unknown>(lessonsPath(CONTENT_PATHS.lessons, anchorKind, anchorId), options),
+  );
+}
+
+/**
+ * Puts the listed lessons (exactly the ones the order answer named, each once) in this order (`content.author`;
+ * not reviewed, always audited). A stale `version` is refused with `content.order.conflict`.
+ */
+export async function reorderLessons(
+  client: Pick<ApiClient, "put">,
+  anchorKind: AnchorKind,
+  anchorId: string,
+  input: { itemIds: readonly string[]; version: string },
+): Promise<LessonOrder> {
+  return parseLessonOrder(
+    await client.put<unknown>(lessonsPath(CONTENT_PATHS.lessonsOrder, anchorKind, anchorId), {
+      itemIds: [...input.itemIds],
       version: input.version,
     }),
   );

@@ -43,6 +43,7 @@ internal sealed class CreateTextNoteRequestValidator : AbstractValidator<CreateT
         RuleFor(request => request.Translations).Must(ContentRules.AreDistinct);
         RuleForEach(request => request.Translations).SetValidator(new TextNoteTranslationInputValidator(settings))
             .When(request => ContentRules.AreDistinct(request.Translations));
+        RuleFor(request => request.Kind).Must(kind => ContentWorkflowPolicy.TryParseKind(kind, out _)).When(request => request.Kind is not null);
     }
 }
 
@@ -54,6 +55,20 @@ internal sealed class SaveTextNoteDraftRequestValidator : AbstractValidator<Save
         RuleFor(request => request.Translations).Must(ContentRules.AreDistinct);
         RuleForEach(request => request.Translations).SetValidator(new TextNoteTranslationInputValidator(settings))
             .When(request => ContentRules.AreDistinct(request.Translations));
+        RuleFor(request => request.Kind).Must(kind => ContentWorkflowPolicy.TryParseKind(kind, out _)).When(request => request.Kind is not null);
+    }
+}
+
+/// <summary>L2.1: 1–200 distinct, non-empty item ids and a well-formed order token.</summary>
+internal sealed class ReorderContentLessonsRequestValidator : AbstractValidator<ReorderContentLessonsRequest>
+{
+    public ReorderContentLessonsRequestValidator()
+    {
+        RuleFor(request => request.Version).Must(ContentOrderToken.IsValid);
+        RuleFor(request => request.ItemIds)
+            .Must(ids => ids is { Count: > 0 and <= ContentOrderToken.MaxItems }
+                && ids.All(id => id != Guid.Empty)
+                && ids.Distinct().Count() == ids.Count);
     }
 }
 
@@ -137,6 +152,11 @@ internal sealed class ContentItemListRequestValidator : AbstractValidator<Conten
         RuleFor(request => request.AnchorKind).Must(kind => ContentWorkflowPolicy.TryParseAnchorKind(kind, out _));
         RuleFor(request => request.ContentType).Must(type => ContentWorkflowPolicy.TryParseContentType(type, out _))
             .When(request => request.ContentType is not null);
+        // L2.1: a kind filter names a lesson kind and lists lessons only (with no type, or the TextNote type).
+        RuleFor(request => request.Kind).Must(kind => ContentWorkflowPolicy.TryParseKind(kind, out _))
+            .When(request => request.Kind is not null);
+        RuleFor(request => request.ContentType).Equal(nameof(ContentType.TextNote))
+            .When(request => request.Kind is not null && request.ContentType is not null);
         RuleFor(request => request.AnchorId).NotNull().NotEqual(Guid.Empty);
         RuleFor(request => request.Page).InclusiveBetween(1, PagingLimits.MaxPage);
         RuleFor(request => request.PageSize).InclusiveBetween(1, PagingLimits.MaxPageSize);

@@ -6,7 +6,8 @@ namespace LearningPlatform.Contracts.Content;
 // strings: anchorKind Class | Subject | Chapter | Topic | Subtopic; contentType TextNote | McqQuestion (L4) | CqQuestion (L6.2); status Active | Archived;
 // state Draft | Submitted | Retracted | RevisionRequested | Published | Superseded | Withdrawn | Archived; decision kind
 // Approved | RevisionRequested | Restored; withdrawal category FactualError | Inappropriate | Copyright | Other.
-// Versions (concurrency tokens) are opaque strings.
+// Versions (concurrency tokens) are opaque strings. L2.1 lesson kind (TextNote versions only): Note | Overview |
+// LearningObjectives | Explanation | Definition | Formula | FormulaSheet | Example | Application | CommonMistakes | StepByStep.
 // Request bodies accept exactly their declared fields: an unknown JSON field (for example an item, version or author id,
 // which come only from the route and the session) makes the body unreadable, i.e. 400 validation.failed.
 
@@ -16,13 +17,26 @@ namespace LearningPlatform.Contracts.Content;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TextNoteTranslationInput(string LanguageCode, string Title, string Body);
 
-/// <summary>A new TextNote item with its first Draft version (version 1), anchored to an L1 node.</summary>
+/// <summary>
+/// A new TextNote item with its first Draft version (version 1), anchored to an L1 node. <c>Kind</c> (L2.1): the
+/// lesson kind; <c>Note</c> when omitted.
+/// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record CreateTextNoteRequest(string AnchorKind, Guid AnchorId, IReadOnlyList<TextNoteTranslationInput> Translations);
+public sealed record CreateTextNoteRequest(string AnchorKind, Guid AnchorId, IReadOnlyList<TextNoteTranslationInput> Translations, string? Kind = null);
 
-/// <summary>Replaces the translations of a Draft (every language not listed is removed). <c>Version</c> is the version's.</summary>
+/// <summary>
+/// Replaces the translations of a Draft (every language not listed is removed). <c>Version</c> is the version's.
+/// <c>Kind</c> (L2.1): the Draft's new lesson kind; unchanged when omitted.
+/// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SaveTextNoteDraftRequest(string Version, IReadOnlyList<TextNoteTranslationInput> Translations);
+public sealed record SaveTextNoteDraftRequest(string Version, IReadOnlyList<TextNoteTranslationInput> Translations, string? Kind = null);
+
+/// <summary>
+/// L2.1: the new order of an anchor's lessons: every lesson the caller sees in <c>GET …/lessons</c>, each exactly once,
+/// first to last. <c>Version</c> is the order token of that list.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ReorderContentLessonsRequest(IReadOnlyList<Guid> ItemIds, string Version);
 
 /// <summary>A new Draft version copied from an existing version of the same item. <c>Version</c> is the item's.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -55,12 +69,17 @@ public sealed record ArchiveContentItemRequest(string Version);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SetContentPreviewRequest([property: JsonRequired] bool Preview, string Version);
 
-/// <summary>The items of one anchor, newest first; optionally of one content type only (<c>TextNote</c>, <c>McqQuestion</c> or <c>CqQuestion</c>).</summary>
+/// <summary>
+/// The items of one anchor, newest first; optionally of one content type only (<c>TextNote</c>, <c>McqQuestion</c> or
+/// <c>CqQuestion</c>), or (L2.1) only lessons of one kind (their shown version's kind).
+/// </summary>
 public sealed record ContentItemListRequest
 {
     public string? AnchorKind { get; set; }
 
     public string? ContentType { get; set; }
+
+    public string? Kind { get; set; }
 
     public Guid? AnchorId { get; set; }
 
@@ -71,7 +90,11 @@ public sealed record ContentItemListRequest
 
 // ---- Responses ----
 
-/// <summary>An item in a list: its anchor, status and the title shown for it (its published or latest visible version).</summary>
+/// <summary>
+/// An item in a list: its anchor, status and the title shown for it (its published or latest visible version).
+/// L2.1: <c>Kind</c> is that version's lesson kind (<c>null</c> for a question); <c>SortOrder</c> its position among the
+/// anchor's items.
+/// </summary>
 public sealed record ContentItemSummaryResponse(
     Guid Id,
     string ContentType,
@@ -84,7 +107,9 @@ public sealed record ContentItemSummaryResponse(
     string? Title,
     string? TitleLanguage,
     DateTimeOffset CreatedAt,
-    string Version);
+    string Version,
+    string? Kind = null,
+    int SortOrder = 0);
 
 /// <summary>One item with the versions and decisions the caller may see (read-access rules, C0 §6).</summary>
 public sealed record ContentItemDetailResponse(
@@ -120,7 +145,18 @@ public sealed record ContentVersionResponse(
     string Version,
     IReadOnlyList<ContentAssetResponse> Assets,
     McqQuestionResponse? Question = null,
-    CqQuestionResponse? CqQuestion = null);
+    CqQuestionResponse? CqQuestion = null,
+    string? Kind = null);
+
+/// <summary>
+/// L2.1: the lessons (Active TextNote items) of one anchor that the caller may see, first to last, and the order token
+/// a reorder must send back.
+/// </summary>
+public sealed record ContentLessonOrderResponse(
+    string AnchorKind,
+    Guid AnchorId,
+    IReadOnlyList<ContentItemSummaryResponse> Items,
+    string Version);
 
 public sealed record TextNoteTranslationResponse(string LanguageCode, string Title, string Body);
 

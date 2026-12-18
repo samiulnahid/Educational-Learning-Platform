@@ -29,7 +29,8 @@ public sealed class ContentItemHandlers(
 {
     /// <summary>
     /// A TextNote item with its first Draft version, anchored to an existing (not deleted) L1 node or a Class in the
-    /// caller's class scope. The anchor need not be published yet: publishing checks it (G8).
+    /// caller's class scope. The anchor need not be published yet: publishing checks it (G8). L2.1: the version has the
+    /// requested lesson kind (<c>Note</c> by default) and the item goes after the anchor's last item.
     /// </summary>
     public async Task<Result<ContentItemDetailResponse>> CreateTextNoteAsync(CreateTextNoteRequest request, CancellationToken cancellationToken = default)
     {
@@ -43,6 +44,7 @@ public sealed class ContentItemHandlers(
         }
 
         var translations = ContentTranslations.Normalize(request.Translations);
+        var kind = ContentWorkflowPolicy.TryParseKind(request.Kind, out var requested) ? requested : TextNoteKind.Note;
         var created = await transactions.ExecuteWithOutcomeAsync<Result<Guid>>(async token =>
         {
             // Class lock first (G8), then the anchor again on committed state.
@@ -55,12 +57,15 @@ public sealed class ContentItemHandlers(
 
             var now = timeProvider.GetUtcNow();
             var item = new NewContentItem(Guid.CreateVersion7(), location.ClassId, anchorKind, request.AnchorId, ContentType.TextNote, access.UserId, now);
-            var version = new NewContentVersion(Guid.CreateVersion7(), item.Id, 1, access.UserId, null, now);
+            var version = new NewContentVersion(Guid.CreateVersion7(), item.Id, 1, access.UserId, null, now, kind);
             await items.InsertItemAsync(item, token);
             await items.InsertVersionAsync(version, token);
             await items.ReplaceTranslationsAsync(version.Id, translations, now, token);
             auditLog.Record(ContentAudit.Item(ContentAuditEvents.ItemCreated, item.AsRow(), access.Role,
-                new Dictionary<string, object?> { ["versionId"] = version.Id, ["languages"] = ContentAudit.Languages(translations) }));
+                new Dictionary<string, object?>
+                {
+                    ["versionId"] = version.Id, ["languages"] = ContentAudit.Languages(translations), ["kind"] = kind.ToString(),
+                }));
             return TransactionOutcome<Result<Guid>>.Commit(item.Id);
         }, cancellationToken);
         return created.IsFailure ? created.Error! : await reads.DetailAsync(created.Value, cancellationToken);
@@ -190,7 +195,8 @@ public sealed class ContentItemHandlers(
         }
 
         ContentType? contentType = ContentWorkflowPolicy.TryParseContentType(request.ContentType, out var parsed) ? parsed : null;
-        return await reads.ListAsync(anchorKind, request.AnchorId!.Value, contentType, request.Page, request.PageSize, cancellationToken);
+        TextNoteKind? kind = ContentWorkflowPolicy.TryParseKind(request.Kind, out var parsedKind) ? parsedKind : null;
+        return await reads.ListAsync(anchorKind, request.AnchorId!.Value, contentType, kind, request.Page, request.PageSize, cancellationToken);
     }
 
     /// <summary>One version of an item with its full text (any content permission; class scope; read rules).</summary>
@@ -277,7 +283,8 @@ public sealed class ContentItemReads(
             questionsOf.GetValueOrDefault(version.Id),
             cqQuestionsOf.GetValueOrDefault(version.Id))).ToArray();
         var titled = Title(visible.Select(version => (version.Id, version.State,
-            titles[version.Id].Select(title => new TextNoteContent(title.LanguageCode, title.Title, string.Empty)).ToArray() as IReadOnlyList<TextNoteContent>)),
+            titles[version.Id].Select(title => new TextNoteContent(title.LanguageCode, title.Title, string.Empty)).ToArray() as IReadOnlyList<TextNoteContent>,
+            version.Kind)),
             detail.Item.PublishedVersionId, languages);
         return new ContentItemDetailResponse(Summary(detail.Item, titled), versions);
     }
@@ -340,7 +347,8 @@ public sealed class ContentItemReads(
             ContentVersionToken.Format(version.Version),
             files.Select(ContentAssetHandlers.ToResponse).ToArray(),
             question is null ? null : ToResponse(question),
-            cqQuestion is null ? null : ToResponse(cqQuestion));
+            cqQuestion is null ? null : ToResponse(cqQuestion),
+            version.Kind?.ToString());
 
     internal static McqQuestionResponse ToResponse(QuestionContent question) =>
         new(
@@ -362,30 +370,44 @@ public sealed class ContentItemReads(
         texts.Select(text => new QuestionTextResponse(text.LanguageCode, text.Text)).ToArray();
 
     public async Task<PagedResponse<ContentItemSummaryResponse>> ListAsync(
-        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, int page, int pageSize, CancellationToken cancellationToken = default)
+        ContentAnchorKind anchorKind, Guid anchorId, ContentType? contentType, TextNoteKind? kind, int page, int pageSize, CancellationToken cancellationToken = default)
     {
+        var (rows, total) = await queries.ListItemsAsync(anchorKind, anchorId, contentType, kind, access.Viewer, page, pageSize, cancellationToken);
+        return new PagedResponse<ContentItemSummaryResponse>(await SummariesAsync(rows, cancellationToken), page, pageSize, total);
+    }
+
+    /// <summary>
+    /// The summaries of listed items for the caller: the title and kind of each item's shown version (the read rules are
+    /// applied again here, so a query bug cannot widen access).
+    /// </summary>
+    public async Task<ContentItemSummaryResponse[]> SummariesAsync(IReadOnlyList<ContentItemListRow> rows, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
         var viewer = access.Viewer;
-        var (rows, total) = await queries.ListItemsAsync(anchorKind, anchorId, contentType, viewer, page, pageSize, cancellationToken);
         var languages = await LanguagesAsync(cancellationToken);
-        var pageItems = rows
+        return rows
             .Select(row => Summary(row.Item, Title(
                 row.Versions
-                    // The query applied the same rules; checked again here so a query bug cannot widen access.
                     .Where(version => ContentWorkflowPolicy.CanSee(version.State, version.WasSubmitted, version.AuthorId, viewer))
-                    .Select(version => (version.Id, version.State, version.Translations)),
+                    .Select(version => (version.Id, version.State, version.Translations, version.Kind)),
                 row.Item.PublishedVersionId,
                 languages)))
             .ToArray();
-        return new PagedResponse<ContentItemSummaryResponse>(pageItems, page, pageSize, total);
     }
 
-    private static ContentItemSummaryResponse Summary(ContentItem item, (string? Title, string? Language) title) =>
+    private static ContentItemSummaryResponse Summary(ContentItem item, (string? Title, string? Language, TextNoteKind? Kind) title) =>
         new(item.Id, item.ContentType.ToString(), item.AnchorKind.ToString(), item.AnchorId, item.ClassId, item.Status.ToString(),
-            item.PublishedVersionId, item.IsPreview, title.Title, title.Language, item.CreatedAt, ContentVersionToken.Format(item.Version));
+            item.PublishedVersionId, item.IsPreview, title.Title, title.Language, item.CreatedAt, ContentVersionToken.Format(item.Version),
+            title.Kind?.ToString(), item.SortOrder);
 
-    /// <summary>The title of the published version, else of the newest visible version, in the first available language.</summary>
-    private static (string? Title, string? Language) Title(
-        IEnumerable<(Guid Id, ContentVersionState State, IReadOnlyList<TextNoteContent> Translations)> versions, Guid? publishedVersionId, IReadOnlyList<string> languages)
+    /// <summary>
+    /// The title of the published version, else of the newest visible version, in the first available language, and
+    /// that version's lesson kind (L2.1).
+    /// </summary>
+    private static (string? Title, string? Language, TextNoteKind? Kind) Title(
+        IEnumerable<(Guid Id, ContentVersionState State, IReadOnlyList<TextNoteContent> Translations, TextNoteKind? Kind)> versions,
+        Guid? publishedVersionId,
+        IReadOnlyList<string> languages)
     {
         var ordered = versions.ToArray();
         var chosen = ordered.FirstOrDefault(version => version.Id == publishedVersionId);
@@ -396,12 +418,12 @@ public sealed class ContentItemReads(
 
         if (chosen.Translations is not { Count: > 0 } texts)
         {
-            return (null, null);
+            return (null, null, chosen.Kind);
         }
 
         var text = languages.Select(language => texts.FirstOrDefault(candidate => candidate.LanguageCode == language)).FirstOrDefault(candidate => candidate is not null)
             ?? texts.OrderBy(candidate => candidate.LanguageCode, StringComparer.Ordinal).First();
-        return (text.Title, text.LanguageCode);
+        return (text.Title, text.LanguageCode, chosen.Kind);
     }
 
     private async Task<IReadOnlyList<string>> LanguagesAsync(CancellationToken cancellationToken)

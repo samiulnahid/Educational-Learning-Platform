@@ -1836,6 +1836,10 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("published_version_id");
 
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -1940,6 +1944,11 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ItemId")
                         .HasColumnType("uuid")
                         .HasColumnName("item_id");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
 
                     b.Property<int>("Number")
                         .HasColumnType("integer")
@@ -2056,6 +2065,8 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     b.ToTable("versions", "content", t =>
                         {
                             t.HasCheckConstraint("ck_versions_decision_kinds", "approval_kind = 'Approved' AND revision_kind = 'RevisionRequested' AND restore_kind = 'Restored'");
+
+                            t.HasCheckConstraint("ck_versions_kind", "kind IS NULL OR kind IN ('Note', 'Overview', 'LearningObjectives', 'Explanation', 'Definition', 'Formula', 'FormulaSheet', 'Example', 'Application', 'CommonMistakes', 'StepByStep')");
 
                             t.HasCheckConstraint("ck_versions_number", "number >= 1");
 

@@ -3,6 +3,8 @@ using LearningPlatform.Application.Academic;
 using LearningPlatform.Application.Academic.StudentBrowsing;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Results;
+using LearningPlatform.Application.Common.Storage;
+using LearningPlatform.Application.Content.Assets;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Application.Subscription;
 using LearningPlatform.Contracts.Common;
@@ -19,6 +21,8 @@ namespace LearningPlatform.Application.Content.Student;
 /// or any other item. Everything outside the approved classes, unpublished, archived or below a hidden anchor is
 /// answered as not found; an in-scope item without an entitlement or a preview is <c>403
 /// content.subscription_required</c> with nothing of its text (OB-7 (a)). Never a draft, history, review data or author.
+/// L2.1: lessons come in the authors' order with their kind; the files of the published version are listed and
+/// served only with <c>Subscribed</c> access (both checks), never for a preview (OB-7) and never another version's.
 /// </summary>
 public sealed class StudentContentHandlers(
     StudentClassScope studentScope,
@@ -26,13 +30,15 @@ public sealed class StudentContentHandlers(
     IAcademicAnchors anchors,
     IContentReadQueries queries,
     ISubscriptionEntitlements entitlements,
-    ILocalizationSettingsReader localization)
+    ILocalizationSettingsReader localization,
+    IContentAssetRepository assets,
+    IFileStore store)
 {
     public const string AccessPreview = "Preview";
     public const string AccessSubscribed = "Subscribed";
     public const string AccessLocked = "Locked";
 
-    /// <summary>The published items of one visible anchor of an approved class, oldest first, each with its access.</summary>
+    /// <summary>The published items of one visible anchor of an approved class, in the authors' order, each with its access and kind.</summary>
     public async Task<Result<PagedResponse<StudentContentItemResponse>>> ListAsync(StudentContentListRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -66,7 +72,8 @@ public sealed class StudentContentHandlers(
                     row.AnchorKind.ToString(),
                     row.AnchorId,
                     AccessOf(subscribed, row.IsPreview),
-                    new StudentContentTitleResponse(title.Text, title.Language, title.Language != languages.Interface));
+                    new StudentContentTitleResponse(title.Text, title.Language, title.Language != languages.Interface),
+                    row.Kind.ToString());
             }).ToArray(),
             request.Page,
             request.PageSize,
@@ -76,7 +83,7 @@ public sealed class StudentContentHandlers(
     /// <summary>
     /// The published text of one item, in the language shown, when the Student may read it (a preview, or covered by an
     /// entitlement). Not visible or outside the approved classes: <c>404 content.item.not_found</c>; locked: <c>403
-    /// content.subscription_required</c>.
+    /// content.subscription_required</c>. With <c>Subscribed</c> access only, the published version's file metadata.
     /// </summary>
     public async Task<Result<StudentContentItemDetailResponse>> GetAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
@@ -100,6 +107,10 @@ public sealed class StudentContentHandlers(
         var languages = await LanguagesAsync(cancellationToken);
         var chosen = Choose(published.Translations.Select(text => (text.LanguageCode, text.Title)).ToArray(), languages);
         var text = published.Translations.First(candidate => candidate.LanguageCode == chosen.Language);
+        // OB-7 (b): a preview opens the text only; files need the entitlement too. Only the published version's files.
+        var files = access == AccessSubscribed
+            ? (await assets.ListForVersionsAsync([published.VersionId], cancellationToken)).Select(ToFile).ToArray()
+            : [];
         return new StudentContentItemDetailResponse(
             published.ItemId,
             published.ContentType.ToString(),
@@ -111,8 +122,53 @@ public sealed class StudentContentHandlers(
             text.Body,
             text.LanguageCode,
             text.LanguageCode != languages.Interface,
-            published.PublishedAt);
+            published.PublishedAt,
+            published.Kind.ToString(),
+            files);
     }
+
+    /// <summary>
+    /// L2.1: opens one file of a lesson's published version for streaming (the caller disposes the stream), in the order
+    /// of the reads: the lesson visible in an approved class (else <c>404 content.item.not_found</c>), then an active
+    /// entitlement (else <c>403 content.subscription_required</c>, for a preview too: OB-7), then a file of the published
+    /// version (else <c>404 content.asset.not_found</c>; never a file of another version). <c>503</c> when storage is down.
+    /// </summary>
+    public async Task<Result<ContentAssetDownload>> OpenFileAsync(Guid itemId, Guid assetId, CancellationToken cancellationToken = default)
+    {
+        var approved = await studentScope.GetApprovedClassIdsAsync(cancellationToken);
+        if (approved.Count == 0
+            || await queries.GetVisiblePublishedAsync(itemId, cancellationToken) is not { } published
+            || !approved.Contains(published.ClassId))
+        {
+            return ContentErrors.ItemNotFound;
+        }
+
+        if (!await entitlements.HasActiveEntitlementAsync(StudentId, published.ClassId, cancellationToken))
+        {
+            return ContentErrors.SubscriptionRequired;
+        }
+
+        if (await assets.FindAsync(published.VersionId, assetId, cancellationToken) is not { } asset)
+        {
+            return ContentErrors.AssetNotFound;
+        }
+
+        Stream? stream;
+        try
+        {
+            stream = await store.OpenReadAsync(asset.StorageKey, cancellationToken);
+        }
+        catch (FileStoreUnavailableException)
+        {
+            return ContentErrors.AssetStorageUnavailable;
+        }
+
+        // A recorded file whose object is missing is an integrity failure (the store logs it); it is never served.
+        return stream is null ? ContentErrors.AssetNotFound : new ContentAssetDownload(asset, stream);
+    }
+
+    /// <summary>A file as a Student sees it: no digest, storage key, uploader or version.</summary>
+    private static StudentContentFileResponse ToFile(ContentAssetRow asset) => new(asset.Id, asset.Kind.ToString(), asset.FileName, asset.SizeBytes);
 
     /// <summary>An entitlement covers everything of the class; otherwise only a preview is readable.</summary>
     internal static string AccessOf(bool subscribed, bool isPreview) =>

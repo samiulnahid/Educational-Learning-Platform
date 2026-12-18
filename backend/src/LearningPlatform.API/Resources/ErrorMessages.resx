@@ -829,4 +829,16 @@
   <data name="assessment.test.already_released.detail" xml:space="preserve">
     <value>The test's results are already released.</value>
   </data>
+  <data name="content.order.conflict.title" xml:space="preserve">
+    <value>Order changed</value>
+  </data>
+  <data name="content.order.conflict.detail" xml:space="preserve">
+    <value>The order of these lessons was changed by someone else, or a lesson was added or removed. Reload it and try again.</value>
+  </data>
+  <data name="content.order.items_mismatch.title" xml:space="preserve">
+    <value>Order incomplete</value>
+  </data>
+  <data name="content.order.items_mismatch.detail" xml:space="preserve">
+    <value>The new order must list every lesson of this academic item exactly once, and nothing else.</value>
+  </data>
 </root>

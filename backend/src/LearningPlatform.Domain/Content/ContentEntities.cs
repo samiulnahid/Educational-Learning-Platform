@@ -40,6 +40,12 @@ public sealed class ContentItem
     /// </summary>
     public bool IsPreview { get; private set; }
 
+    /// <summary>
+    /// L2.1: the item's position among the items of its anchor (ascending; ties by creation). Set by the database on
+    /// insert (after the anchor's last item) and changed only by an audited reorder (owner decision B).
+    /// </summary>
+    public int SortOrder { get; private set; }
+
     public Guid CreatedBy { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -80,6 +86,12 @@ public sealed class ContentVersion
     public Guid AuthorId { get; private set; }
 
     public Guid? SourceVersionId { get; private set; }
+
+    /// <summary>
+    /// L2.1: the kind of a TextNote version (always set for a TextNote, never for a question). Changes only while
+    /// the version is a Draft; a new version starts with its source's kind (the database enforces all three).
+    /// </summary>
+    public TextNoteKind? Kind { get; private set; }
 
     /// <summary>The platform default language required when the version was submitted (C1 snapshot).</summary>
     public string? RequiredLanguageCode { get; private set; }

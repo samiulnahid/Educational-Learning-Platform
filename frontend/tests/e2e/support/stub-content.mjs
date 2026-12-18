@@ -10,6 +10,11 @@
 // L6.2: CQs likewise (`contentType: "CqQuestion"`, `cqQuestion` on each version, /api/v1/content/cq-questions, 1–10
 // sub-questions of 1–20 marks, a prompt and a model answer per sub-question in the default language at submit; no
 // duplicate warning, preview or files). Never in a Student response.
+// L2.1: a TextNote version has a kind (inherited by a new version, changed only in a Draft); items have a position per
+// anchor; GET/PUT /api/v1/content/anchors/{kind}/{id}/lessons[/order] read and reorder the lessons (any content
+// permission reads; content.author reorders with the order token; 409 content.order.conflict when stale, 422
+// content.order.items_mismatch unless every listed lesson is named once). Students see kinds, the authors' order and,
+// with an entitlement (test-only `entitled` seed flag), the published version's files.
 // Not production code.
 
 import { createHash, randomUUID } from "node:crypto";
@@ -19,6 +24,20 @@ const PATH =
 const QUESTION_PATH =
   /^\/api\/v1\/content\/questions(?:\/([^/]+)\/(?:versions\/([^/]+)|(duplicates)))?$/;
 const CQ_PATH = /^\/api\/v1\/content\/cq-questions(?:\/([^/]+)\/versions\/([^/]+))?$/;
+const LESSONS_PATH = /^\/api\/v1\/content\/anchors\/([^/]+)\/([^/]+)\/lessons(\/order)?$/;
+const LESSON_KINDS = [
+  "Note",
+  "Overview",
+  "LearningObjectives",
+  "Explanation",
+  "Definition",
+  "Formula",
+  "FormulaSheet",
+  "Example",
+  "Application",
+  "CommonMistakes",
+  "StepByStep",
+];
 const KINDS = ["Class", "Subject", "Chapter", "Topic", "Subtopic"];
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
 const CATEGORIES = ["FactualError", "Inappropriate", "Copyright", "Other"];
@@ -89,7 +108,10 @@ export function createContentStub({
   };
 
   const isPath = (pathname) =>
-    PATH.test(pathname) || QUESTION_PATH.test(pathname) || CQ_PATH.test(pathname);
+    PATH.test(pathname) ||
+    QUESTION_PATH.test(pathname) ||
+    CQ_PATH.test(pathname) ||
+    LESSONS_PATH.test(pathname);
 
   const invalid = (res, field) =>
     send(res, 400, {
@@ -152,6 +174,8 @@ export function createContentStub({
         titleLanguage: text?.languageCode ?? null,
         createdAt: item.createdAt,
         version: item.token,
+        kind: titled?.kind ?? null,
+        sortOrder: item.sortOrder ?? 0,
       },
       versions: versions.map((version) => versionResponse(version, carriesText(version))),
     };
@@ -337,6 +361,7 @@ export function createContentStub({
       translations,
       decisions: [],
       assets: [],
+      kind: null,
       token: token(),
     };
     item.versions.push(version);
@@ -356,6 +381,8 @@ export function createContentStub({
     };
     const content = state(user.world);
     const now = new Date().toISOString();
+    const lessonsPath = LESSONS_PATH.exec(url.pathname);
+    if (lessonsPath) return lessons(req, res, cookies, { lessonsPath, content, has, viewer });
     const cqPath = CQ_PATH.exec(url.pathname);
     if (cqPath) return cqQuestions(req, res, cookies, { cqPath, content, viewer, has, user, now });
     const questionPath = QUESTION_PATH.exec(url.pathname);
@@ -392,6 +419,10 @@ export function createContentStub({
             return !contentType || (item.contentType ?? "TextNote") === contentType;
           })
           .filter((item) => item.versions.some((version) => visible(version, viewer)))
+          .filter((item) => {
+            const kind = url.searchParams.get("kind");
+            return !kind || detail(item, viewer).item.kind === kind;
+          })
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         const items = all
           .slice((page - 1) * pageSize, page * pageSize)
@@ -427,6 +458,8 @@ export function createContentStub({
       const translations = translationsOf(body);
       if (!KINDS.includes(body?.anchorKind) || !body?.anchorId || !translations)
         return invalid(res, "translations");
+      if (body?.kind !== undefined && !LESSON_KINDS.includes(body.kind))
+        return invalid(res, "kind");
       const item = {
         id: randomUUID(),
         anchorKind: body.anchorKind,
@@ -439,8 +472,9 @@ export function createContentStub({
         createdAt: now,
         token: token(),
         versions: [],
+        sortOrder: nextSortOrder(content, body.anchorKind, body.anchorId),
       };
-      newVersion(item, user.id, translations);
+      newVersion(item, user.id, translations).kind = body.kind ?? "Note";
       content.items.set(item.id, item);
       return send(res, 201, detail(item, viewer));
     }
@@ -503,6 +537,7 @@ export function createContentStub({
         source.translations.map((translation) => ({ ...translation })),
         source.id,
       );
+      copy.kind = source.kind ?? null;
       copy.question = copyQuestion(source.question);
       copy.cqQuestion = copyCq(source.cqQuestion);
       copy.assets = source.assets.map((asset) => ({
@@ -555,7 +590,10 @@ export function createContentStub({
         if (version.state !== "Draft") return problem(res, 422, "content.version.not_editable");
         const translations = translationsOf(body);
         if (!translations) return invalid(res, "translations");
+        if (body?.kind !== undefined && !LESSON_KINDS.includes(body.kind))
+          return invalid(res, "kind");
         version.translations = translations;
+        if (body?.kind) version.kind = body.kind;
         break;
       }
       case "submit":
@@ -850,9 +888,92 @@ export function createContentStub({
    * free preview. `translations`: [{ languageCode, title, body }]. `question` makes it an MCQ question; (L6.3)
    * `cqQuestion` ({ difficulty?, parts: [{ marks, prompts, modelAnswers, markingGuides }] }) a CQ. Returns the item id.
    */
+  const nextSortOrder = (content, anchorKind, anchorId) =>
+    [...content.items.values()]
+      .filter((item) => item.anchorKind === anchorKind && item.anchorId === anchorId)
+      .reduce((max, item) => Math.max(max, item.sortOrder ?? 0), 0) + 1;
+
+  const byPosition = (a, b) =>
+    (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+    a.createdAt.localeCompare(b.createdAt) ||
+    a.id.localeCompare(b.id);
+
+  /** L2.1: the order token: a hash of the visible lessons' ids and positions, in order. */
+  const orderToken = (list) =>
+    createHash("sha256")
+      .update(list.map((item) => `${item.id}:${item.sortOrder ?? 0}`).join(","))
+      .digest("hex")
+      .slice(0, 32);
+
+  /** L2.1: the lessons of an anchor and their order (the real API also locks, scopes and audits). */
+  async function lessons(req, res, cookies, { lessonsPath, content, has, viewer }) {
+    const [, anchorKind, anchorId, order] = lessonsPath;
+    if (!KINDS.includes(anchorKind)) return problem(res, 404, "content.anchor.not_found");
+    const visibleLessons = () =>
+      [...content.items.values()]
+        .filter(
+          (item) =>
+            item.anchorKind === anchorKind &&
+            item.anchorId === decodeURIComponent(anchorId) &&
+            item.status === "Active" &&
+            (item.contentType ?? "TextNote") === "TextNote" &&
+            item.versions.some((version) => visible(version, viewer)),
+        )
+        .sort(byPosition);
+    const answer = () => {
+      const list = visibleLessons();
+      return {
+        anchorKind,
+        anchorId: decodeURIComponent(anchorId),
+        items: list.map((item) => detail(item, viewer).item),
+        version: orderToken(list),
+      };
+    };
+    if (req.method === "GET" && !order) {
+      if (![AUTHOR, REVIEW, WITHDRAW, PREVIEW].some(has))
+        return problem(res, 403, "auth.forbidden");
+      return send(res, 200, answer());
+    }
+    if (req.method !== "PUT" || !order) return problem(res, 404, "stub.not_found");
+    if (!verifyStateChange(req, res, cookies)) return;
+    if (!has(AUTHOR)) return problem(res, 403, "auth.forbidden");
+    const body = await readJson(req);
+    const ids = body?.itemIds;
+    if (
+      !Array.isArray(ids) ||
+      ids.length < 1 ||
+      ids.length > 200 ||
+      new Set(ids).size !== ids.length ||
+      !/^[0-9a-f]{32}$/.test(body?.version ?? "")
+    )
+      return invalid(res, "itemIds");
+    const list = visibleLessons();
+    if (orderToken(list) !== body.version) return problem(res, 409, "content.order.conflict");
+    const known = new Set(list.map((item) => item.id));
+    if (ids.length !== list.length || ids.some((id) => !known.has(id)))
+      return problem(res, 422, "content.order.items_mismatch");
+    // Only the listed lessons move, among the positions they already hold.
+    const slots = list.map((item) => item.sortOrder ?? 0);
+    ids.forEach((id, index) => {
+      content.items.get(id).sortOrder = slots[index];
+    });
+    return send(res, 200, answer());
+  }
+
   function seed(
     worldName,
-    { anchorKind, anchorId, classId, translations, isPreview = false, question, cqQuestion },
+    {
+      anchorKind,
+      anchorId,
+      classId,
+      translations,
+      isPreview = false,
+      question,
+      cqQuestion,
+      kind,
+      files,
+      entitled = false,
+    },
   ) {
     const content = state(worldName);
     const now = new Date().toISOString();
@@ -867,10 +988,27 @@ export function createContentStub({
       createdAt: new Date(Date.now() + content.items.size).toISOString(),
       token: token(),
       versions: [],
+      sortOrder: nextSortOrder(content, anchorKind, anchorId),
+      // TEST-ONLY: stands for an active subscription entitlement of the world's Students (milestone D does not exist).
+      entitled,
     };
     if (question) item.contentType = "McqQuestion";
     if (cqQuestion) item.contentType = "CqQuestion";
     const version = newVersion(item, "seed", translations);
+    if (!question && !cqQuestion) version.kind = kind ?? "Note";
+    version.assets = (files ?? []).map((file) => ({
+      id: randomUUID(),
+      versionId: version.id,
+      kind: file.kind ?? "Pdf",
+      fileName: file.fileName,
+      sizeBytes: Buffer.byteLength(file.content ?? "%PDF-1.7 stub"),
+      sha256: createHash("sha256")
+        .update(file.content ?? "%PDF-1.7 stub")
+        .digest("hex"),
+      createdBy: "seed",
+      createdAt: now,
+      bytes: Buffer.from(file.content ?? "%PDF-1.7 stub"),
+    }));
     if (cqQuestion)
       version.cqQuestion = {
         difficulty: cqQuestion.difficulty ?? "Medium",
@@ -922,7 +1060,8 @@ export function createStudentContentStub({
 }) {
   const LIST = "/api/v1/me/content";
   const ITEM = /^\/api\/v1\/me\/content\/items\/([^/]+)$/;
-  const isPath = (pathname) => pathname === LIST || ITEM.test(pathname);
+  const FILE = /^\/api\/v1\/me\/content\/items\/([^/]+)\/files\/([^/]+)$/;
+  const isPath = (pathname) => pathname === LIST || ITEM.test(pathname) || FILE.test(pathname);
 
   const published = (item) =>
     (item.contentType ?? "TextNote") === "TextNote" &&
@@ -944,7 +1083,35 @@ export function createStudentContentStub({
     const approved = approvedClassIdsOf(user);
     const language = String(req.headers["accept-language"] ?? "bn").startsWith("en") ? "en" : "bn";
     const items = [...itemsOf(user.world).values()];
-    const access = (item) => (item.isPreview ? "Preview" : "Locked");
+    const access = (item) => (item.entitled ? "Subscribed" : item.isPreview ? "Preview" : "Locked");
+    const readable = (item) => {
+      const version = item && published(item);
+      return version &&
+        approved.includes(item.classId) &&
+        anchorClassOf(user.world, item.anchorKind, item.anchorId, approved) === item.classId
+        ? version
+        : undefined;
+    };
+
+    // L2.1: a file of the published version, for a Student with an entitlement only (a preview never opens files).
+    const file = FILE.exec(url.pathname);
+    if (file) {
+      const item = items.find((candidate) => candidate.id === decodeURIComponent(file[1]));
+      const version = readable(item);
+      if (!version) return problem(res, 404, "content.item.not_found");
+      if (access(item) !== "Subscribed") return problem(res, 403, "content.subscription_required");
+      const asset = version.assets.find(
+        (candidate) => candidate.id === decodeURIComponent(file[2]),
+      );
+      if (!asset) return problem(res, 404, "content.asset.not_found");
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": `attachment; filename="${asset.fileName}"`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+      });
+      return res.end(asset.bytes);
+    }
 
     const match = ITEM.exec(url.pathname);
     if (match) {
@@ -970,6 +1137,16 @@ export function createStudentContentStub({
         language: text.languageCode,
         isFallback: text.languageCode !== language,
         publishedAt: version.publishedAt,
+        kind: version.kind ?? "Note",
+        files:
+          access(item) === "Subscribed"
+            ? version.assets.map((asset) => ({
+                id: asset.id,
+                type: asset.kind,
+                fileName: asset.fileName,
+                sizeBytes: asset.sizeBytes,
+              }))
+            : [],
       });
     }
 
@@ -995,7 +1172,12 @@ export function createStudentContentStub({
       .filter(
         (item) => item.anchorKind === anchorKind && item.anchorId === anchorId && published(item),
       )
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+      .sort(
+        (a, b) =>
+          (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
+          a.createdAt.localeCompare(b.createdAt) ||
+          a.id.localeCompare(b.id),
+      );
     return send(res, 200, {
       items: all.slice((page - 1) * pageSize, page * pageSize).map((item) => {
         const text = choose(published(item).translations, language);
@@ -1005,6 +1187,7 @@ export function createStudentContentStub({
           anchorKind: item.anchorKind,
           anchorId: item.anchorId,
           access: access(item),
+          kind: published(item).kind ?? "Note",
           text: {
             title: text.title,
             language: text.languageCode,

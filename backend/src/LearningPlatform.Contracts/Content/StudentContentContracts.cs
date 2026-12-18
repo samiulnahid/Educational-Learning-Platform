@@ -2,9 +2,12 @@ namespace LearningPlatform.Contracts.Content;
 
 // C.2 Student content (/api/v1/me/content/...): the published learning content of the signed-in Student's approved
 // classes. Enum-like values are strings: anchorKind Class | Subject | Chapter | Topic | Subtopic; access Preview |
-// Subscribed | Locked. A Student never sees drafts, history, review data or authors, and never a file.
+// Subscribed | Locked; kind (L2.1) Note | Overview | LearningObjectives | Explanation | Definition | Formula | FormulaSheet |
+// Example | Application | CommonMistakes | StepByStep. A Student never sees drafts, history, review data or authors. Files
+// (L2.1) are listed and served only with Subscribed access, and only those of the published version (OB-7: a preview
+// opens the text, never the files).
 
-/// <summary>The published items of one anchor of an approved class, in their creation order.</summary>
+/// <summary>The published items of one anchor of an approved class, in the authors' order (L2.1), then by creation.</summary>
 public sealed record StudentContentListRequest
 {
     public string? AnchorKind { get; set; }
@@ -24,7 +27,8 @@ public sealed record StudentContentTitleResponse(string Title, string Language, 
 
 /// <summary>
 /// One published item in a Student list. <c>Access</c>: <c>Preview</c> (a free preview, readable), <c>Subscribed</c>
-/// (covered by an active subscription, readable) or <c>Locked</c> (a subscription is required; only the title is sent).
+/// (covered by an active subscription, readable) or <c>Locked</c> (a subscription is required; only the title and the
+/// kind are sent).
 /// </summary>
 public sealed record StudentContentItemResponse(
     Guid Id,
@@ -32,9 +36,16 @@ public sealed record StudentContentItemResponse(
     string AnchorKind,
     Guid AnchorId,
     string Access,
-    StudentContentTitleResponse Text);
+    StudentContentTitleResponse Text,
+    string Kind);
 
-/// <summary>The published text of a readable item (a preview or covered by a subscription) in the language shown.</summary>
+/// <summary>L2.1: one file of a lesson's published version (metadata only; the bytes come from the file's own URL).</summary>
+public sealed record StudentContentFileResponse(Guid Id, string Type, string FileName, long SizeBytes);
+
+/// <summary>
+/// The published text of a readable item (a preview or covered by a subscription) in the language shown. <c>Files</c>
+/// (L2.1): the published version's files with <c>Subscribed</c> access; always empty for a <c>Preview</c> (OB-7).
+/// </summary>
 public sealed record StudentContentItemDetailResponse(
     Guid Id,
     string ContentType,
@@ -46,4 +57,6 @@ public sealed record StudentContentItemDetailResponse(
     string Body,
     string Language,
     bool IsFallback,
-    DateTimeOffset? PublishedAt);
+    DateTimeOffset? PublishedAt,
+    string Kind,
+    IReadOnlyList<StudentContentFileResponse> Files);

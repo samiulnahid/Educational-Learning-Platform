@@ -89,6 +89,10 @@ public static class ContentWorkflowPolicy
     public static bool TryParseDifficulty(string? value, out QuestionDifficulty difficulty) =>
         ExactName(value, out difficulty);
 
+    /// <summary>L2.1: a lesson kind, by its exact name.</summary>
+    public static bool TryParseKind(string? value, out TextNoteKind kind) =>
+        ExactName(value, out kind);
+
     /// <summary>Only an exact member name: no numbers, no case or whitespace variants, no comma-combined names.</summary>
     private static bool ExactName<TEnum>(string? value, out TEnum result) where TEnum : struct, Enum
     {
@@ -99,6 +103,28 @@ public static class ContentWorkflowPolicy
 
 /// <summary>Who is reading: the user, whether they are SuperAdmin, and whether they hold <c>content.review</c>.</summary>
 public sealed record ContentViewer(Guid UserId, bool IsSuperAdmin, bool CanReview);
+
+/// <summary>
+/// L2.1: the opaque token of an anchor's lesson order as one caller sees it: a digest of the ordered (item, position)
+/// pairs of the lessons that caller may see. Any reorder, and any lesson added, archived or newly visible, changes it,
+/// so a reorder computed from an older list is refused (<c>409 content.order.conflict</c>).
+/// </summary>
+public static class ContentOrderToken
+{
+    /// <summary>The most lessons one reorder names.</summary>
+    public const int MaxItems = 200;
+
+    public static string Compute(IEnumerable<(Guid ItemId, int SortOrder)> ordered)
+    {
+        ArgumentNullException.ThrowIfNull(ordered);
+        var text = string.Join(';', ordered.Select(entry => string.Create(CultureInfo.InvariantCulture, $"{entry.ItemId:N}:{entry.SortOrder}")));
+        var digest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text));
+        return Convert.ToHexStringLower(digest.AsSpan(0, 16));
+    }
+
+    public static bool IsValid(string? value) =>
+        value is { Length: 32 } && value.All(character => character is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
+}
 
 /// <summary>The opaque version strings of the content API: PostgreSQL's <c>xmin</c> as a decimal number.</summary>
 public static class ContentVersionToken

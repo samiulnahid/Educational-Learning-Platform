@@ -246,8 +246,59 @@ public sealed class ContentRulesTests
         Assert.Equal(codes.Length, codes.Distinct().Count());
 
         var actions = typeof(ContentAuditEvents).GetFields().Select(field => (string)field.GetValue(null)!).Where(value => value.StartsWith("content.", StringComparison.Ordinal)).ToArray();
-        Assert.Equal(15, actions.Length); // 11 C0 actions + 2 OB-61 asset actions + 2 C.2 preview actions
+        Assert.Equal(16, actions.Length); // 11 C0 actions + 2 OB-61 asset actions + 2 C.2 preview actions + 1 L2.1 reorder action
         Assert.All(actions, action => Assert.True(AuditEvent.IsValidAction(action), action));
+    }
+
+    // ---------------------------------------------------------------- L2.1 lesson kinds and order
+
+    [Fact]
+    public void TryParseKind_AcceptsExactlyTheElevenNames()
+    {
+        string[] names = ["Note", "Overview", "LearningObjectives", "Explanation", "Definition", "Formula", "FormulaSheet", "Example", "Application", "CommonMistakes", "StepByStep"];
+        Assert.Equal(names, Enum.GetNames<TextNoteKind>());
+        Assert.All(names, name => Assert.True(ContentWorkflowPolicy.TryParseKind(name, out _), name));
+        foreach (var bad in new[] { null, "", "note", " Note", "0", "1", "Note,Formula", "Poem" })
+        {
+            Assert.False(ContentWorkflowPolicy.TryParseKind(bad, out _), bad);
+        }
+    }
+
+    [Fact]
+    public void ContentOrderToken_IsDeterministic_OrderAndPositionSensitive_And32LowercaseHex()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var token = ContentOrderToken.Compute([(a, 1), (b, 2)]);
+
+        Assert.Matches("^[0-9a-f]{32}$", token);
+        Assert.True(ContentOrderToken.IsValid(token));
+        Assert.Equal(token, ContentOrderToken.Compute([(a, 1), (b, 2)]));
+        Assert.NotEqual(token, ContentOrderToken.Compute([(b, 1), (a, 2)]));
+        Assert.NotEqual(token, ContentOrderToken.Compute([(a, 1), (b, 3)]));
+        Assert.NotEqual(token, ContentOrderToken.Compute([(a, 1)]));
+        Assert.Matches("^[0-9a-f]{32}$", ContentOrderToken.Compute([]));
+        foreach (var bad in new[] { null, "", "123", token.ToUpperInvariant(), token[..31], token + "0", new string('g', 32) })
+        {
+            Assert.False(ContentOrderToken.IsValid(bad), bad);
+        }
+    }
+
+    [Fact]
+    public async Task ReorderValidator_RequiresOneToTwoHundredDistinctIdsAndAValidToken()
+    {
+        var validator = new ReorderContentLessonsRequestValidator();
+        var token = ContentOrderToken.Compute([]);
+        var id = Guid.NewGuid();
+
+        Assert.True((await validator.ValidateAsync(new ReorderContentLessonsRequest([id, Guid.NewGuid()], token))).IsValid);
+        Assert.True((await validator.ValidateAsync(new ReorderContentLessonsRequest(Enumerable.Range(0, 200).Select(_ => Guid.NewGuid()).ToArray(), token))).IsValid);
+        Assert.False((await validator.ValidateAsync(new ReorderContentLessonsRequest([], token))).IsValid);
+        Assert.False((await validator.ValidateAsync(new ReorderContentLessonsRequest(Enumerable.Range(0, 201).Select(_ => Guid.NewGuid()).ToArray(), token))).IsValid);
+        Assert.False((await validator.ValidateAsync(new ReorderContentLessonsRequest([id, id], token))).IsValid);
+        Assert.False((await validator.ValidateAsync(new ReorderContentLessonsRequest([Guid.Empty], token))).IsValid);
+        Assert.False((await validator.ValidateAsync(new ReorderContentLessonsRequest([id], "17"))).IsValid);
+        Assert.False((await validator.ValidateAsync(new ReorderContentLessonsRequest(null!, token))).IsValid);
     }
 
     private static IValidator<CreateTextNoteRequest> CreateValidator() => new CreateTextNoteRequestValidator(new Settings());

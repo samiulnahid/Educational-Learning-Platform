@@ -3080,6 +3080,7 @@ export interface paths {
                 query?: {
                     AnchorKind?: string;
                     ContentType?: string;
+                    Kind?: string;
                     AnchorId?: string;
                     Page?: number;
                     PageSize?: number;
@@ -4281,6 +4282,175 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/anchors/{anchorKind}/{anchorId}/lessons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The lessons of the academic item that the caller may see, first to last, and the order token. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    anchorKind: string;
+                    anchorId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentLessonOrderResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/anchors/{anchorKind}/{anchorId}/lessons/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Puts those lessons in a new order: `itemIds` lists every one of them exactly once (<c>422
+         *     content.order.items_mismatch</c> otherwise) and `version` is the token read with them (<c>409
+         *     content.order.conflict</c> when the order or the set changed since). The same order again changes nothing.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    anchorKind: string;
+                    anchorId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ReorderContentLessonsRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.ReorderContentLessonsRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.ReorderContentLessonsRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentLessonOrderResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6893,6 +7063,84 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/content/items/{itemId}/files/{assetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * L2.1: streams one file of the lesson's published version as an attachment (its stored type; never inline, never
+         *     cached). `404 content.item.not_found` for a lesson that is not visible; `403 content.subscription_required`
+         *     without an active entitlement (a free preview included: OB-7); `404 content.asset.not_found` for anything but
+         *     a file of the published version; `503 content.asset.storage_unavailable` when storage is unavailable.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    assetId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -11782,7 +12030,11 @@ export interface components {
             item: components["schemas"]["LearningPlatform.Contracts.Content.ContentItemSummaryResponse"];
             versions: components["schemas"]["LearningPlatform.Contracts.Content.ContentVersionResponse"][];
         };
-        /** @description An item in a list: its anchor, status and the title shown for it (its published or latest visible version). */
+        /**
+         * @description An item in a list: its anchor, status and the title shown for it (its published or latest visible version).
+         *     L2.1: `Kind` is that version's lesson kind (`null` for a question); `SortOrder` its position among the
+         *     anchor's items.
+         */
         "LearningPlatform.Contracts.Content.ContentItemSummaryResponse": {
             /** Format: uuid */
             id: string;
@@ -11800,6 +12052,20 @@ export interface components {
             titleLanguage?: string | null;
             /** Format: date-time */
             createdAt: string;
+            version: string;
+            kind?: string | null;
+            /** Format: int32 */
+            sortOrder: number;
+        };
+        /**
+         * @description L2.1: the lessons (Active TextNote items) of one anchor that the caller may see, first to last, and the order token
+         *     a reorder must send back.
+         */
+        "LearningPlatform.Contracts.Content.ContentLessonOrderResponse": {
+            anchorKind: string;
+            /** Format: uuid */
+            anchorId: string;
+            items: components["schemas"]["LearningPlatform.Contracts.Content.ContentItemSummaryResponse"][];
             version: string;
         };
         /** @description A lifecycle action on one version (submit, retract, approve and publish, archive). `Version` is the version's. */
@@ -11850,6 +12116,7 @@ export interface components {
             question?: components["schemas"]["LearningPlatform.Contracts.Content.McqQuestionResponse"] | null;
             /** @description The CQ part of a version (admin only: it carries the model answers and marking guides). */
             cqQuestion?: components["schemas"]["LearningPlatform.Contracts.Content.CqQuestionResponse"] | null;
+            kind?: string | null;
         };
         /** @description One sub-question in display position (the list order). */
         "LearningPlatform.Contracts.Content.CqPartInput": {
@@ -11905,12 +12172,16 @@ export interface components {
             options: components["schemas"]["LearningPlatform.Contracts.Content.McqOptionInput"][];
             explanations: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextInput"][];
         };
-        /** @description A new TextNote item with its first Draft version (version 1), anchored to an L1 node. */
+        /**
+         * @description A new TextNote item with its first Draft version (version 1), anchored to an L1 node. `Kind` (L2.1): the
+         *     lesson kind; `Note` when omitted.
+         */
         "LearningPlatform.Contracts.Content.CreateTextNoteRequest": {
             anchorKind: string;
             /** Format: uuid */
             anchorId: string;
             translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
+            kind?: string | null;
         };
         /** @description One answer option in display position (the list order), with its texts; `IsCorrect` marks the key. */
         "LearningPlatform.Contracts.Content.McqOptionInput": {
@@ -11951,6 +12222,14 @@ export interface components {
             languageCode: string;
             text: string;
         };
+        /**
+         * @description L2.1: the new order of an anchor's lessons: every lesson the caller sees in `GET …/lessons`, each exactly once,
+         *     first to last. `Version` is the order token of that list.
+         */
+        "LearningPlatform.Contracts.Content.ReorderContentLessonsRequest": {
+            itemIds: string[];
+            version: string;
+        };
         /** @description Request a revision of a Submitted version, with the reviewer's comment. */
         "LearningPlatform.Contracts.Content.RequestContentRevisionRequest": {
             version: string;
@@ -11978,10 +12257,14 @@ export interface components {
             options: components["schemas"]["LearningPlatform.Contracts.Content.McqOptionInput"][];
             explanations: components["schemas"]["LearningPlatform.Contracts.Content.QuestionTextInput"][];
         };
-        /** @description Replaces the translations of a Draft (every language not listed is removed). `Version` is the version's. */
+        /**
+         * @description Replaces the translations of a Draft (every language not listed is removed). `Version` is the version's.
+         *     `Kind` (L2.1): the Draft's new lesson kind; unchanged when omitted.
+         */
         "LearningPlatform.Contracts.Content.SaveTextNoteDraftRequest": {
             version: string;
             translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
+            kind?: string | null;
         };
         /**
          * @description C.2: sets (`true`) or clears (`false`) the item's free-preview designation. `Version` is the item's.
@@ -11991,7 +12274,19 @@ export interface components {
             preview: boolean;
             version: string;
         };
-        /** @description The published text of a readable item (a preview or covered by a subscription) in the language shown. */
+        /** @description L2.1: one file of a lesson's published version (metadata only; the bytes come from the file's own URL). */
+        "LearningPlatform.Contracts.Content.StudentContentFileResponse": {
+            /** Format: uuid */
+            id: string;
+            type: string;
+            fileName: string;
+            /** Format: int64 */
+            sizeBytes: number;
+        };
+        /**
+         * @description The published text of a readable item (a preview or covered by a subscription) in the language shown. `Files`
+         *     (L2.1): the published version's files with `Subscribed` access; always empty for a `Preview` (OB-7).
+         */
         "LearningPlatform.Contracts.Content.StudentContentItemDetailResponse": {
             /** Format: uuid */
             id: string;
@@ -12008,10 +12303,13 @@ export interface components {
             isFallback: boolean;
             /** Format: date-time */
             publishedAt?: string | null;
+            kind: string;
+            files: components["schemas"]["LearningPlatform.Contracts.Content.StudentContentFileResponse"][];
         };
         /**
          * @description One published item in a Student list. `Access`: `Preview` (a free preview, readable), `Subscribed`
-         *     (covered by an active subscription, readable) or `Locked` (a subscription is required; only the title is sent).
+         *     (covered by an active subscription, readable) or `Locked` (a subscription is required; only the title and the
+         *     kind are sent).
          */
         "LearningPlatform.Contracts.Content.StudentContentItemResponse": {
             /** Format: uuid */
@@ -12022,6 +12320,7 @@ export interface components {
             anchorId: string;
             access: string;
             text: components["schemas"]["LearningPlatform.Contracts.Content.StudentContentTitleResponse"];
+            kind: string;
         };
         /**
          * @description The title of a published item (or its text) in the language shown: the interface language, else the platform
