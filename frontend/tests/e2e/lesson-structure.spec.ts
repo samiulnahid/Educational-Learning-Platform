@@ -165,6 +165,88 @@ test.describe("lesson kinds and order (admin)", () => {
     await expect(page.getByText(c.order.readOnly)).toBeVisible();
     await expect(page.getByRole("button", { name: c.order.moveUp })).toHaveCount(0);
   });
+
+  /** Seeds `count` published lessons on Class 6 (in batches; the stub keeps them in seeding order). */
+  async function seedLessons(world: string, count: number) {
+    for (let start = 0; start < count; start += 25) {
+      const batch = Array.from(
+        { length: Math.min(25, count - start) },
+        (_, offset) => start + offset + 1,
+      );
+      await Promise.all(
+        batch.map((number) =>
+          seedContentItem(world, {
+            anchorKind: "Class",
+            anchorId: CLASS_6,
+            classId: CLASS_6,
+            translations: both(`Lesson ${String(number).padStart(3, "0")}`),
+          }),
+        ),
+      );
+    }
+  }
+
+  /** The over-limit message with its numbers (the integer format prints Western digits in both languages). */
+  const tooMany = (locale: "bn" | "en", count: number) =>
+    catalogs[locale].content.order.tooMany.replace(
+      /\{(\w+), number, integer\}/g,
+      (_, name: string) => String(name === "count" ? count : 200),
+    );
+
+  test("an order of exactly 200 lessons is saved", async ({ page }) => {
+    const c = catalogs.en.content;
+    const world = newWorld();
+    await setRolePermissions(world, "AcademicAdmin", ["content.author"]);
+    await signInAs(page.context(), "AcademicAdmin", { language: "en", world });
+    await seedLessons(world, 200);
+
+    await open(page, `/admin/content/class/${CLASS_6}`);
+    const list = orderList(page, "en");
+    await expect(list.getByRole("listitem")).toHaveCount(200, { timeout: 30_000 });
+    await expect(page.getByTestId("lesson-order-too-many")).toHaveCount(0);
+    // The last lesson one place up, then saved.
+    await list.getByRole("listitem").last().getByRole("button").first().click();
+    const save = page.getByRole("button", { name: c.order.save });
+    await expect(save).toBeEnabled();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" && response.url().includes("/lessons/order"),
+    );
+    await save.click();
+    expect((await saved).status()).toBe(200);
+    await expect(page.getByText(c.order.saved)).toBeVisible();
+  });
+
+  for (const locale of LOCALES) {
+    test(`an order of 201 lessons cannot be saved and says why (${locale})`, async ({ page }) => {
+      const errors = trackBrowserErrors(page);
+      const c = catalogs[locale].content;
+      const world = newWorld();
+      await setRolePermissions(world, "AcademicAdmin", ["content.author"]);
+      await signInAs(page.context(), "AcademicAdmin", { language: locale, world });
+      await seedLessons(world, 201);
+      const reorders: string[] = [];
+      page.on("request", (request) => {
+        if (request.method() === "PUT" && request.url().includes("/lessons/order"))
+          reorders.push(request.url());
+      });
+
+      await open(page, `${locale === "en" ? "" : "/bn"}/admin/content/class/${CLASS_6}`);
+      const list = orderList(page, locale);
+      // Every lesson is listed (nothing is cut short) and the reason is shown.
+      await expect(list.getByRole("listitem")).toHaveCount(201, { timeout: 30_000 });
+      await expect(page.getByTestId("lesson-order-too-many")).toHaveText(tooMany(locale, 201));
+      // A change can be made but not saved, and no request is sent.
+      await list.getByRole("listitem").last().getByRole("button").first().click();
+      await expect(page.getByText(c.order.unsaved)).toBeVisible();
+      const save = page.getByRole("button", { name: c.order.save });
+      await expect(save).toBeDisabled();
+      await save.click({ force: true });
+      await expect(page.getByText(c.order.saved)).toHaveCount(0);
+      expect(reorders).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  }
 });
 
 test.describe("lesson kinds and files (Student)", () => {

@@ -17,12 +17,17 @@ public sealed class LessonStructureMigrationApiFactory : ContainersApiFactory;
 /// functions and no new column; re-applied over content written before it, it numbers each anchor's Active items by
 /// creation (Archived items keep 0), makes every existing lesson version a Note (a published one too, past the version
 /// trigger), leaves question versions without a kind and drops the temporary default; and a rollback is refused while
-/// an authored kind other than Note exists.
+/// an authored kind other than Note or a custom lesson order exists.
 /// </summary>
 public sealed class LessonStructureMigrationTests(LessonStructureMigrationApiFactory factory) : IClassFixture<LessonStructureMigrationApiFactory>
 {
     private const string CqGradingMigration = "20261215063011_Assessment_CqGrading";
     private static readonly Guid Class6 = AcademicReferenceData.ClassId(6);
+    private static readonly Guid Class7 = AcademicReferenceData.ClassId(7);
+
+    private const string Columns =
+        "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'content' AND " +
+        "((table_name = 'items' AND column_name = 'sort_order') OR (table_name = 'versions' AND column_name = 'kind'))";
 
     [Fact]
     public async Task LessonStructure_RollsBack_BackfillsOnReapply_AndRefusesARollbackThatWouldLoseKinds()
@@ -31,13 +36,10 @@ public sealed class LessonStructureMigrationTests(LessonStructureMigrationApiFac
         var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
         var author = (await TestAccounts.CreateAsync(factory)).Id;
         var reviewer = (await TestAccounts.CreateAsync(factory)).Id;
-        const string columns =
-            "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'content' AND " +
-            "((table_name = 'items' AND column_name = 'sort_order') OR (table_name = 'versions' AND column_name = 'kind'))";
 
         await migrator.MigrateAsync(CqGradingMigration);
 
-        Assert.Equal("0", await SingleAsync(columns));
+        Assert.Equal("0", await SingleAsync(Columns));
         Assert.Equal("0", await SingleAsync(
             "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'content' " +
             "AND p.proname IN ('items_before_insert', 'items_before_update', 'versions_before_insert', 'versions_before_update') " +
@@ -73,7 +75,7 @@ public sealed class LessonStructureMigrationTests(LessonStructureMigrationApiFac
 
         await migrator.MigrateAsync();
 
-        Assert.Equal("2", await SingleAsync(columns));
+        Assert.Equal("2", await SingleAsync(Columns));
         Assert.Equal($"{first}:1,{second}:2,{question}:3,{archived}:0", await SingleAsync(
             $"SELECT string_agg(id || ':' || sort_order, ',' ORDER BY sort_order = 0, sort_order) FROM content.items WHERE id IN ('{first}', '{second}', '{question}', '{archived}')"));
         Assert.Equal("Published:Note,Draft:Note,Draft:<null>", await SingleAsync(
@@ -88,15 +90,67 @@ public sealed class LessonStructureMigrationTests(LessonStructureMigrationApiFac
         await ExecuteAsync($"UPDATE content.versions SET kind = 'Example' WHERE id = '{secondVersion}'");
         var refused = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(CqGradingMigration));
         Assert.Equal(PostgresErrorCodes.CheckViolation, refused.SqlState);
-        Assert.Equal("2", await SingleAsync(columns));
+        Assert.Equal("2", await SingleAsync(Columns));
         Assert.Equal("Example", await SingleAsync($"SELECT kind FROM content.versions WHERE id = '{secondVersion}'"));
 
         // With only Notes again, it rolls back and re-applies.
         await ExecuteAsync($"UPDATE content.versions SET kind = 'Note' WHERE id = '{secondVersion}'");
         await migrator.MigrateAsync(CqGradingMigration);
-        Assert.Equal("0", await SingleAsync(columns));
+        Assert.Equal("0", await SingleAsync(Columns));
         await migrator.MigrateAsync();
-        Assert.Equal("2", await SingleAsync(columns));
+        Assert.Equal("2", await SingleAsync(Columns));
+    }
+
+    [Fact]
+    public async Task LessonStructure_RollsBackAfterAnArchiveGap_RefusesARollbackThatWouldLoseACustomOrder_AndReapplies()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
+        var author = (await TestAccounts.CreateAsync(factory)).Id;
+        await migrator.MigrateAsync();
+
+        // Three lessons on one anchor, positioned by the insert trigger in creation order; the middle one archived (a gap).
+        var (first, middle, last) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await ExecuteAsync($"""
+            INSERT INTO content.items (id, class_id, anchor_kind, content_type, status, created_by, created_at)
+            VALUES ('{first}', '{Class7}', 'Class', 'TextNote', 'Active', '{author}', now() - interval '3 minutes');
+            INSERT INTO content.items (id, class_id, anchor_kind, content_type, status, created_by, created_at)
+            VALUES ('{middle}', '{Class7}', 'Class', 'TextNote', 'Active', '{author}', now() - interval '2 minutes');
+            INSERT INTO content.items (id, class_id, anchor_kind, content_type, status, created_by, created_at)
+            VALUES ('{last}', '{Class7}', 'Class', 'TextNote', 'Active', '{author}', now() - interval '1 minute');
+            UPDATE content.items SET status = 'Archived', archived_by = '{author}', archived_at = now() WHERE id = '{middle}';
+            """);
+        var positions = $"SELECT string_agg(id || ':' || sort_order, ',' ORDER BY created_at) FROM content.items WHERE id IN ('{first}', '{middle}', '{last}')";
+        Assert.Equal($"{first}:1,{middle}:2,{last}:3", await SingleAsync(positions));
+
+        // A gap is not a custom order: the rollback is allowed, and re-applying numbers the Active lessons again.
+        await migrator.MigrateAsync(CqGradingMigration);
+        Assert.Equal("0", await SingleAsync(Columns));
+        await migrator.MigrateAsync();
+        Assert.Equal("2", await SingleAsync(Columns));
+        Assert.Equal($"{first}:1,{middle}:0,{last}:2", await SingleAsync(positions));
+
+        // An author's order (the last lesson first) would be lost: the rollback is refused and nothing changes.
+        await ExecuteAsync($"""
+            UPDATE content.items SET sort_order = 2 WHERE id = '{first}';
+            UPDATE content.items SET sort_order = 1 WHERE id = '{last}';
+            """);
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(CqGradingMigration));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, refused.SqlState);
+        Assert.Contains("custom lesson order", refused.MessageText, StringComparison.Ordinal);
+        Assert.Equal("2", await SingleAsync(Columns));
+        Assert.Equal($"{first}:2,{middle}:0,{last}:1", await SingleAsync(positions));
+
+        // Back in creation order, it rolls back and re-applies.
+        await ExecuteAsync($"""
+            UPDATE content.items SET sort_order = 1 WHERE id = '{first}';
+            UPDATE content.items SET sort_order = 2 WHERE id = '{last}';
+            """);
+        await migrator.MigrateAsync(CqGradingMigration);
+        Assert.Equal("0", await SingleAsync(Columns));
+        await migrator.MigrateAsync();
+        Assert.Equal("2", await SingleAsync(Columns));
+        Assert.Equal($"{first}:1,{middle}:0,{last}:2", await SingleAsync(positions));
     }
 
     private async Task<string> SingleAsync(string sql)

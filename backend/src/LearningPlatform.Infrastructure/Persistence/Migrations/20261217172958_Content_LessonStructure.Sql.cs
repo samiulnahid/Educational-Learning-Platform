@@ -15,7 +15,7 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations;
 /// Archived item stays final). Existing Active items are numbered per anchor by creation; Archived items keep 0
 /// (they are never ordered or shown).</item>
 /// </list>
-/// <see cref="DownGuard"/> refuses a rollback that would lose authored kinds; <see cref="Down"/> restores the
+/// <see cref="DownGuard"/> refuses a rollback that would lose authored kinds or a custom order; <see cref="Down"/> restores the
 /// functions exactly as they were (Content_Initial, and Content_Preview for the item update function).
 /// </summary>
 internal static class ContentLessonStructureSql
@@ -175,12 +175,27 @@ internal static class ContentLessonStructureSql
 
         """;
 
-    /// <summary>Run first in Down: a rollback would drop authored lesson kinds, so it is refused while any exists.</summary>
+    /// <summary>
+    /// Run first in Down: a rollback would drop authored lesson kinds and the authors' order, so it is refused while a
+    /// kind other than Note exists or while any anchor's Active items are not in creation order (the order the backfill
+    /// and the insert trigger give; only a reorder changes it). The relative order is compared, not the numbers, so the
+    /// gaps an archive leaves do not count as a custom order.
+    /// </summary>
     public const string DownGuard = """
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM content.versions WHERE kind IS NOT NULL AND kind <> 'Note') THEN
                 RAISE EXCEPTION 'Content_LessonStructure cannot be rolled back: lesson kinds other than Note exist' USING ERRCODE = 'check_violation';
+            END IF;
+            IF EXISTS (
+                SELECT 1
+                  FROM (SELECT row_number() OVER (PARTITION BY anchor_kind, class_id, subject_id, chapter_id, topic_id, subtopic_id
+                                                  ORDER BY sort_order, created_at, id) AS by_position,
+                               row_number() OVER (PARTITION BY anchor_kind, class_id, subject_id, chapter_id, topic_id, subtopic_id
+                                                  ORDER BY created_at, id) AS by_creation
+                          FROM content.items WHERE status = 'Active') o
+                 WHERE o.by_position <> o.by_creation) THEN
+                RAISE EXCEPTION 'Content_LessonStructure cannot be rolled back: a custom lesson order exists' USING ERRCODE = 'check_violation';
             END IF;
         END;
         $$;

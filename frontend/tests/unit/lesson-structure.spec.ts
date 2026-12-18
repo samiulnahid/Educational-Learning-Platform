@@ -11,7 +11,7 @@ import {
   reorderLessons,
   saveDraft,
 } from "@/features/content/api";
-import { moveEntry } from "@/features/content/components/lesson-order";
+import { canSaveLessonOrder, moveEntry } from "@/features/content/components/lesson-order";
 import { contentKeys } from "@/features/content/queries";
 import { parseItemDetail, parseLessonOrder } from "@/features/content/schemas";
 import { AUDIT_ACTIONS, AUDIT_ENTITY_TYPES } from "@/features/audit/labels";
@@ -182,6 +182,18 @@ test("an order answer and the kinds of items and versions are parsed; an unknown
       version: TOKEN,
     }),
   ).toThrow();
+});
+
+test("an order of up to 200 lessons can be saved; 201 cannot, and the reason is worded in both languages", () => {
+  expect(LESSON_ORDER_MAX_ITEMS).toBe(200);
+  expect(canSaveLessonOrder(1)).toBe(true);
+  expect(canSaveLessonOrder(LESSON_ORDER_MAX_ITEMS)).toBe(true);
+  expect(canSaveLessonOrder(LESSON_ORDER_MAX_ITEMS + 1)).toBe(false);
+  for (const catalog of [bnContent, enContent]) {
+    // Both numbers go through the shared integer format (Western digits in Bangla too).
+    expect(catalog.order.tooMany).toContain("{count, number, integer}");
+    expect(catalog.order.tooMany).toContain("{max, number, integer}");
+  }
 });
 
 test("moving a lesson swaps it with its neighbour and never leaves the list", () => {

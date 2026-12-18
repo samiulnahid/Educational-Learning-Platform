@@ -583,9 +583,13 @@ remains a proposal, NOT deployed.
   column has no default.
   - The `items_before_update` trigger now allows `sort_order` (as well as `is_preview`) to change on an Active item.
   - Existing Active items are numbered per anchor by creation time.
-- **Rollback:** `Down` refuses (`check_violation`) while any version has a kind other than Note, so a rollback never
-  loses an author's choice. Otherwise it restores the previous trigger functions and drops both columns. Rollback and
-  re-apply over seeded content are tested.
+- **Rollback:** `Down` refuses (`check_violation`) while any version has a kind other than Note, or while any
+  anchor's Active items are not in creation order (`created_at`, then `id`; follow-up fix, 2026-12-18), so a rollback
+  never loses an author's kind or order.
+  - The order check compares the relative order, not the numbers, so the gaps an archive leaves do not count.
+  - Otherwise `Down` restores the previous trigger functions and drops both columns.
+  - Tested over seeded content: an allowed rollback, then a re-apply; a refused rollback for a kind and for a custom
+    order; and an allowed rollback after an archive gap.
 - **Deferred trigger events:** no `ALTER TABLE` runs after a backfill in the same migration, because the deferred
   consistency triggers would leave pending events.
 
@@ -600,6 +604,9 @@ remains a proposal, NOT deployed.
 - **What moves:** only the caller's visible lessons, among the positions they already hold. Lessons the caller cannot
   see (for example another author's unsubmitted Draft) keep their positions.
 - **No-op:** an unchanged order commits nothing and writes no audit.
+- **Limit:** a reorder takes at most 200 ids (`LESSON_ORDER_MAX_ITEMS` in the frontend). With more visible lessons,
+  the admin panel still lists them all, explains in Bangla and English that the order cannot be saved, and disables
+  Save (follow-up fix, 2026-12-18).
 - **Audit:** `content.items_reordered`, entity type `content_anchor`, with `changes.from` and `changes.to` (item ids
   only).
 - **Students:** `GET /api/v1/me/content` lists items by `sortOrder`, then creation time and id.

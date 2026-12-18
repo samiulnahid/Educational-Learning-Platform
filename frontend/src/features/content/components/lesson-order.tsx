@@ -8,7 +8,7 @@ import { ErrorState } from "@/components/shared/error-state";
 import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import type { AnchorKind } from "@/features/content/api";
+import { LESSON_ORDER_MAX_ITEMS, type AnchorKind } from "@/features/content/api";
 import {
   ItemStatusBadge,
   LessonKindBadge,
@@ -30,6 +30,14 @@ export function moveEntry<T>(entries: readonly T[], index: number, step: -1 | 1)
   next[index] = next[target] as T;
   next[target] = moved;
   return next;
+}
+
+/**
+ * Whether an order of `count` lessons can be saved: the API takes at most {@link LESSON_ORDER_MAX_ITEMS} ids, so a
+ * longer list is never sent (nor cut short, which the API would refuse as a different set of lessons).
+ */
+export function canSaveLessonOrder(count: number): boolean {
+  return count <= LESSON_ORDER_MAX_ITEMS;
 }
 
 /**
@@ -94,6 +102,7 @@ export function LessonOrderPanel({
       })
     : data.items;
   const busy = reorder.isPending;
+  const saveable = canSaveLessonOrder(data.items.length);
 
   const move = (index: number, step: -1 | 1) => {
     setMessage(undefined);
@@ -107,7 +116,7 @@ export function LessonOrderPanel({
   };
 
   const save = async () => {
-    if (!pending) return;
+    if (!pending || !saveable) return;
     setMessage(undefined);
     try {
       await reorder.mutateAsync({
@@ -131,6 +140,13 @@ export function LessonOrderPanel({
         {t("order.description", { kind: t(`anchorKinds.${anchorKind}`) })}
       </p>
       {!canAuthor ? <p className="text-sm text-muted-foreground">{t("order.readOnly")}</p> : null}
+      {canAuthor && !saveable ? (
+        <Alert data-testid="lesson-order-too-many">
+          <AlertDescription>
+            {t("order.tooMany", { count: data.items.length, max: LESSON_ORDER_MAX_ITEMS })}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {shown.length === 0 ? (
         <EmptyState title={t("order.empty")} headingLevel="h3" />
       ) : (
@@ -193,7 +209,7 @@ export function LessonOrderPanel({
           </p>
           <Button
             type="button"
-            disabled={busy}
+            disabled={busy || !saveable}
             onClick={() => void save()}
             className="focus-visible:ring-ring"
           >

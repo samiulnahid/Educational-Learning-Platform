@@ -368,7 +368,8 @@
     "reset": "Undo changes",
     "saved": "The new order was saved.",
     "unsaved": "You have changed the order. Save it to apply it.",
-    "readOnly": "Only authors (content.author) can change the order."
+    "readOnly": "Only authors (content.author) can change the order.",
+    "tooMany": "This list has {count, number, integer} lessons. An order can be saved for at most {max, number, integer} lessons, so it cannot be saved here."
   },
   "studentView": {
     "title": "How students see it",

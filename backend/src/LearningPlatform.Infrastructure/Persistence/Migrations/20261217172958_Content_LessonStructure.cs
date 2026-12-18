@@ -40,7 +40,7 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // Refused while authored lesson kinds exist; then the trigger functions as they were before L2.1.
+            // Refused while authored lesson kinds or a custom lesson order exist; then the trigger functions as they were before L2.1.
             migrationBuilder.Sql(ContentLessonStructureSql.DownGuard);
             migrationBuilder.Sql(ContentLessonStructureSql.Down);
 
