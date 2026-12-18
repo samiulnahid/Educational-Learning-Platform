@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 
 import { Badge } from "@/components/ui/badge";
-import type { VersionState } from "@/features/content/api";
+import type { LessonKind, VersionState } from "@/features/content/api";
 
 const STATE_VARIANT: Record<
   VersionState,
@@ -40,6 +40,12 @@ export function ItemStatusBadge({
   ) : (
     <Badge variant="secondary">{t("NotPublished")}</Badge>
   );
+}
+
+/** L2.1: the kind of a lesson. */
+export function LessonKindBadge({ kind }: { kind: LessonKind }) {
+  const t = useTranslations("content.kinds");
+  return <Badge variant="outline">{t(kind)}</Badge>;
 }
 
 /** C.2: the item is a free preview — Students with approved class access may read its published text. */

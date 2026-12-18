@@ -131,8 +131,9 @@ is audited with the item and version ids, the actor and the reason, in the same 
 - **Permission eligibility (decided 2026-11-28):** `content.author`, `content.review` and `content.withdraw` are
   delegable to AcademicAdmin only. SuperAdmin holds them implicitly and remains subject to the reviewer ≠ author rule.
 - **OB-7** ([student-access-and-registration.md](../architecture/student-access-and-registration.md) §8: the answer when
-  an in-scope lesson is requested without an entitlement) stays open. **Owner, 2026-11-28:** it is a prerequisite for
-  L2 Student lesson access, not a blocker for C0.
+  an in-scope lesson is requested without an entitlement). **Owner, 2026-11-28:** a prerequisite for L2 Student lesson
+  access, not a blocker for C0. **Decided 2026-12-14** (§8): a locked item is `403 content.subscription_required` with
+  no partial content, and a free preview opens text only, never files; L2.1 (§13) applies it to Student files.
 
 ## 7. C0 as implemented (2026-11-28/29; committed as `52532ae`; migration applied locally 2026-11-29)
 
@@ -545,3 +546,96 @@ Testcontainers. `grant-m1-api.PROPOSED.sql` remains a proposal, NOT deployed.
   rate-limit permit.
 - The mocked E2E stub models release and grading simply.
 - Answers are plain text only (no rich text, images or files).
+
+## 13. L2.1 Lesson Kinds, Audited Lesson Order and Student Files (implemented 2026-12-17; on `feature/l2-chapter-content`; not committed)
+
+**Status:** implemented and verified locally on `feature/l2-chapter-content` (worktree
+`Educational-Learning-Platform-l2`, from `main` at `2766bdd`). Not committed, pushed or merged. Migration
+`20261217172958_Content_LessonStructure` is applied only to disposable Testcontainers. `grant-m1-api.PROPOSED.sql`
+remains a proposal, NOT deployed.
+
+**Owner decisions (approved 2026-12-17):**
+- **A, lesson kinds:** a fixed list of eleven kinds: Note, Overview, Learning objectives, Explanation, Definition,
+  Formula, Formula sheet, Example, Application, Common mistakes, Step-by-step (API names `Note`, `Overview`,
+  `LearningObjectives`, `Explanation`, `Definition`, `Formula`, `FormulaSheet`, `Example`, `Application`,
+  `CommonMistakes`, `StepByStep`).
+  - The kind belongs to each TextNote version; existing content defaults to Note.
+  - A new version inherits its source's kind.
+  - A kind changes only in Draft, and the change goes through the normal review and publish workflow.
+  - MCQ and CQ versions never have a kind.
+  - The rules are enforced in Application and in PostgreSQL.
+- **B, reordering:** any `content.author` holder reorders lessons within their class scope.
+  - A reorder is not reviewed, and every successful reorder is audited.
+  - The request carries the full ordered id list and an optimistic version token.
+  - Missing, duplicated, foreign-scope or invalid ids are refused, and stale concurrent reorders are refused.
+- **C, formula rendering:** deferred. No KaTeX, remark-math or rehype-katex; the C4 Markdown restrictions are unchanged.
+
+**Model and schema (`content`):**
+- **`versions.kind`:** `varchar(30)` with a check constraint on the eleven names.
+  - The `versions_before_insert` trigger requires a kind for a TextNote version, copies it from the source version when
+    none is given, and refuses one that differs from the source.
+  - The trigger refuses any kind on an MCQ or CQ version.
+  - The `versions_before_update` trigger allows a kind change only in a Draft→Draft update, and never between null and
+    non-null.
+  - The backfill sets Note on every existing TextNote version. It runs under a one-statement update function, because
+    the regular one refuses changes to submitted versions.
+- **`items.sort_order`:** an int, set by the `items_before_insert` trigger to the anchor's highest value + 1. The
+  column has no default.
+  - The `items_before_update` trigger now allows `sort_order` (as well as `is_preview`) to change on an Active item.
+  - Existing Active items are numbered per anchor by creation time.
+- **Rollback:** `Down` refuses (`check_violation`) while any version has a kind other than Note, or while any
+  anchor's Active items are not in creation order (`created_at`, then `id`; follow-up fix, 2026-12-18), so a rollback
+  never loses an author's kind or order.
+  - The order check compares the relative order, not the numbers, so the gaps an archive leaves do not count.
+  - Otherwise `Down` restores the previous trigger functions and drops both columns.
+  - Tested over seeded content: an allowed rollback, then a re-apply; a refused rollback for a kind and for a custom
+    order; and an allowed rollback after an archive gap.
+- **Deferred trigger events:** no `ALTER TABLE` runs after a backfill in the same migration, because the deferred
+  consistency triggers would leave pending events.
+
+**Lesson order:**
+- **Endpoints:** `GET` and `PUT /api/v1/content/anchors/{anchorKind}/{anchorId}/lessons[/order]` (`docs/api/README.md`).
+- **Which lessons:** Active TextNote items anchored exactly to the anchor (descendants are not included). Archived
+  items keep their position and are not ordered.
+- **Lock order (G8):** the academic class lock, then the anchor is located again, then the lessons are locked
+  `FOR UPDATE` in id order.
+- **Token:** SHA-256 over the visible lessons' `id:sortOrder` pairs in order (32 hex characters). It is
+  viewer-dependent, because the caller sees only the versions the C0 visibility rules allow.
+- **What moves:** only the caller's visible lessons, among the positions they already hold. Lessons the caller cannot
+  see (for example another author's unsubmitted Draft) keep their positions.
+- **No-op:** an unchanged order commits nothing and writes no audit.
+- **Limit:** a reorder takes at most 200 ids (`LESSON_ORDER_MAX_ITEMS` in the frontend). With more visible lessons,
+  the admin panel still lists them all, explains in Bangla and English that the order cannot be saved, and disables
+  Save (follow-up fix, 2026-12-18).
+- **Audit:** `content.items_reordered`, entity type `content_anchor`, with `changes.from` and `changes.to` (item ids
+  only).
+- **Students:** `GET /api/v1/me/content` lists items by `sortOrder`, then creation time and id.
+
+**Student files (OB-61 + OB-7):**
+- **Detail:** the Student detail lists the published version's files only when the access is `Subscribed`.
+- **Download:** `GET /api/v1/me/content/items/{itemId}/files/{assetId}` checks, in this order:
+  - approved class access and a readable published item (`404`);
+  - an active entitlement (`403 content.subscription_required`; a preview never opens files);
+  - that the file belongs to the published version (`404 content.asset.not_found`).
+
+  It then streams the file with the admin download's hardening headers.
+- **Subscriptions:** until milestone D, `ISubscriptionEntitlements` grants nothing, so no Student can download yet. No
+  paid-access behaviour was invented.
+
+**Frontend:**
+- **Admin:**
+  - a kind `<select>` in the TextNote editor (new item and Draft edit);
+  - kind badges in the list, item header and version metadata;
+  - a kind filter on the anchor page;
+  - a "Lesson order" panel (move up/down, save, undo; read-only without `content.author`; a conflict reloads the list);
+  - a "How students see it" preview of the published version.
+- **Students:** lessons are grouped by kind (one group per kind, in the order each kind first appears, keeping the
+  authors' order); a single all-Note list stays a plain list. The reader shows the kind and, for subscribers, the files
+  with downloads. A download first re-reads the lesson, then the browser follows the attachment URL.
+- **Text:** all new text is in Bangla and English; the audit labels are added.
+
+**Known limitations:**
+- Student grouping applies within one page of 20 lessons.
+- The order panel moves one place at a time (no drag and drop).
+- The kind filter uses the published version's kind, or, for an unpublished item, the newest visible version's kind.
+- Formula rendering is deferred (decision C).

@@ -249,8 +249,10 @@ public sealed class ContentVersionHandlers(
     private async Task InsertVersionAsync(
         ContentWriteContext context, ContentVersionRow source, Guid versionId, IReadOnlyList<NewContentAsset> files, CancellationToken token)
     {
+        // L2.1: a lesson's new version starts with its source's kind (the database checks it again); a question has none.
         var version = new NewContentVersion(
-            versionId, context.Item.Id, context.Locked.Versions.Max(existing => existing.Number) + 1, access.UserId, source.Id, context.Now);
+            versionId, context.Item.Id, context.Locked.Versions.Max(existing => existing.Number) + 1, access.UserId, source.Id, context.Now,
+            context.Item.ContentType == ContentType.TextNote ? source.Kind ?? TextNoteKind.Note : null);
         await items.InsertVersionAsync(version, token);
         // The source's texts are read only now, under the item lock (the lock itself carries languages only).
         var texts = await items.GetTranslationsAsync(source.Id, token);
@@ -273,6 +275,11 @@ public sealed class ContentVersionHandlers(
         }
 
         var changes = new Dictionary<string, object?> { ["sourceVersionId"] = source.Id, ["languages"] = ContentAudit.Languages(texts) };
+        if (version.Kind is { } kind)
+        {
+            changes["kind"] = kind.ToString();
+        }
+
         if (files.Count > 0)
         {
             changes["assetCount"] = files.Count;
@@ -281,7 +288,10 @@ public sealed class ContentVersionHandlers(
         auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionCreated, context.Item, version.Id, version.Number, access.Role, changes));
     }
 
-    /// <summary>Replaces the translations of the caller's own Draft.</summary>
+    /// <summary>
+    /// Replaces the translations of the caller's own Draft and, L2.1, changes its lesson kind when one is given (only a
+    /// Draft's kind changes; it is reviewed and published with the version).
+    /// </summary>
     public Task<Result<ContentItemDetailResponse>> SaveDraftAsync(Guid itemId, Guid versionId, SaveTextNoteDraftRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -300,8 +310,15 @@ public sealed class ContentVersionHandlers(
 
             var translations = ContentTranslations.Normalize(request.Translations);
             await items.ReplaceTranslationsAsync(version.Id, translations, context.Now, token);
-            auditLog.Record(ContentAudit.Version(ContentAuditEvents.DraftUpdated, context.Item, version.Id, version.Number, access.Role,
-                new Dictionary<string, object?> { ["languages"] = ContentAudit.Languages(translations) }));
+            var changes = new Dictionary<string, object?> { ["languages"] = ContentAudit.Languages(translations) };
+            if (ContentWorkflowPolicy.TryParseKind(request.Kind, out var kind) && kind != version.Kind)
+            {
+                await items.SetDraftKindAsync(version.Id, kind, token);
+                changes["kind"] = kind.ToString();
+                changes["previousKind"] = version.Kind?.ToString();
+            }
+
+            auditLog.Record(ContentAudit.Version(ContentAuditEvents.DraftUpdated, context.Item, version.Id, version.Number, access.Role, changes));
             return true;
         }, cancellationToken);
     }

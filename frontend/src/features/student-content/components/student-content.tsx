@@ -1,18 +1,20 @@
 "use client";
 
 import { useId, useState } from "react";
-import { ChevronDownIcon, FileTextIcon, LockIcon } from "lucide-react";
+import { ChevronDownIcon, DownloadIcon, FileTextIcon, LockIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ErrorState } from "@/components/shared/error-state";
 import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { PageHeader } from "@/components/shared/page-header";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Paging } from "@/features/academic/components/node-list";
 import { classLabelKey } from "@/features/academic/labels";
 import type { AnchorKind } from "@/features/content/api";
 import { MarkdownPreview } from "@/features/content/components/markdown-preview";
+import { formatFileSize } from "@/features/content/components/version-files";
 import {
   FallbackNote,
   linkClass,
@@ -21,9 +23,13 @@ import {
 } from "@/features/student-academic/components/student-academic-pages";
 import { myClassesHref } from "@/features/student-academic/labels";
 import { useMyClasses } from "@/features/student-academic/queries";
-import type { MyContentItem } from "@/features/student-content/api";
+import type { MyContentFile, MyContentItem } from "@/features/student-content/api";
 import { isSubscriptionRequired, myContentItemHref } from "@/features/student-content/labels";
-import { useMyContent, useMyContentItem } from "@/features/student-content/queries";
+import {
+  useDownloadMyContentFile,
+  useMyContent,
+  useMyContentItem,
+} from "@/features/student-content/queries";
 import type { Locale } from "@/i18n/locales";
 import { Link } from "@/i18n/link";
 import { formatDate } from "@/lib/format";
@@ -32,7 +38,24 @@ import { formatDate } from "@/lib/format";
  * Student lessons (C.2): the published lessons of an academic item, opened on demand, and the reader of one lesson.
  * The API decides every answer (approved class access first, then a subscription for anything that is not a free
  * preview); a locked lesson shows its title and a lock, never its text. Nothing here is authorization.
+ * L2.1: lessons come in their authors' order, grouped by kind; a lesson opened through a subscription lists its files.
  */
+
+type LessonGroup = { kind: MyContentItem["kind"]; lessons: MyContentItem[] };
+
+/**
+ * The lessons of a page grouped by kind: one group per kind, in the order each kind first appears, each group keeping
+ * the authors' order of its lessons.
+ */
+export function groupLessonsByKind(lessons: readonly MyContentItem[]): LessonGroup[] {
+  const groups: LessonGroup[] = [];
+  for (const lesson of lessons) {
+    const group = groups.find((candidate) => candidate.kind === lesson.kind);
+    if (group) group.lessons.push(lesson);
+    else groups.push({ kind: lesson.kind, lessons: [lesson] });
+  }
+  return groups;
+}
 
 /** A "Lessons" toggle that loads the published lessons of one academic item when it is opened. */
 export function AnchorLessons({
@@ -104,19 +127,46 @@ function LessonList({
     return <p className="text-sm text-muted-foreground">{t("empty")}</p>;
 
   const anyLocked = lessons.data.items.some((lesson) => lesson.access === "Locked");
+  const groups = groupLessonsByKind(lessons.data.items);
+  // Only Notes (every lesson written before kinds existed): one plain list, as before.
+  const plain = groups.length === 1 && groups[0]?.kind === "Note";
   return (
     <div className="grid gap-2">
-      <ul
-        aria-label={t("listLabel", { name })}
-        aria-busy={lessons.isFetching}
-        className="grid gap-2 border-s-2 ps-4"
-      >
-        {lessons.data.items.map((lesson) => (
-          <li key={lesson.id}>
-            <LessonEntry lesson={lesson} />
-          </li>
-        ))}
-      </ul>
+      {plain ? (
+        <ul
+          aria-label={t("listLabel", { name })}
+          aria-busy={lessons.isFetching}
+          className="grid gap-2 border-s-2 ps-4"
+        >
+          {lessons.data.items.map((lesson) => (
+            <li key={lesson.id}>
+              <LessonEntry lesson={lesson} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div
+          aria-label={t("listLabel", { name })}
+          aria-busy={lessons.isFetching}
+          role="group"
+          className="grid gap-3 border-s-2 ps-4"
+        >
+          {groups.map((group) => (
+            <section key={group.kind} className="grid gap-2" data-testid="student-lesson-group">
+              <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                {t(`kinds.${group.kind}`)}
+              </h4>
+              <ul aria-label={t(`kinds.${group.kind}`)} className="grid gap-2">
+                {group.lessons.map((lesson) => (
+                  <li key={lesson.id}>
+                    <LessonEntry lesson={lesson} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
       {anyLocked ? <p className="text-xs text-muted-foreground">{t("lockedNote")}</p> : null}
       <Paging
         page={lessons.data.page}
@@ -208,6 +258,12 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
         }
       />
       <div className="flex flex-wrap items-center gap-2">
+        <Badge
+          variant="outline"
+          aria-label={`${t("content.kindLabel")}: ${t(`content.kinds.${lesson.kind}`)}`}
+        >
+          {t(`content.kinds.${lesson.kind}`)}
+        </Badge>
         {lesson.access === "Preview" ? (
           <Badge variant="success">{t("content.access.Preview")}</Badge>
         ) : null}
@@ -219,11 +275,73 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
       <article className="rounded-xl border bg-card p-4" aria-label={t("content.textLabel")}>
         <MarkdownPreview markdown={lesson.body} lang={lesson.language} />
       </article>
+      {lesson.access === "Subscribed" && lesson.files.length > 0 ? (
+        <LessonFiles itemId={lesson.id} files={lesson.files} />
+      ) : null}
       <div>
         <Button asChild variant="outline">
           <Link href={myClassesHref}>{t("states.backToClasses")}</Link>
         </Button>
       </div>
     </div>
+  );
+}
+
+/** L2.1: the files of the published version of a lesson the Student opened through a subscription. */
+function LessonFiles({ itemId, files }: { itemId: string; files: readonly MyContentFile[] }) {
+  const t = useTranslations("studentAcademic.content");
+  const locale = useLocale() as Locale;
+  const download = useDownloadMyContentFile();
+  const [problem, setProblem] = useState<string>();
+  return (
+    <section aria-labelledby="lesson-files-heading" className="grid gap-2">
+      <h2 id="lesson-files-heading" className="text-lg font-semibold">
+        {t("files")}
+      </h2>
+      <p className="text-sm text-muted-foreground">{t("filesHelp")}</p>
+      <ul className="grid gap-2">
+        {files.map((file) => (
+          <li
+            key={file.id}
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3"
+            data-testid="student-lesson-file"
+          >
+            <div className="grid gap-0.5">
+              <span className="font-medium break-all">{file.fileName}</span>
+              <span className="text-xs text-muted-foreground">
+                {t(`fileTypes.${file.type as "Pdf" | "Png" | "Jpeg" | "Webp"}`)} ·{" "}
+                {formatFileSize(file.sizeBytes, locale, (key, values) =>
+                  t(key === "files.sizeKb" ? "sizeKb" : "sizeMb", values),
+                )}
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={download.isPending}
+              aria-label={t("download", { name: file.fileName })}
+              onClick={() => {
+                setProblem(undefined);
+                download.mutateAsync({ itemId, fileId: file.id }).then(
+                  (present) => {
+                    if (!present) setProblem(t("fileGone"));
+                  },
+                  () => setProblem(t("downloadError")),
+                );
+              }}
+            >
+              <DownloadIcon aria-hidden="true" className="size-4" />
+              {t("downloadButton")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {problem ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{problem}</AlertDescription>
+        </Alert>
+      ) : null}
+    </section>
   );
 }

@@ -32,7 +32,7 @@ public sealed class ContentRequestContractsTests
     [Fact]
     public void BodyContracts_AreDiscovered()
     {
-        Assert.Equal(33, BodyContracts().Count); // C0–C.2 (10), L4 questions (4), L5 quizzes and attempts (8), L6.1 tests and attempts (6), L6.2 CQs (3), L6.3 CQ answers and grades (2)
+        Assert.Equal(34, BodyContracts().Count); // C0–C.2 (10), L4 questions (4), L5 quizzes and attempts (8), L6.1 tests and attempts (6), L6.2 CQs (3), L6.3 CQ answers and grades (2), L2.1 lesson order (1)
     }
 
     [Theory]

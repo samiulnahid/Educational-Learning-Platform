@@ -51,7 +51,35 @@
     "lockedDescription": "এই পাঠটি একটি সাবস্ক্রিপশনের অংশ, এবং প্ল্যাটফর্মে এখনো সাবস্ক্রিপশন চালু হয়নি। ফ্রি প্রিভিউ পাঠ এখনই পড়া যায়।",
     "publishedAt": "প্রকাশিত {date}",
     "previewNote": "এটি একটি ফ্রি প্রিভিউ পাঠ। এর সংযুক্ত ফাইলগুলো প্রিভিউর অংশ নয়।",
-    "textLabel": "পাঠের লেখা"
+    "textLabel": "পাঠের লেখা",
+    "kinds": {
+      "Note": "নোট",
+      "Overview": "পরিচিতি",
+      "LearningObjectives": "শিখনফল",
+      "Explanation": "ব্যাখ্যা",
+      "Definition": "সংজ্ঞা",
+      "Formula": "সূত্র",
+      "FormulaSheet": "সূত্রের তালিকা",
+      "Example": "উদাহরণ",
+      "Application": "প্রয়োগ",
+      "CommonMistakes": "সাধারণ ভুল",
+      "StepByStep": "ধাপে ধাপে"
+    },
+    "files": "ফাইল",
+    "filesHelp": "এই পাঠের সাথে যুক্ত ফাইল। এগুলো আপনার ডিভাইসে ডাউনলোড হয়।",
+    "download": "{name} ডাউনলোড করুন",
+    "fileGone": "এই ফাইলটি আর পাওয়া যাচ্ছে না। পাঠটি হালনাগাদ হয়েছে; আবার লোড করুন।",
+    "downloadError": "ফাইলটি ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।",
+    "kindLabel": "পাঠের ধরন",
+    "sizeKb": "{size} KB",
+    "sizeMb": "{size} MB",
+    "fileTypes": {
+      "Pdf": "PDF",
+      "Png": "PNG ছবি",
+      "Jpeg": "JPEG ছবি",
+      "Webp": "WebP ছবি"
+    },
+    "downloadButton": "ডাউনলোড"
   },
   "groups": "বিভাগ: {groups}",
   "fallback": "{language} ভাষায় দেখানো হচ্ছে",

@@ -324,6 +324,12 @@ export const seedContentItem = (
       options: { isCorrect: boolean; texts: { languageCode: string; text: string }[] }[];
       explanations?: { languageCode: string; text: string }[];
     };
+    /** L2.1: the kind of a TextNote (default Note). */
+    kind?: string;
+    /** L2.1: files of the published version (PDF by default; `content` is the stub's bytes). */
+    files?: { fileName: string; kind?: "Pdf" | "Png" | "Jpeg" | "Webp"; content?: string }[];
+    /** L2.1, TEST-ONLY: stands for an active subscription entitlement (milestone D does not exist yet). */
+    entitled?: boolean;
     /** L6.3: makes it a published CQ (no author in the world, so anyone may grade it). */
     cqQuestion?: {
       difficulty?: "Easy" | "Medium" | "Hard";

@@ -1,10 +1,10 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { AnchorKind } from "@/features/content/api";
-import { getMyContentItem, listMyContent } from "@/features/student-content/api";
-import { apiClient } from "@/lib/api/client";
+import { getMyContentItem, listMyContent, myContentFilePath } from "@/features/student-content/api";
+import { apiClient, apiUrl } from "@/lib/api/client";
 
 /**
  * Student content in the browser (C.2). Read-only; a list is loaded only when the Student opens the lessons of an
@@ -29,5 +29,25 @@ export function useMyContentItem(itemId: string) {
   return useQuery({
     queryKey: studentContentKeys.item(itemId),
     queryFn: ({ signal }) => getMyContentItem(apiClient, itemId, { signal }),
+  });
+}
+
+/**
+ * L2.1: downloads a file of a lesson. First the lesson is read again (this also renews an expired session and confirms
+ * the Student may still open it and the file still belongs to its published version), then the browser follows the
+ * file's URL itself and saves the attachment. Resolves to `false` when the file is gone.
+ */
+export function useDownloadMyContentFile() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (variables: { itemId: string; fileId: string }) => {
+      const lesson = await getMyContentItem(apiClient, variables.itemId);
+      queryClient.setQueryData(studentContentKeys.item(variables.itemId), lesson);
+      const present = lesson.files.some((file) => file.id === variables.fileId);
+      if (present) {
+        window.location.assign(apiUrl(myContentFilePath(variables.itemId, variables.fileId)));
+      }
+      return present;
+    },
   });
 }

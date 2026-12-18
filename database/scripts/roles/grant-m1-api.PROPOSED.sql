@@ -250,23 +250,27 @@ LANGUAGE sql IMMUTABLE AS $expected$
 
         -- Content governance: written with explicit SQL (the triggers enforce the state machine); nothing is deleted
         -- except Draft translations. The deferred consistency trigger reads whole item rows (SELECT *).
+        -- L2.1: sort_order (the insert trigger reads the anchor's last position; inserts never name it).
         ('content', 'items', 'SELECT', ARRAY['id', 'anchor_kind', 'archived_at', 'archived_by', 'chapter_id', 'class_id',
             'content_type', 'created_at', 'created_by', 'is_preview', 'published_state', 'published_version_id', 'status',
-            'subject_id', 'subtopic_id', 'topic_id', 'xmin']),
+            'subject_id', 'subtopic_id', 'topic_id', 'sort_order', 'xmin']),
         ('content', 'items', 'INSERT', ARRAY['id', 'class_id', 'anchor_kind', 'subject_id', 'chapter_id', 'topic_id',
             'subtopic_id', 'content_type', 'status', 'created_by', 'created_at']),
-        -- C.2: is_preview, the free-preview designation (set and cleared by the API).
-        ('content', 'items', 'UPDATE', ARRAY['status', 'archived_by', 'archived_at', 'published_version_id', 'is_preview']),
+        -- C.2: is_preview, the free-preview designation (set and cleared by the API). L2.1: sort_order (reorders).
+        ('content', 'items', 'UPDATE', ARRAY['status', 'archived_by', 'archived_at', 'published_version_id', 'is_preview',
+            'sort_order']),
         ('content', 'versions', 'SELECT', ARRAY['id', 'approval_decision_id', 'approval_kind', 'archived_at', 'archived_by',
             'author_id', 'created_at', 'item_id', 'number', 'published_at', 'required_language_code', 'restore_decision_id',
             'restore_kind', 'retracted_at', 'revision_decision_id', 'revision_kind', 'source_version_id', 'state',
             'submitted_at', 'superseded_at', 'withdrawal_reason', 'withdrawal_reason_category', 'withdrawn_at', 'withdrawn_by',
-            'xmin']),
+            'kind', 'xmin']),
+        -- L2.1: kind, a lesson version's kind (set on insert, changed only while a Draft; the triggers enforce it).
         ('content', 'versions', 'INSERT', ARRAY['id', 'item_id', 'number', 'state', 'author_id', 'source_version_id',
-            'created_at']),
+            'created_at', 'kind']),
         ('content', 'versions', 'UPDATE', ARRAY['state', 'submitted_at', 'required_language_code', 'retracted_at',
             'revision_decision_id', 'superseded_at', 'published_at', 'approval_decision_id', 'restore_decision_id',
-            'withdrawn_by', 'withdrawn_at', 'withdrawal_reason_category', 'withdrawal_reason', 'archived_by', 'archived_at']),
+            'withdrawn_by', 'withdrawn_at', 'withdrawal_reason_category', 'withdrawal_reason', 'archived_by', 'archived_at',
+            'kind']),
         ('content', 'version_decisions', 'SELECT', ARRAY['id', 'actor_id', 'author_id', 'created_at', 'kind', 'text',
             'version_id']),
         ('content', 'version_decisions', 'INSERT', ARRAY['id', 'actor_id', 'author_id', 'created_at', 'kind', 'text',

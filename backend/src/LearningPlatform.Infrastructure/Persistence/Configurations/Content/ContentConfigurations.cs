@@ -61,6 +61,9 @@ internal sealed class ContentItemConfiguration : IEntityTypeConfiguration<Conten
         ContentMapping.Xmin(builder.Property(item => item.Version));
         // C.2: the free-preview designation; new items are not previews (their insert does not name the column).
         builder.Property(item => item.IsPreview).HasDefaultValue(false);
+        // L2.1: the position within the anchor; the insert trigger sets it (after the anchor's last item), so inserts
+        // never name it, and only a reorder changes it (Content_LessonStructure).
+        builder.Property(item => item.SortOrder).HasColumnName("sort_order");
 
         builder.HasOne<Class>().WithMany().HasForeignKey(item => item.ClassId)
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_items_classes_class_id");
@@ -121,6 +124,9 @@ internal sealed class ContentVersionConfiguration : IEntityTypeConfiguration<Con
                 + " OR (state = 'Archived' AND archived_at IS NOT NULL AND archived_by IS NOT NULL AND approval_decision_id IS NULL"
                 + " AND revision_decision_id IS NULL AND published_at IS NULL AND withdrawn_at IS NULL"
                 + " AND (submitted_at IS NULL OR retracted_at IS NOT NULL))");
+            // L2.1: a lesson kind from the fixed list (that only TextNote versions have one, and always, is the
+            // insert trigger's rule: it needs the item's content type).
+            table.HasCheckConstraint("ck_versions_kind", $"kind IS NULL OR kind IN ({ContentMapping.In<TextNoteKind>()})");
             table.HasCheckConstraint("ck_versions_withdrawal_reason",
                 "withdrawal_reason IS NULL OR (withdrawal_reason ~ '[^[:space:]]' AND char_length(withdrawal_reason) <= 2000)");
         });
@@ -131,6 +137,7 @@ internal sealed class ContentVersionConfiguration : IEntityTypeConfiguration<Con
         builder.Property(version => version.WithdrawalReasonCategory).HasConversion<string>().HasMaxLength(ContentMapping.EnumMaxLength);
         builder.Property(version => version.WithdrawalReason).HasMaxLength(TextNoteText.DecisionTextMaxLength);
         builder.Property(version => version.RequiredLanguageCode).HasMaxLength(TextNoteText.LanguageCodeMaxLength);
+        builder.Property(version => version.Kind).HasConversion<string>().HasMaxLength(ContentMapping.EnumMaxLength);
         // The fixed kinds of the write-once decision references (composite FKs to version_decisions, migration).
         builder.Property<string>("ApprovalKind").HasColumnName("approval_kind").HasMaxLength(ContentMapping.EnumMaxLength)
             .HasDefaultValue(nameof(ContentDecisionKind.Approved)).IsRequired();

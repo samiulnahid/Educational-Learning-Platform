@@ -18,8 +18,11 @@ import {
   createVersion,
   deleteAsset,
   getItem,
+  getLessonOrder,
   getVersion,
+  type LessonKind,
   listItems,
+  reorderLessons,
   requestRevision,
   restoreVersion,
   runVersionOperation,
@@ -39,8 +42,10 @@ import { apiClient, apiUploader, apiUrl, type UploadProgress } from "@/lib/api/c
  */
 export const contentKeys = {
   all: ["content"] as const,
-  list: (anchorKind: AnchorKind, anchorId: string, page: number) =>
-    ["content", "list", anchorKind, anchorId, page] as const,
+  list: (anchorKind: AnchorKind, anchorId: string, page: number, kind?: LessonKind) =>
+    ["content", "list", anchorKind, anchorId, page, kind ?? null] as const,
+  lessons: (anchorKind: AnchorKind, anchorId: string) =>
+    ["content", "lessons", anchorKind, anchorId] as const,
   item: (itemId: string) => ["content", "item", itemId] as const,
   // Under the item's key, so every reload of the item (after each write) reloads its version texts too.
   version: (itemId: string, versionId: string) =>
@@ -48,10 +53,19 @@ export const contentKeys = {
   duplicates: (itemId: string) => ["content", "item", itemId, "duplicates"] as const,
 };
 
-export function useContentItems(anchorKind: AnchorKind, anchorId: string, page: number) {
+export function useContentItems(
+  anchorKind: AnchorKind,
+  anchorId: string,
+  page: number,
+  kind?: LessonKind,
+) {
   return useQuery({
-    queryKey: contentKeys.list(anchorKind, anchorId, page),
-    queryFn: ({ signal }) => listItems(apiClient, anchorKind, anchorId, page, { signal }),
+    queryKey: contentKeys.list(anchorKind, anchorId, page, kind),
+    queryFn: ({ signal }) =>
+      listItems(apiClient, anchorKind, anchorId, page, {
+        signal,
+        ...(kind ? { contentType: "TextNote" as const, kind } : {}),
+      }),
     placeholderData: keepPreviousData,
   });
 }
@@ -89,8 +103,12 @@ function useContentMutation<TVariables, TResult>(
 
 export const useCreateTextNote = () =>
   useContentMutation(
-    (variables: { anchorKind: AnchorKind; anchorId: string; translations: TranslationInput[] }) =>
-      createTextNote(apiClient, variables),
+    (variables: {
+      anchorKind: AnchorKind;
+      anchorId: string;
+      translations: TranslationInput[];
+      kind?: LessonKind;
+    }) => createTextNote(apiClient, variables),
   );
 
 export const useCreateQuestion = () =>
@@ -153,10 +171,12 @@ export const useSaveDraft = () => {
       versionId: string;
       version: string;
       translations: TranslationInput[];
+      kind?: LessonKind;
     }) =>
       saveDraft(apiClient, variables.itemId, variables.versionId, {
         version: variables.version,
         translations: variables.translations,
+        kind: variables.kind,
       }),
     (detail) => queryClient.setQueryData(contentKeys.item(detail.item.id), detail),
   );
@@ -225,6 +245,36 @@ export const useSetPreview = () =>
       version: variables.version,
     }),
   );
+
+// ---------------------------------------------------------------- lesson order (L2.1)
+
+/** The lessons of an anchor in Student order, with the order's token (reloaded after every content write). */
+export function useLessonOrder(anchorKind: AnchorKind, anchorId: string, enabled = true) {
+  return useQuery({
+    queryKey: contentKeys.lessons(anchorKind, anchorId),
+    queryFn: ({ signal }) => getLessonOrder(apiClient, anchorKind, anchorId, { signal }),
+    enabled,
+  });
+}
+
+/** A successful reorder answers with the new order and token, which go into the cache before it resolves. */
+export const useReorderLessons = () => {
+  const queryClient = useQueryClient();
+  return useContentMutation(
+    (variables: {
+      anchorKind: AnchorKind;
+      anchorId: string;
+      itemIds: readonly string[];
+      version: string;
+    }) =>
+      reorderLessons(apiClient, variables.anchorKind, variables.anchorId, {
+        itemIds: variables.itemIds,
+        version: variables.version,
+      }),
+    (order) =>
+      queryClient.setQueryData(contentKeys.lessons(order.anchorKind, order.anchorId), order),
+  );
+};
 
 // ---------------------------------------------------------------- files of a version (OB-61)
 

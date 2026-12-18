@@ -829,4 +829,16 @@
   <data name="assessment.test.already_released.detail" xml:space="preserve">
     <value>টেস্টের ফলাফল ইতিমধ্যে প্রকাশিত হয়েছে।</value>
   </data>
+  <data name="content.order.conflict.title" xml:space="preserve">
+    <value>ক্রম পরিবর্তিত হয়েছে</value>
+  </data>
+  <data name="content.order.conflict.detail" xml:space="preserve">
+    <value>অন্য কেউ এই পাঠগুলোর ক্রম পরিবর্তন করেছেন, অথবা কোনো পাঠ যোগ বা বাদ দেওয়া হয়েছে। আবার লোড করে চেষ্টা করুন।</value>
+  </data>
+  <data name="content.order.items_mismatch.title" xml:space="preserve">
+    <value>ক্রম অসম্পূর্ণ</value>
+  </data>
+  <data name="content.order.items_mismatch.detail" xml:space="preserve">
+    <value>নতুন ক্রমে এই একাডেমিক বিষয়ের প্রতিটি পাঠ ঠিক একবার থাকতে হবে, আর কিছু নয়।</value>
+  </data>
 </root>
