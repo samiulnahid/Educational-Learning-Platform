@@ -19,8 +19,9 @@ namespace LearningPlatform.Infrastructure.Video;
 /// <c>MaxUploadBytes</c> and <c>MaxDurationSeconds</c> are owner decision D3's limits (defaults 2 GB and 60 minutes;
 /// ranges in <see cref="VideoUploadLimits"/>). No secrets belong in configuration files: the API token comes from an
 /// environment variable (<c>Video__CloudflareStream__ApiToken</c>) or user-secrets. A token supplied by an
-/// <c>appsettings*.json</c> file stops the host, whatever the provider (the same rule as the R2 credentials of
-/// <c>FileStorage</c>), so switching to Cloudflare Stream can never put the token into a committed file.
+/// <c>appsettings*.json</c> file stops the host, whatever the provider and even when a later source (an environment
+/// variable, empty or not, or user-secrets) overrides it, so switching to Cloudflare Stream can never leave the API's or
+/// the Worker's token in a committed file.
 /// </summary>
 public sealed class VideoOptions
 {
@@ -68,8 +69,9 @@ public sealed class VideoOptions
     }
 
     /// <summary>
-    /// Whether the provider that supplies a non-empty Cloudflare Stream API token (the last one that has it, as
-    /// configuration resolves it) is an appsettings file. An empty value in a file (a placeholder) is not a token.
+    /// Whether any loaded appsettings file holds a non-empty Cloudflare Stream API token, whichever source wins: a token
+    /// written in such a file is refused even when an environment variable (empty or not) or user-secrets overrides it.
+    /// An empty value in a file (a placeholder) is not a token. Other sources are not inspected.
     /// </summary>
     internal static bool TokenFromAppSettings(IConfiguration configuration)
     {
@@ -79,17 +81,11 @@ public sealed class VideoOptions
         }
 
         var key = $"{SectionName}:{nameof(CloudflareStream)}:{nameof(CloudflareStreamOptions.ApiToken)}";
-        foreach (var source in root.Providers.Reverse())
-        {
-            if (source.TryGet(key, out var value))
-            {
-                return !string.IsNullOrEmpty(value)
-                    && source is FileConfigurationProvider { Source.Path: { } path }
-                    && Path.GetFileName(path).StartsWith("appsettings", StringComparison.OrdinalIgnoreCase);
-            }
-        }
-
-        return false;
+        return root.Providers.Any(source =>
+            source is FileConfigurationProvider { Source.Path: { } path }
+            && Path.GetFileName(path).StartsWith("appsettings", StringComparison.OrdinalIgnoreCase)
+            && source.TryGet(key, out var value)
+            && !string.IsNullOrEmpty(value));
     }
 }
 

@@ -154,23 +154,118 @@ public sealed class VideoOptionsTests
         }
     }
 
+    /// <summary>
+    /// A token written in an appsettings file is refused even when a later source overrides it: an empty environment
+    /// variable (<c>Video__CloudflareStream__ApiToken=</c>, as a container's environment can hold it; Windows cannot
+    /// hold an empty environment variable, so an in-memory source stands in for it) or a real token from the
+    /// environment. The refusal names neither value.
+    /// </summary>
     [Theory]
-    [InlineData("")]
-    [InlineData("a-token-value-from-a-file-0123456789")]
-    public void ApiToken_FromAnotherSource_OverridingAnAppSettingsFile_IsAccepted(string fileValue)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ApiToken_InAnAppSettingsFile_OverriddenByAnEnvironmentVariable_StillStopsTheHost(bool emptyOverride)
+    {
+        const string fileToken = "FILE_token-0123456789abcdefghijklmn";
+        WithTemporaryDirectory(directory =>
+        {
+            var builder = new ConfigurationBuilder()
+                .AddInMemoryCollection(CloudflareSettings("CloudflareStream", token: null))
+                .AddJsonFile(AppSettingsFile(directory, "appsettings.Production.json", fileToken));
+            var prefix = $"LP_TEST_{Guid.NewGuid():N}_";
+            if (emptyOverride)
+            {
+                builder.AddInMemoryCollection(new Dictionary<string, string?> { ["Video:CloudflareStream:ApiToken"] = "" });
+            }
+            else
+            {
+                System.Environment.SetEnvironmentVariable($"{prefix}Video__CloudflareStream__ApiToken", Token);
+                builder.AddEnvironmentVariables(prefix);
+            }
+
+            try
+            {
+                var configuration = builder.Build();
+                Assert.Equal(emptyOverride ? "" : Token, configuration["Video:CloudflareStream:ApiToken"]);
+
+                using var services = Build(configuration, "Production");
+                var failure = Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(
+                    () => services.GetRequiredService<Microsoft.Extensions.Options.IOptions<VideoOptions>>().Value);
+                Assert.Contains("never from an appsettings file", failure.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain(fileToken, failure.Message, StringComparison.Ordinal);
+                Assert.DoesNotContain(Token, failure.Message, StringComparison.Ordinal);
+            }
+            finally
+            {
+                System.Environment.SetEnvironmentVariable($"{prefix}Video__CloudflareStream__ApiToken", null);
+            }
+        });
+    }
+
+    /// <summary>A token from the environment is accepted, also over an empty placeholder in an appsettings file.</summary>
+    [Fact]
+    public void ApiToken_FromEnvironmentVariables_IsAccepted()
+    {
+        WithTemporaryDirectory(directory =>
+        {
+            var prefix = $"LP_TEST_{Guid.NewGuid():N}_";
+            System.Environment.SetEnvironmentVariable($"{prefix}Video__CloudflareStream__ApiToken", Token);
+            try
+            {
+                var configuration = new ConfigurationBuilder()
+                    .AddInMemoryCollection(CloudflareSettings("CloudflareStream", token: null))
+                    .AddJsonFile(AppSettingsFile(directory, "appsettings.json", ""))
+                    .AddEnvironmentVariables(prefix)
+                    .Build();
+
+                using var services = Build(configuration, "Production");
+                Assert.IsType<CloudflareStreamVideoProvider>(services.GetRequiredService<IVideoProvider>());
+                Assert.Equal(Token, services.GetRequiredService<Microsoft.Extensions.Options.IOptions<VideoOptions>>().Value.CloudflareStream.ApiToken);
+            }
+            finally
+            {
+                System.Environment.SetEnvironmentVariable($"{prefix}Video__CloudflareStream__ApiToken", null);
+            }
+        });
+    }
+
+    /// <summary>
+    /// A token from user-secrets is accepted, also over an empty placeholder in an appsettings file. User-secrets is a
+    /// <c>secrets.json</c> file loaded as JSON (what <c>AddUserSecrets</c> adds); a temporary one stands in for the
+    /// developer's profile, which the test never reads.
+    /// </summary>
+    [Fact]
+    public void ApiToken_FromUserSecrets_IsAccepted()
+    {
+        WithTemporaryDirectory(directory =>
+        {
+            var secrets = Directory.CreateDirectory(Path.Combine(directory, "secrets")).FullName;
+            File.WriteAllText(Path.Combine(secrets, "secrets.json"), $$"""{ "Video:CloudflareStream:ApiToken": "{{Token}}" }""");
+            using var files = new PhysicalFileProvider(secrets);
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(CloudflareSettings("CloudflareStream", token: null))
+                .AddJsonFile(AppSettingsFile(directory, "appsettings.Development.json", ""))
+                .AddJsonFile(files, "secrets.json", optional: false, reloadOnChange: false)
+                .Build();
+
+            using var services = Build(configuration, "Development");
+            Assert.IsType<CloudflareStreamVideoProvider>(services.GetRequiredService<IVideoProvider>());
+            Assert.Equal(Token, services.GetRequiredService<Microsoft.Extensions.Options.IOptions<VideoOptions>>().Value.CloudflareStream.ApiToken);
+        });
+    }
+
+    private static string AppSettingsFile(string directory, string name, string token)
+    {
+        var file = Path.Combine(directory, name);
+        File.WriteAllText(file, $$"""{ "Video": { "CloudflareStream": { "ApiToken": "{{token}}" } } }""");
+        return file;
+    }
+
+    private static void WithTemporaryDirectory(Action<string> test)
     {
         var directory = Directory.CreateTempSubdirectory("lp-video-options-");
         try
         {
-            var file = Path.Combine(directory.FullName, "appsettings.json");
-            File.WriteAllText(file, $$"""{ "Video": { "CloudflareStream": { "ApiToken": "{{fileValue}}" } } }""");
-            var configuration = new ConfigurationBuilder()
-                .AddJsonFile(file)
-                .AddInMemoryCollection(CloudflareSettings("CloudflareStream", Token)) // as environment variables would
-                .Build();
-
-            using var services = Build(configuration, "Production");
-            Assert.IsType<CloudflareStreamVideoProvider>(services.GetRequiredService<IVideoProvider>());
+            test(directory.FullName);
         }
         finally
         {

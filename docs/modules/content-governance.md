@@ -1054,8 +1054,9 @@ L3.2a's approved design for the first four is in §15.
   `TooLong`; a too-large size is refused at reservation), the status refresh, one audit row per change, the Staff
   preview (the fake provider returns a placeholder address) and the Worker's synchronization (claims, fencing, D2,
   D3, audit parity). The Cloudflare provider itself is tested only against stubbed HTTP answers.
-- **Guard added with this deferral:** a non-empty `Video:CloudflareStream:ApiToken` supplied by any
-  `appsettings*.json` file stops the host, whatever the provider (the rule of the R2 credentials). A test checks
+- **Guard added with this deferral:** a non-empty `Video:CloudflareStream:ApiToken` in any loaded
+  `appsettings*.json` file stops the API or the Worker, whatever the provider and even when an environment variable
+  (empty or not) or user-secrets overrides it. A test checks
   the shipped API and Worker files: Development is Fake without any Cloudflare setting, and no file holds a token.
 - **The switch to Cloudflare Stream (when O3 or production is approved)** is configuration only, in the API and the
   Worker: `Video__Provider=CloudflareStream`, `Video__CloudflareStream__AccountId`, `__CustomerCode`, `__ApiToken`
