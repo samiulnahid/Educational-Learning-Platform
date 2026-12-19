@@ -15,7 +15,8 @@ namespace LearningPlatform.Application.Content.Videos;
 /// archive; the class scope; one audit event per change in the same transaction). Only these need video handling:
 /// <list type="bullet">
 /// <item><b>Create</b> on a Topic or Subtopic only (D2), with title and description translations.</item>
-/// <item><b>Upload</b> (the Draft's author): three steps, so no provider call runs inside a database transaction.
+/// <item><b>Upload</b> (the Draft's author, for a file of a declared size within the limit; L3.2a: a resumable tus
+/// upload, created by the provider for that size): three steps, so no provider call runs inside a database transaction.
 /// (1) Under the class and item locks a <see cref="VideoStatus.Reserved"/> row is inserted for the Draft (at most one per
 /// Draft, enforced by the database; a concurrent second request is <c>409 content.video.upload_in_progress</c>).
 /// (2) The provider creates the video and a one-time upload address. (3) Under the locks again the provider's id is
@@ -24,7 +25,8 @@ namespace LearningPlatform.Application.Content.Videos;
 /// provider id always comes from the provider's answer, never from the browser; the address is returned once and never
 /// stored, logged or audited.</item>
 /// <item><b>Refresh</b>: asks the provider for a pending video's state and records it through the database function,
-/// which also fails a video over its limits (D3).</item>
+/// which also fails a video over its limits (D3). L3.2a decision A11: a video the provider does not know, or whose
+/// upload never arrived, becomes Failed (Missing) only once its upload address has expired plus <see cref="MissingGrace"/>.</item>
 /// <item><b>Remove</b> the Draft's video, and the staff <b>preview</b> of a ready video.</item>
 /// </list>
 /// Submitting, approving and publishing need a ready video (<see cref="ContentVersionHandlers"/> and the database).
@@ -51,6 +53,12 @@ public sealed class ContentVideoHandlers(
 
     /// <summary>How long a staff preview address lives.</summary>
     public static readonly TimeSpan PreviewLifetime = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// L3.2a decision A11: how long after its upload address expired a video the provider does not know (or that is still
+    /// waiting for its upload) stays pending before it becomes Failed (Missing).
+    /// </summary>
+    public static readonly TimeSpan MissingGrace = TimeSpan.FromMinutes(15);
 
     /// <summary>A Video item with its first Draft version, on a Topic or Subtopic in the caller's class scope.</summary>
     public async Task<Result<ContentItemDetailResponse>> CreateAsync(CreateVideoRequest request, CancellationToken cancellationToken = default)
@@ -120,7 +128,7 @@ public sealed class ContentVideoHandlers(
     /// in place of any earlier video. See the class summary for the three steps.
     /// </summary>
     public async Task<Result<ContentVideoUploadResponse>> ReserveUploadAsync(
-        Guid itemId, Guid versionId, ContentVersionActionRequest request, CancellationToken cancellationToken = default)
+        Guid itemId, Guid versionId, ReserveVideoUploadRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -131,6 +139,11 @@ public sealed class ContentVideoHandlers(
             if (OwnDraft(context, versionId, request.Version) is { } refused)
             {
                 return refused;
+            }
+
+            if (request.SizeBytes > limits.MaxBytes)
+            {
+                return ContentErrors.VideoTooLarge;
             }
 
             if (await videos.FindPendingReservationAsync(versionId, token) is { } pending)
@@ -160,7 +173,7 @@ public sealed class ContentVideoHandlers(
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(ProviderTimeout);
-            ticket = await provider.CreateUploadAsync(videoId, limits, timeout.Token);
+            ticket = await provider.CreateUploadAsync(videoId, limits, request.SizeBytes, timeout.Token);
         }
         catch (Exception exception) when (exception is VideoProviderUnavailableException or OperationCanceledException)
         {
@@ -254,7 +267,7 @@ public sealed class ContentVideoHandlers(
             return ContentErrors.VideoProviderUnavailable;
         }
 
-        if (ChangeOf(video, status) is not { } change)
+        if (ChangeOf(video, status, timeProvider.GetUtcNow()) is not { } change)
         {
             return ToResponse(video);
         }
@@ -341,19 +354,29 @@ public sealed class ContentVideoHandlers(
         }
     }
 
-    /// <summary>The status change a provider report means for a video; <c>null</c> when nothing changes.</summary>
-    internal static VideoStatusChange? ChangeOf(ContentVideoRow video, VideoProviderStatus status) => status.State switch
+    /// <summary>
+    /// The status change a provider report at <paramref name="now"/> means for a video; <c>null</c> when nothing changes.
+    /// A video the provider does not know, or one still waiting for its upload, becomes Failed (Missing) only after its
+    /// upload address expired plus <see cref="MissingGrace"/> (A11); before that nothing changes.
+    /// </summary>
+    internal static VideoStatusChange? ChangeOf(ContentVideoRow video, VideoProviderStatus status, DateTimeOffset now) => status.State switch
     {
+        VideoProviderState.AwaitingUpload when video.Status == VideoStatus.AwaitingUpload && PastGrace(video, now) =>
+            new VideoStatusChange(video.Id, VideoStatus.Failed, Failure: VideoFailure.Missing),
         VideoProviderState.Processing when video.Status == VideoStatus.AwaitingUpload =>
             new VideoStatusChange(video.Id, VideoStatus.Processing, SizeBytes: status.SizeBytes),
         VideoProviderState.Ready when video.Status is VideoStatus.AwaitingUpload or VideoStatus.Processing =>
             new VideoStatusChange(video.Id, VideoStatus.Ready, SizeBytes: status.SizeBytes, DurationSeconds: status.DurationSeconds),
         VideoProviderState.Failed when video.Status is VideoStatus.AwaitingUpload or VideoStatus.Processing =>
             new VideoStatusChange(video.Id, VideoStatus.Failed, Failure: VideoFailure.ProviderError),
-        VideoProviderState.Missing when video.Status is VideoStatus.AwaitingUpload or VideoStatus.Processing =>
+        VideoProviderState.Missing when video.Status is VideoStatus.AwaitingUpload or VideoStatus.Processing && PastGrace(video, now) =>
             new VideoStatusChange(video.Id, VideoStatus.Failed, Failure: VideoFailure.Missing),
         _ => null,
     };
+
+    /// <summary>Whether the video's upload address expired more than <see cref="MissingGrace"/> before <paramref name="now"/>.</summary>
+    private static bool PastGrace(ContentVideoRow video, DateTimeOffset now) =>
+        video.UploadExpiresAt is not { } expires || now >= expires + MissingGrace;
 
     internal static ContentVideoResponse ToResponse(ContentVideoRow video) =>
         new(

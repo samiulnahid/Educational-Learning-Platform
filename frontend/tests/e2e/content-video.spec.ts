@@ -7,8 +7,9 @@ import { newWorld, setRolePermissions, signInAs } from "./support/stub";
  * L3.1 against the TEST-ONLY stub API (stub-content.mjs mirrors the contract, with the fake provider): video lessons
  * are offered on topics and subtopics only; an author creates one, cannot submit it before the video is ready, uploads
  * a file (progress, then processing), checks the status until it is ready and submits; an independent reviewer previews
- * it (the development placeholder) and approves and publishes it. The upload goes to the API's own fake address with
- * the CSRF token. Both languages; no console or CSP errors.
+ * it (the development placeholder) and approves and publishes it. L3.2a: the reservation declares the file's size,
+ * and the upload goes to the API's own fake address with tus 1.0.0 (HEAD for the offset, then PATCH with the CSRF
+ * token), as it goes to the real provider. Both languages; no console or CSP errors.
  */
 
 const TOPIC = "00000000-0000-7000-8000-00000000a001";
@@ -73,17 +74,29 @@ test.describe("video lessons (admin)", () => {
         await author.page.getByRole("button", { name: c.actions.submit }).click();
         await expect(alertOf(author.page)).toContainText(c.errors.content_video_not_ready);
 
-        // The upload: an address is reserved, the file goes to it with the anti-forgery token, then it is processed.
+        // The upload: an address is reserved for the file's size; the browser asks for the offset (HEAD) and sends the
+        // file (PATCH, tus 1.0.0, with the anti-forgery token); then it is processed.
+        const reserve = author.page.waitForRequest(
+          (request) => request.method() === "POST" && request.url().endsWith("/upload"),
+        );
+        const offset = author.page.waitForRequest(
+          (request) => request.method() === "HEAD" && UPLOAD.test(new URL(request.url()).pathname),
+        );
         const upload = author.page.waitForRequest(
-          (request) => request.method() === "POST" && UPLOAD.test(new URL(request.url()).pathname),
+          (request) => request.method() === "PATCH" && UPLOAD.test(new URL(request.url()).pathname),
         );
         await author.page.getByLabel(c.video.add).setInputFiles({
           name: "lesson.mp4",
           mimeType: "video/mp4",
           buffer: Buffer.alloc(64 * 1024, 7),
         });
+        expect((await reserve).postDataJSON()).toMatchObject({ sizeBytes: 64 * 1024 });
+        expect(await (await offset).headerValue("tus-resumable")).toBe("1.0.0");
         const sent = await upload;
         expect(await sent.headerValue("x-csrf-token")).toBeTruthy();
+        expect(await sent.headerValue("tus-resumable")).toBe("1.0.0");
+        expect(await sent.headerValue("upload-offset")).toBe("0");
+        expect(await sent.headerValue("content-type")).toBe("application/offset+octet-stream");
         const panel = author.page.getByTestId("video-status");
         await expect(panel).toContainText(c.video.statuses.Processing);
 

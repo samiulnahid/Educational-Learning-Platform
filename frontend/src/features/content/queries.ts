@@ -40,7 +40,14 @@ import {
   type WithdrawalCategory,
   withdrawVersion,
 } from "@/features/content/api";
-import { apiClient, apiUploader, apiUrl, type UploadProgress } from "@/lib/api/client";
+import {
+  apiClient,
+  apiUploader,
+  apiUploadSession,
+  apiUrl,
+  type UploadProgress,
+} from "@/lib/api/client";
+import { createVideoUploader } from "@/features/content/video-upload";
 
 /**
  * Content data in the browser (C0). Mutations are never retried automatically. After every write,
@@ -368,9 +375,13 @@ export const useSaveVideoDraft = () => {
   );
 };
 
+/** L3.2a: resumable (tus) video uploads from this browser tab. */
+const videoUploader = createVideoUploader({ session: apiUploadSession });
+
 /**
- * Reserves an upload address and sends the file to it, reporting progress. The item is reloaded afterwards whatever
- * the outcome (the reservation changed the Draft's token and video, even when the upload then failed).
+ * Reserves an upload address for the file's exact size and sends the file to it (resumable), reporting progress. The
+ * item is reloaded afterwards whatever the outcome (the reservation changed the Draft's token and video, even when
+ * the upload then failed).
  */
 export const useUploadVideo = () =>
   useItemMutation(
@@ -388,9 +399,10 @@ export const useUploadVideo = () =>
         variables.itemId,
         variables.versionId,
         variables.version,
+        variables.file.size,
       );
       variables.onReserved?.();
-      await uploadVideoFile(apiUploader, reserved.uploadUrl, variables.file, {
+      await uploadVideoFile(videoUploader, reserved.uploadUrl, variables.file, {
         onProgress: variables.onProgress,
         signal: variables.signal,
       });

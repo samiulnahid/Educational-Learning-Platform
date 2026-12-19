@@ -20,6 +20,11 @@ import {
   parseVideoUpload,
   type QuestionDuplicate,
 } from "@/features/content/schemas";
+import type {
+  VideoUploader,
+  VideoUploadOptions,
+  VideoUploadTarget,
+} from "@/features/content/video-upload";
 
 /**
  * The content governance API (C0; docs/api/README.md, content-governance.md). Admin only. Writing needs
@@ -92,6 +97,9 @@ export const CONTENT_ERROR_CODES = [
   "content.video.not_ready",
   "content.video.upload_in_progress",
   "content.video.provider_unavailable",
+  "content.video.too_large",
+  "content.video.upload_offset_mismatch",
+  "content.video.invalid_upload_chunk",
 ] as const;
 
 /**
@@ -629,12 +637,33 @@ export const VIDEO_ANCHOR_KINDS: readonly AnchorKind[] = ["Topic", "Subtopic"];
 export const allowsVideo = (anchorKind: AnchorKind) => VIDEO_ANCHOR_KINDS.includes(anchorKind);
 
 /**
- * The upload addresses this interface sends a file to with the session (cookies and the anti-forgery token): only the
- * API's own development upload path. L3.1 has no real provider; an address of any other origin is refused here, so
- * the session never travels to a third party (L3.2 decides how the real provider's direct upload works).
+ * The upload address this interface sends a file to with the session (cookies and the anti-forgery token): only the
+ * API's own development upload path (the fake provider). Any other relative address is refused, so the session never
+ * goes anywhere else.
  */
 const API_VIDEO_UPLOAD_PATH = /^\/api\/v1\/content\/video-uploads\/[A-Za-z0-9_-]+\/[0-9a-f]{64}$/;
 export const isApiVideoUploadUrl = (uploadUrl: string) => API_VIDEO_UPLOAD_PATH.test(uploadUrl);
+
+/**
+ * L3.2a: where a reserved upload goes. The API's own path is sent with the session; a video provider's address must be
+ * an absolute `https` URL without credentials or a fragment, and is sent without the session (no cookie, no header of
+ * ours). The provider's host is not fixed here: the page's Content Security Policy (`connect-src`) decides which
+ * hosts the browser may reach. Anything else is refused unsent.
+ */
+export function videoUploadTarget(uploadUrl: string): VideoUploadTarget | undefined {
+  if (isApiVideoUploadUrl(uploadUrl)) return { kind: "api", path: uploadUrl };
+  if (!/^https:\/\//i.test(uploadUrl)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(uploadUrl);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.hash || !url.hostname) {
+    return undefined;
+  }
+  return { kind: "provider", url: url.href };
+}
 
 const videoActionPath = (
   template:
@@ -676,21 +705,26 @@ export async function saveVideoDraft(
   );
 }
 
-/** Reserves a new video for the caller's Draft (with the version's token): its one-time upload address. */
+/**
+ * Reserves a new video for the caller's Draft (with the version's token) and the file's exact size in bytes: its
+ * one-time resumable upload address (L3.2a; a size above the limit is refused with `content.video.too_large`).
+ */
 export async function reserveVideoUpload(
   client: Pick<ApiClient, "post">,
   itemId: string,
   versionId: string,
   version: string,
+  sizeBytes: number,
 ): Promise<ContentVideoUpload> {
   return parseVideoUpload(
     await client.post<unknown>(videoActionPath(CONTENT_PATHS.videoUpload, itemId, versionId), {
       version,
+      sizeBytes,
     }),
   );
 }
 
-/** Thrown when an upload address is not one this interface may send the session to (see isApiVideoUploadUrl). */
+/** Thrown when an upload address is not one this interface may send a file to (see videoUploadTarget). */
 export class UnsupportedVideoUploadError extends Error {
   constructor() {
     super("The video upload address is not supported.");
@@ -698,17 +732,16 @@ export class UnsupportedVideoUploadError extends Error {
   }
 }
 
-/** Sends the file to its reserved upload address (multipart field `file`), reporting progress. */
+/** Sends the file to its reserved upload address (resumable, tus), reporting progress. */
 export async function uploadVideoFile(
-  upload: Uploader,
+  upload: VideoUploader,
   uploadUrl: string,
   file: File,
-  options?: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal },
+  options?: VideoUploadOptions,
 ): Promise<void> {
-  if (!isApiVideoUploadUrl(uploadUrl)) throw new UnsupportedVideoUploadError();
-  const form = new FormData();
-  form.append("file", file, file.name);
-  await upload<unknown>(uploadUrl, form, options);
+  const target = videoUploadTarget(uploadUrl);
+  if (!target) throw new UnsupportedVideoUploadError();
+  await upload(target, file, options);
 }
 
 /** Asks the API to check the processing status of the version's video with the provider. */

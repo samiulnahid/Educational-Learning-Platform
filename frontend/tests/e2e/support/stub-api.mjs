@@ -1408,11 +1408,16 @@ async function handle(req, res) {
   if (origin === FRONTEND_ORIGIN) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Credentials", "true");
+    // L3.2a: the resumable (tus) upload reads these, like the API's policy exposes them.
+    res.setHeader(
+      "Access-Control-Expose-Headers",
+      "X-Correlation-Id, api-supported-versions, Location, Upload-Offset, Upload-Length, Tus-Resumable",
+    );
     res.setHeader("Vary", "Origin");
   }
   if (req.method === "OPTIONS") {
     if (origin === FRONTEND_ORIGIN) {
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE");
+      res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE");
       res.setHeader(
         "Access-Control-Allow-Headers",
         req.headers["access-control-request-headers"] ?? "content-type",

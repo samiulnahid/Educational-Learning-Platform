@@ -29,7 +29,9 @@ public static class CorsExtensions
                 .AllowAnyHeader()
                 .AllowAnyMethod()
                 .AllowCredentials()
-                .WithExposedHeaders("X-Correlation-Id", "api-supported-versions", "Location");
+                // Upload-Offset, Upload-Length and Tus-Resumable: the development fake provider's resumable (tus) video
+                // upload answers (L3.2a); the browser's tus client reads them.
+                .WithExposedHeaders("X-Correlation-Id", "api-supported-versions", "Location", "Upload-Offset", "Upload-Length", "Tus-Resumable");
         }));
 
         return services;

@@ -267,7 +267,10 @@
     "content_video_not_found": "This version has no video.",
     "content_video_not_ready": "The video has not finished processing yet. It can be submitted, approved or published only when it is ready.",
     "content_video_upload_in_progress": "Another upload is being prepared for this version. Try again in a moment.",
-    "content_video_provider_unavailable": "The video service is not available. Try again later."
+    "content_video_provider_unavailable": "The video service is not available. Try again later.",
+    "content_video_too_large": "The video file is larger than the allowed size.",
+    "content_video_upload_offset_mismatch": "The upload continued from the wrong position. Try the upload again.",
+    "content_video_invalid_upload_chunk": "A part of the upload was not valid. Try the upload again."
   },
   "contentTypes": {
     "TextNote": "Note",

@@ -10,18 +10,19 @@ namespace LearningPlatform.Application.Content.Videos;
 public interface IVideoProvider
 {
     /// <summary>
-    /// Creates a provider video and a one-time upload address for it, limited to <paramref name="limits"/>.
-    /// <paramref name="videoId"/> is our reservation id (sent as metadata, so an orphan can be traced). The upload
-    /// address is a short-lived credential: it is returned to the author once and never stored, logged or audited.
+    /// Creates a provider video and a one-time resumable (tus) upload address for exactly <paramref name="sizeBytes"/>
+    /// bytes, limited to <paramref name="limits"/> and playable only with a signed token. <paramref name="videoId"/> is
+    /// our reservation id (given to the provider as the video's name, so an orphan can be traced). The upload address is
+    /// a short-lived credential: it is returned to the author once and never stored, logged or audited.
     /// </summary>
-    Task<VideoUploadTicket> CreateUploadAsync(Guid videoId, VideoUploadLimits limits, CancellationToken cancellationToken = default);
+    Task<VideoUploadTicket> CreateUploadAsync(Guid videoId, VideoUploadLimits limits, long sizeBytes, CancellationToken cancellationToken = default);
 
     /// <summary>The provider's current state of a video.</summary>
     Task<VideoProviderStatus> GetStatusAsync(string providerVideoId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// A short-lived address for staff to watch a ready video (the reviewer preview). Never for Students: Student playback
-    /// and its signed tokens come with L3.3.
+    /// A short-lived address for staff to watch a ready video (the reviewer preview), created server-side after the
+    /// caller's authorization. Never for Students: Student playback and its signed tokens come with L3.2b.
     /// </summary>
     Task<VideoPreviewTicket> CreatePreviewAsync(string providerVideoId, TimeSpan lifetime, CancellationToken cancellationToken = default);
 }
@@ -49,7 +50,10 @@ public sealed record VideoUploadLimits(long MaxBytes, int MaxDurationSeconds)
         MaxBytes is >= MinBytes and <= UpperBytes && MaxDurationSeconds is >= MinDurationSeconds and <= UpperDurationSeconds;
 }
 
-/// <summary>A provider video and its one-time upload address (<c>POST</c>, multipart field <c>file</c>).</summary>
+/// <summary>
+/// A provider video and its one-time resumable upload address (tus 1.0.0: <c>HEAD</c>, then <c>PATCH</c>), created for
+/// the reserved size. A relative address is this API's own (the development fake provider).
+/// </summary>
 public sealed record VideoUploadTicket(string ProviderVideoId, string UploadUrl, DateTimeOffset ExpiresAt);
 
 /// <summary>What the provider reports about a video.</summary>
@@ -67,7 +71,10 @@ public enum VideoProviderState
     /// <summary>The provider could not process it.</summary>
     Failed,
 
-    /// <summary>The provider does not know the video (deleted, or the upload address expired unused).</summary>
+    /// <summary>
+    /// The provider does not know the video (deleted, or the upload address expired unused). A pending video becomes
+    /// Failed (Missing) only once its upload address has expired plus <see cref="ContentVideoHandlers.MissingGrace"/>.
+    /// </summary>
     Missing,
 }
 

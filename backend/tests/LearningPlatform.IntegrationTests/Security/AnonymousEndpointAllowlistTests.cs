@@ -84,10 +84,15 @@ public sealed class AnonymousEndpointAllowlistTests(ApiFactory factory) : IClass
             : ["*"];
 
     // A route value of the right type, so the request reaches the endpoint: an integer for `:int` (L6.1's answer
-    // position), a GUID for everything else.
+    // position), 64 hex digits for `:length(64)` (the fake video upload token, L3.1/L3.2a), a GUID for everything else.
     private static string FillRoute(string pattern) =>
         System.Text.RegularExpressions.Regex.Replace(
             pattern.TrimStart('/').Replace("{version:apiVersion}", "1", StringComparison.Ordinal),
             "\\{[^}]+\\}",
-            match => match.Value.EndsWith(":int}", StringComparison.Ordinal) ? "1" : Guid.NewGuid().ToString());
+            match => match.Value switch
+            {
+                var value when value.EndsWith(":int}", StringComparison.Ordinal) => "1",
+                var value when value.EndsWith(":length(64)}", StringComparison.Ordinal) => new string('a', 64),
+                _ => Guid.NewGuid().ToString(),
+            });
 }

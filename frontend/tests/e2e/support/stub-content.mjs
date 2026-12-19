@@ -16,9 +16,11 @@
 // content.order.items_mismatch unless every listed lesson is named once). Students see kinds, the authors' order and,
 // with an entitlement (test-only `entitled` seed flag), the published version's files.
 // L3.1: video lessons (`contentType: "Video"`, Topic and Subtopic only; `video` on each version without the provider's
-// id). /api/v1/content/videos creates and saves; …/upload reserves a one-time fake upload address (the caller's own
-// Draft, with its token; the new video replaces the Draft's), the address takes one multipart file (counted, then
-// Processing), the first …/refresh after that makes it Ready (600 s), …/video removes it, …/preview answers the fake
+// id). /api/v1/content/videos creates and saves; …/upload reserves a one-time fake upload address for the declared
+// `sizeBytes` (the caller's own Draft, with its token; the new video replaces the Draft's; 400 content.video.too_large
+// above the limit). L3.2a: the address speaks tus 1.0.0 like the API's fake provider (HEAD answers the offset; PATCH
+// appends a chunk under Cloudflare's chunk rules; the last byte makes it Processing), the first …/refresh after that
+// makes it Ready (600 s), …/video removes it, …/preview answers the fake
 // provider's placeholder for a Ready video. Submit, approve and restore need a Ready video (422 content.video.not_ready);
 // a new version keeps a usable video. Never in a Student response.
 // Not production code.
@@ -37,6 +39,9 @@ const VIDEO_UPLOAD_PATH = /^\/api\/v1\/content\/video-uploads\/fake\/([0-9a-f]{6
 const VIDEO_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 const VIDEO_MAX_SECONDS = 60 * 60;
 const VIDEO_USABLE = ["AwaitingUpload", "Processing", "Ready"];
+/** Cloudflare Stream's tus chunk rules, as the API's fake provider applies them (L3.2a). */
+const VIDEO_MIN_CHUNK = 5 * 1024 * 1024;
+const VIDEO_CHUNK_MULTIPLE = 256 * 1024;
 const LESSON_KINDS = [
   "Note",
   "Overview",
@@ -74,7 +79,7 @@ const ASSET_TYPES = {
   webp: { kind: "Webp", mime: "image/webp", signature: [0x52, 0x49, 0x46, 0x46] },
 };
 
-/** The raw request body (the multipart upload; never parsed as JSON). */
+/** The raw request body (a multipart upload or a tus chunk; never parsed as JSON). */
 const readBytes = (req) =>
   new Promise((resolve, reject) => {
     const chunks = [];
@@ -937,6 +942,9 @@ export function createContentStub({
       return res.end();
     }
     if (req.method !== "POST") return problem(res, 404, "stub.not_found");
+    if (!Number.isSafeInteger(body?.sizeBytes) || body.sizeBytes <= 0)
+      return invalid(res, "sizeBytes");
+    if (body.sizeBytes > VIDEO_MAX_BYTES) return problem(res, 400, "content.video.too_large");
     const uploadToken = createHash("sha256").update(randomUUID()).digest("hex");
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     version.video = {
@@ -952,6 +960,9 @@ export function createContentStub({
       readyAt: null,
       providerId: `fake-${randomUUID()}`,
       uploadToken,
+      uploadLength: body.sizeBytes,
+      received: 0,
+      chunk: undefined,
     };
     version.token = token();
     return send(res, 200, {
@@ -961,27 +972,70 @@ export function createContentStub({
     });
   }
 
-  /** L3.1: the fake provider's one-time upload address (an authenticated author with the CSRF token, like the API). */
+  /**
+   * L3.1, L3.2a: the fake provider's one-time resumable (tus 1.0.0) upload address, like the API's: HEAD answers the
+   * offset; PATCH (an authenticated author with the CSRF token) appends a chunk under Cloudflare's chunk rules; the
+   * last byte makes the video Processing and spends the address.
+   */
   async function fakeVideoUpload(req, res, cookies, { videoUpload, content, has, now }) {
-    if (req.method !== "POST") return problem(res, 404, "stub.not_found");
-    if (!verifyStateChange(req, res, cookies)) return;
+    if (req.method !== "HEAD" && req.method !== "PATCH") return problem(res, 404, "stub.not_found");
+    if (req.method === "PATCH" && !verifyStateChange(req, res, cookies)) return;
     if (!has(AUTHOR)) return problem(res, 403, "auth.forbidden");
     const video = [...content.items.values()]
       .flatMap((item) => item.versions)
       .map((version) => version.video)
       .find((candidate) => candidate?.uploadToken === videoUpload[1]);
-    if (!video || video.status !== "AwaitingUpload")
+    const tus = { "Cache-Control": "no-store", "Tus-Resumable": "1.0.0" };
+    if (!video || video.status !== "AwaitingUpload") {
+      if (req.method === "HEAD") {
+        res.writeHead(404, tus);
+        return res.end();
+      }
       return problem(res, 404, "content.video.not_found");
-    const part = filePart(req.headers["content-type"], await readBytes(req));
-    if (!part || part.bytes.length === 0) return problem(res, 400, "content.asset.invalid_upload");
-    Object.assign(video, {
-      status: "Processing",
-      sizeBytes: part.bytes.length,
-      statusChangedAt: now,
-      uploadToken: undefined,
-      uploaded: true,
-    });
-    res.writeHead(204, { "Cache-Control": "no-store" });
+    }
+    if (req.method === "HEAD") {
+      res.writeHead(200, {
+        ...tus,
+        "Upload-Offset": String(video.received),
+        "Upload-Length": String(video.uploadLength),
+      });
+      return res.end();
+    }
+
+    const offset = /^[0-9]+$/.test(req.headers["upload-offset"] ?? "")
+      ? Number(req.headers["upload-offset"])
+      : undefined;
+    if (
+      req.headers["tus-resumable"] !== "1.0.0" ||
+      (req.headers["content-type"] ?? "").toLowerCase() !== "application/offset+octet-stream" ||
+      offset === undefined
+    )
+      return problem(res, 400, "content.video.invalid_upload_chunk");
+    if (offset !== video.received) return problem(res, 409, "content.video.upload_offset_mismatch");
+    const count = (await readBytes(req)).length;
+    const end = offset + count;
+    const final = end === video.uploadLength;
+    if (
+      count === 0 ||
+      end > video.uploadLength ||
+      (!final &&
+        (count < VIDEO_MIN_CHUNK ||
+          count % VIDEO_CHUNK_MULTIPLE !== 0 ||
+          (video.chunk !== undefined && count !== video.chunk)))
+    )
+      return problem(res, 400, "content.video.invalid_upload_chunk");
+    video.received = end;
+    video.chunk ??= final ? undefined : count;
+    if (final) {
+      Object.assign(video, {
+        status: "Processing",
+        sizeBytes: end,
+        statusChangedAt: now,
+        uploadToken: undefined,
+        uploaded: true,
+      });
+    }
+    res.writeHead(204, { ...tus, "Upload-Offset": String(end) });
     return res.end();
   }
 

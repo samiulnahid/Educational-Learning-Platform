@@ -42,6 +42,9 @@ public static class ContentErrorCodes
     public const string VideoNotReady = "content.video.not_ready";
     public const string VideoUploadInProgress = "content.video.upload_in_progress";
     public const string VideoProviderUnavailable = "content.video.provider_unavailable";
+    public const string VideoTooLarge = "content.video.too_large";
+    public const string VideoUploadOffsetMismatch = "content.video.upload_offset_mismatch";
+    public const string VideoInvalidUploadChunk = "content.video.invalid_upload_chunk";
     public const string Forbidden = "auth.forbidden";
 }
 
@@ -93,6 +96,12 @@ public static class ContentErrors
     public static readonly Error VideoNotReady = Error.BusinessRule(ContentErrorCodes.VideoNotReady, "The version needs a video that has finished processing before it can be submitted, approved or published.");
     /// <summary>L3.1: another upload is being prepared for the same Draft.</summary>
     public static readonly Error VideoUploadInProgress = Error.Conflict(ContentErrorCodes.VideoUploadInProgress, "Another upload is being prepared for this version. Try again in a moment.");
+    /// <summary>L3.2a: the declared file size is over the platform's video upload limit (owner decision D3).</summary>
+    public static readonly Error VideoTooLarge = Error.Validation(ContentErrorCodes.VideoTooLarge, "The video file is larger than the allowed size.");
+    /// <summary>L3.2a, the development fake provider's resumable upload: the client's offset is not the upload's.</summary>
+    public static readonly Error VideoUploadOffsetMismatch = Error.Conflict(ContentErrorCodes.VideoUploadOffsetMismatch, "The upload continued from the wrong position. Try the upload again.");
+    /// <summary>L3.2a, the development fake provider's resumable upload: a missing tus header, or a chunk against the chunk rules or past the declared length.</summary>
+    public static readonly Error VideoInvalidUploadChunk = Error.Validation(ContentErrorCodes.VideoInvalidUploadChunk, "A part of the upload was not valid. Try the upload again.");
     public static readonly Error VideoProviderUnavailable = Error.Unavailable(ContentErrorCodes.VideoProviderUnavailable, "The video service is not available. Try again later.");
     public static readonly Error AssetStorageUnavailable = Error.Unavailable(ContentErrorCodes.AssetStorageUnavailable, "File storage is not available. Try again later.");
     /// <summary>The shared 403 code; its title is the framework default, so the API localizes it like every other 403.</summary>

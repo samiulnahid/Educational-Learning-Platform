@@ -28,15 +28,18 @@ using static LearningPlatform.IntegrationTests.Academic.AcademicTestClient;
 namespace LearningPlatform.IntegrationTests.Content;
 
 /// <summary>
-/// Own container with the fake video provider (Testing environment only), processing that finishes at once, the smallest
-/// allowed size limit (1 MiB, so the too-large path needs no big body) and the test entitlement double.
+/// Own container with the fake video provider (Testing environment only), processing that finishes at once, an 8 MiB size
+/// limit (above Cloudflare's 5 MiB smallest chunk, so a resumed two-chunk upload fits; a larger declared size is refused
+/// at reservation, with no body), an adjustable clock (the A11 grace) and the test entitlement double.
 /// </summary>
 public sealed class VideoApiFactory : ContainersApiFactory
 {
-    public const long MaxBytes = VideoUploadLimits.MinBytes;
+    public const long MaxBytes = 8L * 1024 * 1024;
     public const int MaxDurationSeconds = 900;
 
     public TestEntitlements Entitlements { get; } = new();
+
+    public TestTimeProvider Clock { get; } = new();
 
     /// <summary>Every Serilog event of the host at the configured levels (the API reads sinks from the services).</summary>
     public VideoLogEvents Logs { get; } = new();
@@ -55,6 +58,8 @@ public sealed class VideoApiFactory : ContainersApiFactory
         {
             services.RemoveAll<ISubscriptionEntitlements>();
             services.AddSingleton<ISubscriptionEntitlements>(Entitlements);
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider>(Clock);
             services.AddSingleton<ILogEventSink>(Logs);
             services.Configure<MvcOptions>(options => options.Filters.Add(FailingUploads));
         });
@@ -124,14 +129,14 @@ public sealed class VideoLogEvents : ILogEventSink
 /// <summary>
 /// L3.1 (owner decisions D1–D3, 2026-12-18) through the real API against a DISPOSABLE database, with the fake provider:
 /// video lessons only on a Topic or Subtopic (API and database); the upload workflow (reserve → upload → refresh →
-/// Ready) with its audit; submit, approve and publish refused until the video is Ready (API and database); the author,
+/// Ready) with its audit; L3.2a's resumable (tus) fake upload, the declared size and the A11 grace for a lost upload; submit, approve and publish refused until the video is Ready (API and database); the author,
 /// token, type and class-scope rules; concurrent and stale reservations; provider failures failing closed; the size and
 /// duration limits; a new version carrying the video; removal; the database's reservation and link rules; the
 /// idempotent status function; that no Student endpoint returns a video; and that the fake upload token never reaches a
 /// log (hence <see cref="VideoLogCapture"/>).
 /// </summary>
 [Collection(VideoLogCapture.Name)]
-public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixture<VideoApiFactory>
+public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixture<VideoApiFactory>, IDisposable
 {
     private const string Items = "/api/v1/content/items";
     private const string Videos = "/api/v1/content/videos";
@@ -141,6 +146,8 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
     private readonly AcademicTestClient _api = new(factory, factory.PostgresConnectionString);
 
     private string DefaultLanguage => _api.Db.Single("SELECT value #>> '{}' FROM platform.settings WHERE key = 'localization.default_language'");
+
+    public void Dispose() => factory.Clock.Reset();
 
     // ---------------------------------------------------------------- anchors (D2)
 
@@ -183,7 +190,7 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
         // Without a ready video nothing is submitted.
         await AssertProblemAsync(await ActRawAsync(author, draft, Version(draft, 1), "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
 
-        using var reservedResponse = await ReserveRawAsync(author, draft, Version(draft, 1));
+        using var reservedResponse = await ReserveRawAsync(author, draft, Version(draft, 1), size: 4_096);
         Assert.Equal("no-store", reservedResponse.Headers.CacheControl?.ToString());
         var json = await reservedResponse.Content.ReadAsStringAsync();
         var reserved = await ReadAsync<ContentVideoUploadResponse>(reservedResponse);
@@ -248,7 +255,7 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
 
         // Another author cannot even see the Draft: 404; an old token: 409; outside the class scope: 404; another type: 422.
         await AssertProblemAsync(await ReserveRawAsync(other, draft, Version(draft, 1)), HttpStatusCode.NotFound, ContentErrorCodes.VersionNotFound);
-        await AssertProblemAsync(await SendAsync(author, $"{VersionPath(draft, Version(draft, 1))}/upload", new ContentVersionActionRequest("1")),
+        await AssertProblemAsync(await SendAsync(author, $"{VersionPath(draft, Version(draft, 1))}/upload", new ReserveVideoUploadRequest("1", 2_048)),
             HttpStatusCode.Conflict, ContentErrorCodes.VersionConflict);
         var outsider = await AdminAsync(Class9);
         await AssertProblemAsync(await ReserveRawAsync(outsider, draft, Version(draft, 1)), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
@@ -331,29 +338,130 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
             factory.Provider.Unavailable = false;
         }
 
+        // Decision A11: a video the provider does not report is Missing only once its upload address expired 15 minutes
+        // ago (an upload that just finished may not be visible yet); before that nothing changes.
         factory.Provider.Report(reserved.Video.Id, VideoProviderState.Missing);
-        Assert.Equal(("Failed", "Missing"), Pair(await RefreshAsync(author, draft)));
-        await AssertProblemAsync(await ActRawAsync(author, await GetAsync(author, draft.Item.Id), null, "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+        Assert.Equal(("AwaitingUpload", (string?)null), Pair(await RefreshAsync(author, draft)));
+        factory.Clock.Advance(reserved.UploadExpiresAt - factory.Clock.GetUtcNow() + ContentVideoHandlers.MissingGrace - TimeSpan.FromMinutes(1));
+        var later = await TestSessions.AddSessionAsync(factory, author.UserId, author.Role); // the first session's access token has expired
+        Assert.Equal(("AwaitingUpload", (string?)null), Pair(await RefreshAsync(later, draft)));
+        factory.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(("Failed", "Missing"), Pair(await RefreshAsync(later, draft)));
+        await AssertProblemAsync(await ActRawAsync(later, await GetAsync(later, draft.Item.Id), null, "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
     }
 
     [Fact]
-    public async Task Limits_TooLargeAndTooLong_FailTheVideo()
+    public async Task Limits_ALargerDeclaredSizeIsRefusedAtReservation_AndTooLongFailsTheVideo()
     {
         var (author, _) = await TwoAdminsAsync(Class6);
         var large = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Too large");
-        var reserved = await ReserveAsync(author, large.Item.Id);
-        using (var upload = await UploadAsync(author, reserved.UploadUrl, (int)VideoApiFactory.MaxBytes + 10))
+
+        // L3.2a: the declared size is checked before the provider is asked; nothing is reserved.
+        await AssertProblemAsync(await ReserveRawAsync(author, large, Version(large, 1), size: VideoApiFactory.MaxBytes + 1),
+            HttpStatusCode.BadRequest, ContentErrorCodes.VideoTooLarge);
+        foreach (var size in new[] { 0L, -1L })
         {
-            Assert.Equal(HttpStatusCode.NoContent, upload.StatusCode);
+            await AssertProblemAsync(await ReserveRawAsync(author, large, Version(large, 1), size: size), HttpStatusCode.BadRequest, "validation.failed");
         }
 
-        Assert.Equal(("Failed", "TooLarge"), Pair(await RefreshAsync(author, large)));
+        Assert.Equal("0", _api.Db.Single($"SELECT count(*) FROM content.videos WHERE item_id = '{large.Item.Id}'"));
+
+        // Exactly the limit is accepted, and the upload address takes exactly that many bytes.
+        var reserved = await ReserveAsync(author, large.Item.Id, size: VideoApiFactory.MaxBytes);
+        Assert.Equal(VideoApiFactory.MaxBytes, await OffsetAsync(author, reserved.UploadUrl, length: true));
 
         var longer = await CreateAsync(author, "Subtopic", Anchors(Class6).Subtopic, "Too long");
         var second = await ReserveAsync(author, longer.Item.Id);
         factory.Provider.Report(second.Video.Id, VideoProviderState.Ready, 1_000, VideoApiFactory.MaxDurationSeconds + 1);
         Assert.Equal(("Failed", "TooLong"), Pair(await RefreshAsync(author, longer)));
         await AssertProblemAsync(await ActRawAsync(author, await GetAsync(author, longer.Item.Id), null, "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+    }
+
+    // ---------------------------------------------------------------- the fake provider's resumable upload (L3.2a, A1)
+
+    [Fact]
+    public async Task FakeTusUpload_ResumesFromTheServerOffset_UnderCloudflaresChunkRules()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Resumable");
+        const long FirstChunk = FakeVideoProvider.MinChunkBytes; // 5 MiB, a multiple of 256 KiB
+        const long Size = FirstChunk + 1_000;
+        var reserved = await ReserveAsync(author, draft.Item.Id, size: Size);
+        Assert.Equal((0L, Size), (await OffsetAsync(author, reserved.UploadUrl), await OffsetAsync(author, reserved.UploadUrl, length: true)));
+
+        // The tus headers and content type are required.
+        foreach (var (content, headers) in new (HttpContent, (string, string?)[])[]
+                 {
+                     (Chunk(FirstChunk), [("Tus-Resumable", null)]),
+                     (Chunk(FirstChunk), [("Tus-Resumable", "0.2.2")]),
+                     (Chunk(FirstChunk), [("Upload-Offset", null)]),
+                     (Chunk(FirstChunk), [("Upload-Offset", "-1")]),
+                     (Chunk(FirstChunk), [("Upload-Offset", "zero")]),
+                     (Chunk(FirstChunk, "application/octet-stream"), []),
+                 })
+        {
+            await AssertProblemAsync(await PatchAsync(author, reserved.UploadUrl, 0, content, headers), HttpStatusCode.BadRequest, ContentErrorCodes.VideoInvalidUploadChunk);
+        }
+
+        // A non-final chunk below 5 MiB or not a multiple of 256 KiB is refused, and nothing is counted.
+        foreach (var size in new[] { FirstChunk - 262_144, FirstChunk + 1 })
+        {
+            await AssertProblemAsync(await PatchAsync(author, reserved.UploadUrl, 0, Chunk(size)), HttpStatusCode.BadRequest, ContentErrorCodes.VideoInvalidUploadChunk);
+        }
+
+        Assert.Equal(0, await OffsetAsync(author, reserved.UploadUrl));
+
+        // The first chunk; then a client that lost track resumes from the server's offset.
+        using (var first = await PatchAsync(author, reserved.UploadUrl, 0, Chunk(FirstChunk)))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+            Assert.Equal(FirstChunk.ToString(CultureInfo.InvariantCulture), first.Headers.GetValues("Upload-Offset").Single());
+            Assert.Equal("no-store", first.Headers.CacheControl?.ToString());
+        }
+
+        Assert.Equal(FirstChunk, await OffsetAsync(author, reserved.UploadUrl));
+        await AssertProblemAsync(await PatchAsync(author, reserved.UploadUrl, 0, Chunk(FirstChunk)), HttpStatusCode.Conflict, ContentErrorCodes.VideoUploadOffsetMismatch);
+        await AssertProblemAsync(await PatchAsync(author, reserved.UploadUrl, FirstChunk + 1, Chunk(999)), HttpStatusCode.Conflict, ContentErrorCodes.VideoUploadOffsetMismatch);
+        Assert.Equal("AwaitingUpload", (await RefreshAsync(author, draft)).Status);
+
+        // More than the declared length is refused; the exact rest completes the upload.
+        await AssertProblemAsync(await PatchAsync(author, reserved.UploadUrl, FirstChunk, Chunk(1_001)), HttpStatusCode.BadRequest, ContentErrorCodes.VideoInvalidUploadChunk);
+        Assert.Equal(FirstChunk, await OffsetAsync(author, reserved.UploadUrl));
+        using (var last = await PatchAsync(author, reserved.UploadUrl, FirstChunk, Chunk(1_000)))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, last.StatusCode);
+            Assert.Equal(Size.ToString(CultureInfo.InvariantCulture), last.Headers.GetValues("Upload-Offset").Single());
+        }
+
+        // The address is spent: HEAD and PATCH are 404; the video is ready with the uploaded size.
+        using (var head = await ContentAssetTestKit.SendAsync(factory, HttpMethod.Head, reserved.UploadUrl, author, null))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, head.StatusCode);
+        }
+
+        await AssertProblemAsync(await PatchAsync(author, reserved.UploadUrl, Size, Chunk(1)), HttpStatusCode.NotFound, ContentErrorCodes.VideoNotFound);
+        var ready = await RefreshAsync(author, draft);
+        Assert.Equal(("Ready", Size), (ready.Status, ready.SizeBytes!.Value));
+    }
+
+    [Fact]
+    public async Task FakeTusUpload_TheTokenIsTheCredentialWithContentAuthor_AndAnExpiredAddressIsGone()
+    {
+        var (author, other) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Expiring");
+        var reserved = await ReserveAsync(author, draft.Item.Id);
+
+        // The token is the credential (like Cloudflare's one-time address); the session still needs content.author.
+        ResetPermissions();
+        GrantAcademicAdmin(Permissions.ContentReview);
+        await AssertProblemAsync(await UploadAsync(author, reserved.UploadUrl, (int)DefaultSize), HttpStatusCode.Forbidden, "auth.forbidden");
+        GrantAcademicAdmin(Permissions.ContentAuthor);
+        Assert.Equal(0, await OffsetAsync(other, reserved.UploadUrl));
+
+        factory.Clock.Advance(reserved.UploadExpiresAt - factory.Clock.GetUtcNow() + TimeSpan.FromSeconds(1));
+        var later = await TestSessions.AddSessionAsync(factory, author.UserId, author.Role);
+        await AssertProblemAsync(await UploadAsync(later, reserved.UploadUrl, (int)DefaultSize), HttpStatusCode.NotFound, ContentErrorCodes.VideoNotFound);
+        Assert.Equal("AwaitingUpload", (await RefreshAsync(later, draft)).Status);
     }
 
     [Fact]
@@ -466,7 +574,8 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
             new[]
             {
                 $"DELETE {Route}videos/{{itemId:guid}}/versions/{{versionId:guid}}/video",
-                $"POST {Route}video-uploads/fake/{{token:length(64)}}",
+                $"HEAD {Route}video-uploads/fake/{{token:length(64)}}",
+                $"PATCH {Route}video-uploads/fake/{{token:length(64)}}",
                 $"POST {Route}videos",
                 $"POST {Route}videos/{{itemId:guid}}/versions/{{versionId:guid}}/preview",
                 $"POST {Route}videos/{{itemId:guid}}/versions/{{versionId:guid}}/refresh",
@@ -484,11 +593,11 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
         {
             (HttpMethod.Post, Videos, JsonContent.Create(new CreateVideoRequest("Topic", Anchors(Class6).Topic, [new(DefaultLanguage, "T", "D")]))),
             (HttpMethod.Put, path, JsonContent.Create(new SaveVideoDraftRequest(Version(draft, 1).Version, [new(DefaultLanguage, "T", "D")]))),
-            (HttpMethod.Post, $"{path}/upload", JsonContent.Create(new ContentVersionActionRequest(Version(draft, 1).Version))),
+            (HttpMethod.Post, $"{path}/upload", JsonContent.Create(new ReserveVideoUploadRequest(Version(draft, 1).Version, 2_048))),
             (HttpMethod.Post, $"{path}/refresh", null),
             (HttpMethod.Post, $"{path}/preview", null),
             (HttpMethod.Delete, $"{path}/video", null),
-            (HttpMethod.Post, reserved.UploadUrl, ContentAssetTestKit.Form(ContentAssetTestKit.Pdf(64), "lesson.mp4")),
+            (HttpMethod.Patch, reserved.UploadUrl, Chunk(64)),
         };
         var before = _api.Db.Single($"SELECT count(*) || '|' || string_agg(status, ',' ORDER BY id) FROM content.videos WHERE item_id = '{draft.Item.Id}'");
         foreach (var (method, target, body) in calls)
@@ -507,7 +616,14 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
             await AssertProblemAsync(await client.SendAsync(request), HttpStatusCode.Forbidden, "auth.csrf_invalid");
         }
 
+        // The upload's offset (HEAD) is a read, without a body: a Student is refused too.
+        using (var head = await ContentAssetTestKit.SendAsync(factory, HttpMethod.Head, reserved.UploadUrl, student, null))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, head.StatusCode);
+        }
+
         Assert.Equal(before, _api.Db.Single($"SELECT count(*) || '|' || string_agg(status, ',' ORDER BY id) FROM content.videos WHERE item_id = '{draft.Item.Id}'"));
+        Assert.Equal(0, await OffsetAsync(author, reserved.UploadUrl));
         Assert.Equal("AwaitingUpload", (await RefreshAsync(author, draft)).Status);
     }
 
@@ -527,17 +643,24 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
 
         // Without the CSRF token: refused (and logged) by the CSRF check.
         using (var client = factory.CreateClient())
-        using (var request = new HttpRequestMessage(HttpMethod.Post, reserved.UploadUrl))
+        using (var request = new HttpRequestMessage(HttpMethod.Patch, reserved.UploadUrl))
         {
             request.Headers.Add("Origin", TestFrontend.Origin);
             request.Headers.Add("Cookie", author.Cookie);
-            request.Content = ContentAssetTestKit.Form(ContentAssetTestKit.Pdf(64), "lesson.mp4");
+            request.Headers.Add("Tus-Resumable", "1.0.0");
+            request.Headers.Add("Upload-Offset", "0");
+            request.Content = Chunk(64);
             using var refused = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
             Assert.DoesNotContain(token, await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         }
 
-        // An unknown token: a ProblemDetails whose instance is the redacted path.
+        // An unknown token: a ProblemDetails whose instance is the redacted path (the offset lookup is 404, too).
+        using (var head = await ContentAssetTestKit.SendAsync(factory, HttpMethod.Head, unknownUrl, author, null))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, head.StatusCode);
+        }
+
         using (var missing = await UploadAsync(author, unknownUrl, 64))
         {
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
@@ -581,11 +704,13 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
 
         // A browser request (Origin and CSRF token) that passes every check, then fails in the action.
         using (var client = factory.CreateBrowserClient())
-        using (var request = new HttpRequestMessage(HttpMethod.Post, reserved.UploadUrl))
+        using (var request = new HttpRequestMessage(HttpMethod.Patch, reserved.UploadUrl))
         {
             request.Headers.Add("Cookie", author.Cookie);
             request.Headers.Add(FailingFakeUploadFilter.Header, "1");
-            request.Content = ContentAssetTestKit.Form(ContentAssetTestKit.Pdf(2_048), "lesson.mp4");
+            request.Headers.Add("Tus-Resumable", "1.0.0");
+            request.Headers.Add("Upload-Offset", "0");
+            request.Content = Chunk(2_048);
             using var failed = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
             var body = await failed.Content.ReadAsStringAsync();
@@ -678,14 +803,17 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
     private Task<HttpResponseMessage> SendAsync(TestSessions.SignedIn caller, string path, object? body = null) =>
         _api.SendAsync(HttpMethod.Post, path, caller, body);
 
-    private Task<HttpResponseMessage> ReserveRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item, ContentVersionResponse version) =>
-        SendAsync(caller, $"{VersionPath(item, version)}/upload", new ContentVersionActionRequest(version.Version));
+    /// <summary>The size every helper upload sends unless a test says otherwise.</summary>
+    private const long DefaultSize = 2_048;
 
-    /// <summary>Reserves an upload for the item's (fresh) first version.</summary>
-    private async Task<ContentVideoUploadResponse> ReserveAsync(TestSessions.SignedIn author, Guid itemId)
+    private Task<HttpResponseMessage> ReserveRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item, ContentVersionResponse version, long size = DefaultSize) =>
+        SendAsync(caller, $"{VersionPath(item, version)}/upload", new ReserveVideoUploadRequest(version.Version, size));
+
+    /// <summary>Reserves an upload of <paramref name="size"/> bytes for the item's (fresh) first version.</summary>
+    private async Task<ContentVideoUploadResponse> ReserveAsync(TestSessions.SignedIn author, Guid itemId, long size = DefaultSize)
     {
         var current = await GetAsync(author, itemId);
-        return await ReadAsync<ContentVideoUploadResponse>(await ReserveRawAsync(author, current, Version(current, 1)));
+        return await ReadAsync<ContentVideoUploadResponse>(await ReserveRawAsync(author, current, Version(current, 1), size));
     }
 
     private Task<HttpResponseMessage> RefreshRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item) =>
@@ -697,8 +825,55 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
     private Task<HttpResponseMessage> PreviewRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item) =>
         SendAsync(caller, $"{VersionPath(item, Version(item, 1))}/preview");
 
+    /// <summary>The whole file as one (final) tus chunk from offset 0.</summary>
     private Task<HttpResponseMessage> UploadAsync(TestSessions.SignedIn caller, string uploadUrl, int size) =>
-        ContentAssetTestKit.UploadAsync(factory, uploadUrl, caller, ContentAssetTestKit.Pdf(size), "lesson.mp4");
+        PatchAsync(caller, uploadUrl, 0, Chunk(size));
+
+    /// <summary>A browser tus PATCH (Origin and CSRF token added); <paramref name="headers"/> replace the defaults.</summary>
+    private Task<HttpResponseMessage> PatchAsync(TestSessions.SignedIn caller, string uploadUrl, long offset, HttpContent content, params (string Name, string? Value)[] headers)
+    {
+        var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Tus-Resumable"] = "1.0.0",
+            ["Upload-Offset"] = offset.ToString(CultureInfo.InvariantCulture),
+        };
+        foreach (var (name, value) in headers)
+        {
+            values[name] = value;
+        }
+
+        return SendWithHeadersAsync(caller, uploadUrl, content, values);
+    }
+
+    private async Task<HttpResponseMessage> SendWithHeadersAsync(TestSessions.SignedIn caller, string path, HttpContent content, IReadOnlyDictionary<string, string?> headers)
+    {
+        using var client = factory.CreateBrowserClient();
+        using var request = new HttpRequestMessage(HttpMethod.Patch, path) { Content = content };
+        request.Headers.Add("Accept-Language", "en");
+        request.Headers.Add("Cookie", caller.Cookie);
+        foreach (var (name, value) in headers.Where(header => header.Value is not null))
+        {
+            request.Headers.Add(name, value);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    /// <summary>The fake upload's <c>Upload-Offset</c> (or <c>Upload-Length</c>) from a HEAD request.</summary>
+    private async Task<long> OffsetAsync(TestSessions.SignedIn caller, string uploadUrl, bool length = false)
+    {
+        using var response = await ContentAssetTestKit.SendAsync(factory, HttpMethod.Head, uploadUrl, caller, null);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(("no-store", "1.0.0"), (response.Headers.CacheControl?.ToString(), response.Headers.GetValues("Tus-Resumable").Single()));
+        return long.Parse(response.Headers.GetValues(length ? "Upload-Length" : "Upload-Offset").Single(), CultureInfo.InvariantCulture);
+    }
+
+    private static ByteArrayContent Chunk(long size, string contentType = "application/offset+octet-stream")
+    {
+        var content = new ByteArrayContent(ContentAssetTestKit.Pdf(checked((int)size)));
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        return content;
+    }
 
     private async Task<ContentItemDetailResponse> PublishedVideoAsync(TestSessions.SignedIn author, TestSessions.SignedIn reviewer, Guid topic, string title)
     {
