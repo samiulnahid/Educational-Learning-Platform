@@ -869,7 +869,8 @@ L3.2a's approved design for the first four is in §15.
 1. **Cloudflare account setup by the owner:** a production account (A7) and, if O3 is approved, a non-production one;
    Stream enabled on the chosen plan; two-factor sign-in and at least two administrators; usage alerts. Recorded: the
    Account ID and the customer subdomain.
-2. **Scoped credentials (A9):** an API token (Stream Edit) and a Worker token (Stream Read ⚠) per account, limited to
+2. **Scoped credentials (A9):** an API token (Stream Write; Cloudflare has no "Stream Edit", §15.10) and a Worker token
+   (Stream Read ⚠) per account, limited to
    that account, stored in the secret manager; never pasted into chat, files or tickets.
 3. **Package approval (A2):** met: `tus-js-client` 4.3.1 (MIT), approved 2026-12-19.
 4. **Production budget approval** (§15.5) before any production Cloudflare use.
@@ -884,7 +885,7 @@ L3.2a's approved design for the first four is in §15.
   which grace periods, and when deletion is enabled (A5, A6). Until then, cleanup only reports.
 - **O2, production budget and plan** (§15.5).
 - **O3, a non-production Cloudflare account** for opt-in manual checks within the provisional budget, and its
-  `Video:MaxDurationSeconds`. A7 keeps the fake provider for Development; whether real-provider checks happen before
+  `Video:MaxDurationSeconds`. **Deferred (2026-12-19) until the platform is substantially complete (§15.12).** A7 keeps the fake provider for Development; whether real-provider checks happen before
   production is open.
 - **O4, `tus-js-client` approval** (A2): resolved 2026-12-19 (4.3.1, MIT, pinned exactly).
 - **Later, not blocking L3.2a:** webhooks and their security design (A3); OB-43 watermarking; OB-44 concurrent playback
@@ -1032,3 +1033,43 @@ L3.2a's approved design for the first four is in §15.
 - **Backup verification fix (same batch):** `database/scripts/backup/inventory.sql` now applies its varchar IN-list
   rewrite to trigger WHEN conditions as well (L3.1's `trg_versions_video_ready` was re-rendered after a restore, so
   `BackupRestoreVerificationTests` failed on `main`); a regression test covers a trigger WHEN condition.
+
+### 15.12 Cloudflare Stream deferred; the fake provider for development and tests (2026-12-19)
+
+- **Owner decision (2026-12-19):** paid Cloudflare Stream storage is deferred until the platform is substantially
+  complete. The account's Cloudflare Images & Stream **$0/month plan** is active, but **no Stream storage has been
+  purchased**. No real Cloudflare upload or API call is made, and **O3 is not approved**: it needs its own explicit
+  approval before any execution.
+- **Development and tests use the fake provider** (`FakeVideoProvider`, in memory, no network, no credential):
+  - the API's `appsettings.Development.json` sets `Video:Provider = Fake`; every other environment has no provider
+    and every provider operation fails closed (503); the fake provider is refused outside Development and Testing;
+  - the Worker sets no provider anywhere, so its status job is never registered and never polls (D1); in
+    Development the status changes through the API's refresh (the editor's own checks);
+  - the browser runs the same tus upload as with Cloudflare (50 MiB chunks, Cloudflare's chunk rules) against the
+    API's fake endpoint, and the upload ends Ready after `Video:Fake:ProcessingSeconds`;
+  - a restart of the API forgets every fake video: a pending video then reports Missing and fails (Missing) after
+    its upload address expired plus 15 minutes; a Ready video keeps its status but its preview answers 503.
+- **Automated coverage without Cloudflare** (integration tests on disposable databases, the fake provider and stubbed
+  Cloudflare answers): reservation, the resumable upload, processing, Ready, Failed (`ProviderError`, `Missing`,
+  `TooLong`; a too-large size is refused at reservation), the status refresh, one audit row per change, the Staff
+  preview (the fake provider returns a placeholder address) and the Worker's synchronization (claims, fencing, D2,
+  D3, audit parity). The Cloudflare provider itself is tested only against stubbed HTTP answers.
+- **Guard added with this deferral:** a non-empty `Video:CloudflareStream:ApiToken` supplied by any
+  `appsettings*.json` file stops the host, whatever the provider (the rule of the R2 credentials). A test checks
+  the shipped API and Worker files: Development is Fake without any Cloudflare setting, and no file holds a token.
+- **The switch to Cloudflare Stream (when O3 or production is approved)** is configuration only, in the API and the
+  Worker: `Video__Provider=CloudflareStream`, `Video__CloudflareStream__AccountId`, `__CustomerCode`, `__ApiToken`
+  (environment variable or user-secrets; the API's token Stream Write, the Worker's own token Stream Read, both limited
+  to the one account) and, for a test account, low `Video__MaxUploadBytes` / `Video__MaxDurationSeconds`
+  (`.env.example` lists the keys). **Manual steps that remain:**
+  1. the owner's approval of O3 (or of production use, O2) and the purchase of Stream storage;
+  2. the Cloudflare account set-up and the two scoped tokens (§15.6), stored in the secret manager;
+  3. a **separate non-production database** with every migration up to `20261219104252_Content_VideoStatusSync` and
+     the Hangfire schema, and without fake-provider videos (video rows do not record their provider; a Worker
+     polling Cloudflare would report the fake ids Missing). **The L3.1 and B2 migrations and the PROPOSED grant
+     scripts are not deployed to any persistent database;**
+  4. the frontend CSP `connect-src` gains the exact Cloudflare upload origin observed in O3 (Report-Only in the
+     development server; enforced in a production build);
+  5. the manual deletion of test videos in the Cloudflare dashboard (deletion waits for O1);
+  6. the O3 checks of §15.10 "Unresolved" and the readiness checklist (expired uploads, preview token permission,
+     upload host, end-to-end).

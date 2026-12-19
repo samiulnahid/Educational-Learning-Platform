@@ -124,6 +124,145 @@ public sealed class VideoOptionsTests
         await Assert.ThrowsAsync<VideoProviderUnavailableException>(() => provider.CreatePreviewAsync("id", TimeSpan.FromMinutes(1)));
     }
 
+    // ---------------------------------------------------------------- the token never comes from an appsettings file
+
+    [Theory]
+    [InlineData("CloudflareStream", "Production")]
+    [InlineData("Fake", "Development")]
+    [InlineData("", "Production")]
+    public void ApiToken_FromAnAppSettingsFile_StopsTheHost_WhateverTheProvider(string provider, string environment)
+    {
+        var directory = Directory.CreateTempSubdirectory("lp-video-options-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "appsettings.Development.json");
+            File.WriteAllText(file, $$"""{ "Video": { "CloudflareStream": { "ApiToken": "{{Token}}" } } }""");
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(CloudflareSettings(provider, token: null))
+                .AddJsonFile(file)
+                .Build();
+
+            using var services = Build(configuration, environment);
+            var failure = Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(
+                () => services.GetRequiredService<Microsoft.Extensions.Options.IOptions<VideoOptions>>().Value);
+            Assert.Contains("never from an appsettings file", failure.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain(Token, failure.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a-token-value-from-a-file-0123456789")]
+    public void ApiToken_FromAnotherSource_OverridingAnAppSettingsFile_IsAccepted(string fileValue)
+    {
+        var directory = Directory.CreateTempSubdirectory("lp-video-options-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "appsettings.json");
+            File.WriteAllText(file, $$"""{ "Video": { "CloudflareStream": { "ApiToken": "{{fileValue}}" } } }""");
+            var configuration = new ConfigurationBuilder()
+                .AddJsonFile(file)
+                .AddInMemoryCollection(CloudflareSettings("CloudflareStream", Token)) // as environment variables would
+                .Build();
+
+            using var services = Build(configuration, "Production");
+            Assert.IsType<CloudflareStreamVideoProvider>(services.GetRequiredService<IVideoProvider>());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    // ---------------------------------------------------------------- the shipped configuration files
+
+    /// <summary>
+    /// The API's and the Worker's own appsettings files: Development runs the fake provider with no Cloudflare setting
+    /// or secret; every other environment has no provider (it fails closed); the Worker sets no provider anywhere, so it
+    /// never polls (D1); and no file holds a Cloudflare Stream token.
+    /// </summary>
+    [Fact]
+    public void ShippedAppSettings_DevelopmentUsesTheFakeProvider_WithoutCloudflare_AndNoFileHoldsAToken()
+    {
+        var api = ProjectDirectory("LearningPlatform.API");
+        var worker = ProjectDirectory("LearningPlatform.Worker");
+
+        using (var development = Build(Shipped(api, "Development"), "Development"))
+        {
+            Assert.IsType<FakeVideoProvider>(development.GetRequiredService<IVideoProvider>());
+            Assert.Null(development.GetRequiredService<Microsoft.Extensions.Options.IOptions<VideoOptions>>().Value.CloudflareStream.ApiToken);
+        }
+
+        using (var production = Build(Shipped(api, "Production"), "Production"))
+        {
+            Assert.IsType<UnavailableVideoProvider>(production.GetRequiredService<IVideoProvider>());
+        }
+
+        foreach (var environment in new[] { "Development", "Production" })
+        {
+            var options = new VideoOptions();
+            Shipped(worker, environment).GetSection(VideoOptions.SectionName).Bind(options);
+            Assert.False(LearningPlatform.Infrastructure.Hosting.VideoStatusSyncJob.IsEnabled(options), $"The Worker polls in {environment}.");
+        }
+
+        foreach (var file in Directory.GetFiles(api, "appsettings*.json").Concat(Directory.GetFiles(worker, "appsettings*.json")))
+        {
+            var single = new ConfigurationBuilder().AddJsonFile(file).Build();
+            Assert.True(string.IsNullOrEmpty(single["Video:CloudflareStream:ApiToken"]), $"{Path.GetFileName(file)} holds a Cloudflare Stream token.");
+        }
+    }
+
+    private static Dictionary<string, string?> CloudflareSettings(string provider, string? token)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Video:Provider"] = provider,
+            ["Video:CloudflareStream:AccountId"] = Account,
+            ["Video:CloudflareStream:CustomerCode"] = "abc123",
+        };
+        if (token is not null)
+        {
+            settings["Video:CloudflareStream:ApiToken"] = token;
+        }
+
+        return settings;
+    }
+
+    private static ServiceProvider Build(IConfiguration configuration, string environment)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IHostEnvironment>(new Environment(environment));
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(new CloudflareStreamTransport(new StubHandler(_ => throw new InvalidOperationException("No request may leave the test."))));
+        VideoOptions.Register(services, configuration);
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>A project's appsettings.json and appsettings.{environment}.json, as its host loads them (no secrets).</summary>
+    private static IConfigurationRoot Shipped(string projectDirectory, string environment) =>
+        new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(projectDirectory, "appsettings.json"), optional: false)
+            .AddJsonFile(Path.Combine(projectDirectory, $"appsettings.{environment}.json"), optional: true)
+            .Build();
+
+    private static string ProjectDirectory(string project)
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "src", project);
+            if (File.Exists(Path.Combine(candidate, "appsettings.json")))
+            {
+                return candidate;
+            }
+        }
+
+        throw new InvalidOperationException($"The {project} project directory was not found above the test output.");
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

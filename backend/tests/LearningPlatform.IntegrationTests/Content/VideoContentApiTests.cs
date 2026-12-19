@@ -377,6 +377,30 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
         await AssertProblemAsync(await ActRawAsync(author, await GetAsync(author, longer.Item.Id), null, "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
     }
 
+    /// <summary>
+    /// The provider reports a failed video (Cloudflare's <c>error</c> state): the status refresh fails it with
+    /// <c>ProviderError</c> and writes exactly one audit row; a repeated report changes nothing; it is neither
+    /// submittable nor previewable. Covered with the fake provider only (no Cloudflare call).
+    /// </summary>
+    [Fact]
+    public async Task Refresh_AFailureReportedByTheProvider_FailsTheVideoWithProviderError_AuditedOnce()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Provider error");
+        var reserved = await ReserveAsync(author, draft.Item.Id);
+
+        factory.Provider.Report(reserved.Video.Id, VideoProviderState.Failed);
+        Assert.Equal(("Failed", "ProviderError"), Pair(await RefreshAsync(author, draft)));
+        Assert.Equal(("Failed", "ProviderError"), Pair(await RefreshAsync(author, draft)));
+
+        var version = Version(draft, 1).Id;
+        Assert.Equal("1", _api.Db.Single($"SELECT count(*) FROM audit.audit_logs WHERE entity_id = '{version}' AND action = 'content.video_status_changed'"));
+        Assert.Equal($"{reserved.Video.Id}|AwaitingUpload|Failed|ProviderError", AuditOf(version, "content.video_status_changed",
+            "(changes->>'videoId') || '|' || (changes->>'from') || '|' || (changes->>'to') || '|' || (changes->>'failureCode')"));
+        await AssertProblemAsync(await PreviewRawAsync(author, draft), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+        await AssertProblemAsync(await ActRawAsync(author, await GetAsync(author, draft.Item.Id), null, "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+    }
+
     // ---------------------------------------------------------------- the fake provider's resumable upload (L3.2a, A1)
 
     [Fact]
