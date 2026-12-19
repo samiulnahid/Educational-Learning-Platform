@@ -1,17 +1,24 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Email;
 using LearningPlatform.Application.Content.Assets.Objects;
+using LearningPlatform.Application.Content.Videos;
 using LearningPlatform.Application.Content.Videos.StatusSync;
 using LearningPlatform.Application.Identity.Accounts;
 using LearningPlatform.Application.Identity.AccountTokens;
+using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Notification;
 using LearningPlatform.Application.Notification.Dispatch;
+using LearningPlatform.Contracts.Content;
+using LearningPlatform.Domain.Academic;
 using LearningPlatform.Domain.Content;
 using LearningPlatform.Domain.Identity;
 using LearningPlatform.Domain.Notification;
 using LearningPlatform.Infrastructure.Hosting;
 using LearningPlatform.Infrastructure.Platform.Localization;
+using LearningPlatform.Infrastructure.Video;
+using LearningPlatform.IntegrationTests.Academic;
 using LearningPlatform.IntegrationTests.Infrastructure;
 using LearningPlatform.IntegrationTests.Platform;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -481,6 +488,137 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
 
         Assert.Equal(WorkerOperations.Order(StringComparer.Ordinal), results.Keys.Order(StringComparer.Ordinal));
         Assert.All(results, result => Assert.True(result.Value is null, $"{result.Key}: {result.Value}"));
+    }
+
+    /// <summary>
+    /// L3.2a B2, review finding M2 (PR #21): the deployment path of a video status change. In this fixture the
+    /// migrations ran as the schema owner, so the B2 functions are owned by lp_schema_owner (asserted, not assumed); the
+    /// Worker connects as lp_worker with exactly the proposed grants and uses the production store. The record runs the
+    /// nested content.record_video_status and the audit insert with the owner's rights, although lp_worker can execute
+    /// neither directly. The video is reserved through the API with the fake provider (setup only).
+    /// </summary>
+    [Fact]
+    public async Task AVideoStatusChange_AsLpWorker_ThroughTheSchemaOwnersFunctions_ChangesTheVideo_AndWritesOneAuditRow()
+    {
+        const string RecordVideoStatus =
+            "content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone)";
+        const string CorrelationId = "m2probe0123456789abcdef01234567";
+        const string TraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+        var class6 = AcademicReferenceData.ClassId(6);
+
+        // The ownership and privileges this test depends on.
+        Assert.Equal(
+            new[]
+            {
+                "lp_schema_owner|content.claim_video_status_checks(integer)|true",
+                "lp_schema_owner|content.record_video_status(uuid,text,text,timestamp with time zone,bigint,integer,text,timestamp with time zone)|true",
+                "lp_schema_owner|content.record_video_status_check(uuid,uuid,text,bigint,integer,text,timestamp with time zone,text,text)|true",
+            },
+            _db.Column("""
+                SELECT pg_get_userbyid(p.proowner) || '|' || p.oid::regprocedure::text || '|' || p.prosecdef::text
+                  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                 WHERE n.nspname = 'content' AND p.proname IN ('claim_video_status_checks', 'record_video_status_check', 'record_video_status')
+                """).Order(StringComparer.Ordinal));
+        // Table level (has_table_privilege) and any column (has_any_column_privilege, which also counts table level).
+        Assert.Equal("false|true|true|false|false|false|false|false|false", _db.Single($"""
+            SELECT has_function_privilege('lp_worker', '{RecordVideoStatus}', 'EXECUTE')::text
+                   || '|' || has_function_privilege('lp_worker', 'content.claim_video_status_checks(integer)', 'EXECUTE')::text
+                   || '|' || has_function_privilege('lp_worker', 'content.record_video_status_check(uuid, uuid, text, bigint, integer, text, timestamp with time zone, text, text)', 'EXECUTE')::text
+                   || '|' || has_table_privilege('lp_worker', 'content.videos', 'SELECT, UPDATE')::text
+                   || '|' || has_table_privilege('lp_worker', 'content.video_status_checks', 'SELECT, INSERT, UPDATE')::text
+                   || '|' || has_table_privilege('lp_worker', 'audit.audit_logs', 'INSERT')::text
+                   || '|' || has_any_column_privilege('lp_worker', 'content.videos', 'SELECT, INSERT, UPDATE, REFERENCES')::text
+                   || '|' || has_any_column_privilege('lp_worker', 'content.video_status_checks', 'SELECT, INSERT, UPDATE, REFERENCES')::text
+                   || '|' || has_any_column_privilege('lp_worker', 'audit.audit_logs', 'SELECT, INSERT, UPDATE, REFERENCES')::text
+            """));
+
+        // Setup through the API (superuser host, fake provider): an author with Class 6 reserves a video upload.
+        await using var api = factory.WithWebHostBuilder(builder => builder.UseSetting("Video:Provider", VideoOptions.FakeProvider));
+        await api.Services.GetRequiredService<LocalizationSettingsStore>().RefreshAsync();
+        var client = new AcademicTestClient(api, factory.PostgresConnectionString);
+        client.Db.Execute(
+            "INSERT INTO identity.role_permissions (role_id, permission_id) " +
+            $"VALUES ('{SystemRoles.AcademicAdminId}', '{Permissions.Catalog.Single(entry => entry.Code == Permissions.ContentAuthor).Id}') ON CONFLICT DO NOTHING");
+        var author = await TestSessions.CreateAsync(api, SystemRoles.AcademicAdmin);
+        var granter = await TestSessions.CreateAsync(api);
+        TestClassAccess.Assign(client.Db, author, granter.UserId, class6);
+        var subject = client.InsertSubject(class6, $"M2S{Random.Shared.Next(10000, 99999)}");
+        var topic = client.InsertChild("topics", "chapter_id", client.InsertChild("chapters", "subject_id", subject));
+        var language = _db.Single("SELECT value #>> '{}' FROM platform.settings WHERE key = 'localization.default_language'");
+        var item = await AcademicTestClient.ReadAsync<ContentItemDetailResponse>(
+            await client.SendAsync(HttpMethod.Post, "/api/v1/content/videos", author,
+                new CreateVideoRequest("Topic", topic, [new(language, "Worker path", "What the lesson covers.")])),
+            HttpStatusCode.Created);
+        var version = item.Versions.Single(candidate => candidate.Number == 1);
+        var reserved = await AcademicTestClient.ReadAsync<ContentVideoUploadResponse>(await client.SendAsync(
+            HttpMethod.Post, $"/api/v1/content/videos/{item.Item.Id}/versions/{version.Id}/upload", author,
+            new ReserveVideoUploadRequest(version.Version, 2_048)));
+        var videoId = reserved.Video.Id;
+        Assert.Equal($"AwaitingUpload|{version.Id}", _db.Single($"SELECT status || '|' || version_id FROM content.videos WHERE id = '{videoId}'"));
+
+        // Only this video is due (any other pending video is made not due).
+        _db.Execute($"""
+            INSERT INTO content.video_status_checks (video_id, next_check_at)
+            SELECT id, 'infinity' FROM content.videos
+             WHERE status IN ('AwaitingUpload', 'Processing') AND provider_video_id IS NOT NULL AND id <> '{videoId}'
+            ON CONFLICT (video_id) DO UPDATE SET claim_id = NULL, claimed_at = NULL, next_check_at = 'infinity'
+            """);
+
+        // The Worker, as lp_worker, through the production store: claim, then record Ready. In each scope the Worker's
+        // own AppDbContext connection is opened first, its identity asserted, and the store then runs on that connection.
+        using var host = BuildWorker();
+        var at = DateTimeOffset.UtcNow;
+        ClaimedVideoCheck claim;
+        VideoCheckOutcome outcome;
+        static async Task<IVideoStatusSyncStore> AsLpWorkerAsync(IServiceProvider services)
+        {
+            var db = services.GetRequiredService<LearningPlatform.Infrastructure.Persistence.AppDbContext>();
+            await db.Database.OpenConnectionAsync();
+            Assert.Equal("lp_worker|lp_worker", await db.Database
+                .SqlQuery<string>($"SELECT session_user::text || '|' || current_user::text AS \"Value\"").SingleAsync());
+            return services.GetRequiredService<IVideoStatusSyncStore>();
+        }
+
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            claim = Assert.Single(await (await AsLpWorkerAsync(scope.ServiceProvider)).ClaimAsync(VideoStatusSyncSettings.MaxClaim));
+        }
+
+        Assert.Equal((videoId, VideoStatus.AwaitingUpload), (claim.VideoId, claim.Status));
+        Assert.Equal(claim.ClaimId.ToString(), _db.Single($"SELECT claim_id FROM content.video_status_checks WHERE video_id = '{videoId}'"));
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            outcome = await (await AsLpWorkerAsync(scope.ServiceProvider)).RecordAsync(new VideoCheckResult(
+                claim, new VideoStatusChange(videoId, VideoStatus.Ready, SizeBytes: 2_048, DurationSeconds: 600),
+                at, CorrelationId, TraceId));
+        }
+
+        // Changed: the status, the released claim and exactly one audit row against the reservation version (D4).
+        Assert.Equal(VideoCheckOutcome.Changed, outcome);
+        Assert.Equal("Ready|2048|600", _db.Single($"SELECT status || '|' || size_bytes || '|' || duration_seconds FROM content.videos WHERE id = '{videoId}'"));
+        Assert.Equal("true", _db.Single($"SELECT (claim_id IS NULL AND claimed_at IS NULL AND checked_at IS NOT NULL)::text FROM content.video_status_checks WHERE video_id = '{videoId}'"));
+        const string Row = "FROM audit.audit_logs WHERE action = 'content.video_status_changed'";
+        Assert.Equal("1", _db.Single($"SELECT count(*) {Row} AND changes ->> 'videoId' = '{videoId}'"));
+        Assert.Equal(
+            $"content_version|{version.Id}|Success|null|null|{CorrelationId}|null|null|true",
+            _db.Single($"""
+                SELECT entity_type || '|' || entity_id || '|' || outcome || '|' || coalesce(actor_user_id::text, 'null') || '|'
+                       || coalesce(actor_role, 'null') || '|' || correlation_id || '|' || coalesce(ip_address, 'null') || '|'
+                       || coalesce(user_agent, 'null') || '|' || (abs(extract(epoch FROM occurred_at - '{at:O}'::timestamptz)) < 0.001)::text
+                  {Row} AND changes ->> 'videoId' = '{videoId}'
+                """));
+        Assert.Equal(
+            $"AwaitingUpload|Ready|null|2048|600|{item.Item.Id}|{class6}|Topic|{topic}|Video|1|{TraceId}",
+            _db.Single($"""
+                SELECT changes ->> 'from' || '|' || (changes ->> 'to') || '|' || coalesce(changes ->> 'failureCode', 'null') || '|'
+                       || (changes ->> 'sizeBytes') || '|' || (changes ->> 'durationSeconds') || '|' || (metadata ->> 'itemId') || '|'
+                       || (metadata ->> 'classId') || '|' || (metadata ->> 'anchorKind') || '|' || (metadata ->> 'anchorId') || '|'
+                       || (metadata ->> 'contentType') || '|' || (metadata ->> 'versionNumber') || '|' || (metadata ->> 'traceId')
+                  {Row} AND changes ->> 'videoId' = '{videoId}'
+                """));
+
+        // The nested function stays out of lp_worker's reach: a direct call is still refused.
+        Assert.Equal("42501", AsWorkerRolledBack($"SELECT * FROM content.record_video_status('{videoId}', 'Failed', NULL, NULL, NULL, NULL, 'ProviderError', now())"));
     }
 
     [Fact]
