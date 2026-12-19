@@ -7,9 +7,11 @@ namespace LearningPlatform.Infrastructure.Video;
 /// <summary>
 /// L3.1: the in-memory video provider for development and automated tests only (<see cref="VideoOptions"/> refuses it in
 /// any other environment). It behaves like a direct-upload provider: a reservation gets a provider id and a one-time,
-/// unguessable upload address; the upload (development: <c>POST /api/v1/content/video-uploads/fake/{token}</c>, which
-/// counts the bytes and keeps none) starts "processing", which ends Ready after <c>ProcessingSeconds</c> with the
-/// configured duration. Nothing is persisted (a restart forgets every video: they then report
+/// unguessable upload address; the upload starts "processing", which ends Ready after <c>ProcessingSeconds</c> with the
+/// configured duration. L3.2a (owner approval 2026-12-19): the upload is resumable (tus 1.0.0, as with Cloudflare
+/// Stream), at <c>/api/v1/content/video-uploads/fake/{token}</c>: <c>HEAD</c> answers the offset, <c>PATCH</c> appends
+/// (bytes are counted, none kept), with Cloudflare's chunk rules (<see cref="MinChunkBytes"/>, <see cref="ChunkMultiple"/>,
+/// one chunk size per upload), so development and the end-to-end tests run the same browser upload as production. Nothing is persisted (a restart forgets every video: they then report
 /// <see cref="VideoProviderState.Missing"/>) and nothing leaves the process. Tests drive it with the methods below.
 /// </summary>
 public sealed class FakeVideoProvider(FakeVideoProviderOptions options, TimeProvider timeProvider) : IVideoProvider
@@ -19,21 +21,28 @@ public sealed class FakeVideoProvider(FakeVideoProviderOptions options, TimeProv
     /// <summary>The path of the development upload endpoint; the token follows.</summary>
     public const string UploadPath = "/api/v1/content/video-uploads/fake/";
 
+    /// <summary>Cloudflare Stream's smallest chunk (5 MiB), except for the last chunk of an upload.</summary>
+    public const long MinChunkBytes = 5_242_880;
+
+    /// <summary>Cloudflare Stream's chunks are whole multiples of 256 KiB, except for the last chunk of an upload.</summary>
+    public const long ChunkMultiple = 262_144;
+
     private readonly ConcurrentDictionary<string, FakeVideo> _videos = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _uploadTokens = new(StringComparer.Ordinal);
 
     /// <summary>Test hook: while <c>true</c>, every call fails as if the provider were down.</summary>
     public bool Unavailable { get; set; }
 
-    public Task<VideoUploadTicket> CreateUploadAsync(Guid videoId, VideoUploadLimits limits, CancellationToken cancellationToken = default)
+    public Task<VideoUploadTicket> CreateUploadAsync(Guid videoId, VideoUploadLimits limits, long sizeBytes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(limits);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sizeBytes);
         cancellationToken.ThrowIfCancellationRequested();
         ThrowIfUnavailable();
         var providerVideoId = "fake-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
         var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         var expiresAt = timeProvider.GetUtcNow().AddSeconds(options.UploadLifetimeSeconds);
-        _videos[providerVideoId] = new FakeVideo(videoId, providerVideoId, limits, expiresAt);
+        _videos[providerVideoId] = new FakeVideo(videoId, providerVideoId, limits, sizeBytes, expiresAt);
         _uploadTokens[token] = providerVideoId;
         return Task.FromResult(new VideoUploadTicket(providerVideoId, UploadPath + token, expiresAt));
     }
@@ -81,19 +90,36 @@ public sealed class FakeVideoProvider(FakeVideoProviderOptions options, TimeProv
         return Task.FromResult(new VideoPreviewTicket(Name, url, timeProvider.GetUtcNow().Add(lifetime)));
     }
 
-    /// <summary>The largest body the upload endpoint reads for a token (one byte over the limit, to detect it).</summary>
-    public long? UploadReadLimit(string token) =>
-        _uploadTokens.TryGetValue(token, out var id) && _videos.TryGetValue(id, out var video) ? video.Limits.MaxBytes + 1 : null;
+    /// <summary>
+    /// The tus state of an upload address (<c>HEAD</c>): the bytes received so far and the reserved length; <c>null</c>
+    /// for an unknown, spent or expired address, or while the provider is down.
+    /// </summary>
+    public FakeUploadState? UploadState(string token)
+    {
+        if (Unavailable || !_uploadTokens.TryGetValue(token, out var providerVideoId) || !_videos.TryGetValue(providerVideoId, out var video))
+        {
+            return null;
+        }
+
+        lock (video)
+        {
+            return video.State == VideoProviderState.AwaitingUpload && timeProvider.GetUtcNow() < video.UploadExpiresAt
+                ? new FakeUploadState(video.ReceivedBytes, video.UploadLength)
+                : null;
+        }
+    }
 
     /// <summary>
-    /// The development upload endpoint received <paramref name="sizeBytes"/> bytes for <paramref name="token"/>:
-    /// <c>true</c> once per token while its address is valid (the token is then spent).
+    /// Records a <c>PATCH</c> of <paramref name="count"/> bytes at <paramref name="offset"/>. The offset must be the bytes
+    /// received so far; a chunk that does not end the upload must follow Cloudflare's rules (at least
+    /// <see cref="MinChunkBytes"/>, a multiple of <see cref="ChunkMultiple"/>, the same size as the upload's first chunk);
+    /// no chunk may go past the reserved length. The last byte spends the token and starts processing.
     /// </summary>
-    public bool AcceptUpload(string token, long sizeBytes)
+    public FakeAppendResult Append(string token, long offset, long count)
     {
-        if (Unavailable || !_uploadTokens.TryRemove(token, out var providerVideoId) || !_videos.TryGetValue(providerVideoId, out var video))
+        if (Unavailable || !_uploadTokens.TryGetValue(token, out var providerVideoId) || !_videos.TryGetValue(providerVideoId, out var video))
         {
-            return false;
+            return FakeAppendResult.NotFound;
         }
 
         lock (video)
@@ -101,14 +127,39 @@ public sealed class FakeVideoProvider(FakeVideoProviderOptions options, TimeProv
             var now = timeProvider.GetUtcNow();
             if (video.State != VideoProviderState.AwaitingUpload || now >= video.UploadExpiresAt)
             {
-                return false;
+                return FakeAppendResult.NotFound;
             }
 
+            if (offset != video.ReceivedBytes)
+            {
+                return FakeAppendResult.OffsetMismatch;
+            }
+
+            var end = offset + count;
+            if (count <= 0 || end > video.UploadLength)
+            {
+                return FakeAppendResult.InvalidChunk;
+            }
+
+            if (end < video.UploadLength
+                && (count < MinChunkBytes || count % ChunkMultiple != 0 || (video.ChunkBytes is { } first && first != count)))
+            {
+                return FakeAppendResult.InvalidChunk;
+            }
+
+            video.ChunkBytes ??= count;
+            video.ReceivedBytes = end;
+            if (end < video.UploadLength)
+            {
+                return FakeAppendResult.Appended;
+            }
+
+            _uploadTokens.TryRemove(token, out _);
             video.State = VideoProviderState.Processing;
-            video.SizeBytes = sizeBytes;
+            video.SizeBytes = video.UploadLength;
             video.DurationSeconds = options.DurationSeconds;
             video.ReadyAt = now.AddSeconds(options.ProcessingSeconds);
-            return true;
+            return FakeAppendResult.Completed;
         }
     }
 
@@ -143,7 +194,7 @@ public sealed class FakeVideoProvider(FakeVideoProviderOptions options, TimeProv
         }
     }
 
-    private sealed class FakeVideo(Guid videoId, string providerVideoId, VideoUploadLimits limits, DateTimeOffset uploadExpiresAt)
+    private sealed class FakeVideo(Guid videoId, string providerVideoId, VideoUploadLimits limits, long uploadLength, DateTimeOffset uploadExpiresAt)
     {
         public Guid VideoId { get; } = videoId;
 
@@ -153,6 +204,12 @@ public sealed class FakeVideoProvider(FakeVideoProviderOptions options, TimeProv
 
         public DateTimeOffset UploadExpiresAt { get; } = uploadExpiresAt;
 
+        public long UploadLength { get; } = uploadLength;
+
+        public long ReceivedBytes { get; set; }
+
+        public long? ChunkBytes { get; set; }
+
         public VideoProviderState State { get; set; } = VideoProviderState.AwaitingUpload;
 
         public long? SizeBytes { get; set; }
@@ -161,4 +218,26 @@ public sealed class FakeVideoProvider(FakeVideoProviderOptions options, TimeProv
 
         public DateTimeOffset? ReadyAt { get; set; }
     }
+}
+
+/// <summary>The tus state of a fake upload address: the bytes received so far and the reserved length.</summary>
+public sealed record FakeUploadState(long Offset, long Length);
+
+/// <summary>The outcome of a fake tus <c>PATCH</c>.</summary>
+public enum FakeAppendResult
+{
+    /// <summary>The chunk was recorded; more is expected.</summary>
+    Appended,
+
+    /// <summary>The last chunk arrived: the video is processing and the address is spent.</summary>
+    Completed,
+
+    /// <summary>Unknown, spent or expired address, or the provider is down.</summary>
+    NotFound,
+
+    /// <summary>The client's offset is not the bytes received so far.</summary>
+    OffsetMismatch,
+
+    /// <summary>Empty, past the reserved length, or against the chunk rules.</summary>
+    InvalidChunk,
 }

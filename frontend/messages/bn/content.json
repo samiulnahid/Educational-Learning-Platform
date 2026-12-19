@@ -267,7 +267,10 @@
     "content_video_not_found": "এই সংস্করণে কোনো ভিডিও নেই।",
     "content_video_not_ready": "ভিডিওর প্রসেসিং এখনও শেষ হয়নি। প্রস্তুত হলে তবেই এটি জমা, অনুমোদন বা প্রকাশ করা যায়।",
     "content_video_upload_in_progress": "এই সংস্করণের জন্য আরেকটি আপলোড প্রস্তুত হচ্ছে। একটু পরে আবার চেষ্টা করুন।",
-    "content_video_provider_unavailable": "ভিডিও সেবাটি এখন পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করুন।"
+    "content_video_provider_unavailable": "ভিডিও সেবাটি এখন পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করুন।",
+    "content_video_too_large": "ভিডিও ফাইলটি অনুমোদিত আকারের চেয়ে বড়।",
+    "content_video_upload_offset_mismatch": "আপলোড ভুল অবস্থান থেকে চলছিল। আবার আপলোড করুন।",
+    "content_video_invalid_upload_chunk": "আপলোডের একটি অংশ সঠিক ছিল না। আবার আপলোড করুন।"
   },
   "contentTypes": {
     "TextNote": "নোট",

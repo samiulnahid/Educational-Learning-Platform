@@ -553,6 +553,24 @@
   <data name="content.video.provider_unavailable.detail" xml:space="preserve">
     <value>The video service is not available. Try again later.</value>
   </data>
+  <data name="content.video.too_large.title" xml:space="preserve">
+    <value>Video file too large</value>
+  </data>
+  <data name="content.video.too_large.detail" xml:space="preserve">
+    <value>The video file is larger than the allowed size.</value>
+  </data>
+  <data name="content.video.upload_offset_mismatch.title" xml:space="preserve">
+    <value>Upload out of step</value>
+  </data>
+  <data name="content.video.upload_offset_mismatch.detail" xml:space="preserve">
+    <value>The upload continued from the wrong position. Try the upload again.</value>
+  </data>
+  <data name="content.video.invalid_upload_chunk.title" xml:space="preserve">
+    <value>Invalid upload part</value>
+  </data>
+  <data name="content.video.invalid_upload_chunk.detail" xml:space="preserve">
+    <value>A part of the upload was not valid. Try the upload again.</value>
+  </data>
   <data name="content.preview.not_supported.title" xml:space="preserve">
     <value>Preview not available</value>
   </data>

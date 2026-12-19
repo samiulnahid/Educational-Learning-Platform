@@ -112,6 +112,10 @@ is audited with the item and version ids, the actor and the reason, in the same 
   - concurrent playback limits by policy (OB-44).
 - **Honest limits:** screen recording and all copying **cannot be technically prevented**. The controls raise the cost
   and enable detection and response.
+- **Implementation:** L3.1 (§14) added the provider-independent video workflow. The Cloudflare Stream integration design
+  for L3.2a (upload, status synchronization, signed access for staff preview, cleanup in dry-run) is approved and
+  recorded in §15; Student playback, signing keys, watermarking (OB-43) and concurrent playback limits (OB-44) remain
+  L3.2b or later.
 
 ## 6. Open decisions (owner approval required)
 
@@ -128,6 +132,8 @@ is audited with the item and version ids, the actor and the reason, in the same 
 | OB-44 | Concurrent playback limits |
 | OB-61 | **Decided by the owner 2026-12-05.** S3-compatible object storage, target Cloudflare R2 (its SDK package needs separate approval), behind one `IFileStore` interface with a private local-disk backend outside the web root for development and tests; downloads only through the API, authorized on every request and streamed; PDF, PNG, JPEG and WebP up to 25 MB (owner-chosen limit), at most 20 files per version (owner decision 2026-12-06), type detected from the file signature and matched to the extension, the client MIME type ignored. **Part 1 implemented 2026-12-05 , part 2 (version copy, files in the item detail) and part 3 (the 20-file limit, the frontend file management) 2026-12-06, not committed:** see "OB-61 part 1" in PROJECT_STATUS.md. **Part 5 (2026-12-10, not committed):** database-backed object tracking (reservation before every write, attach/release in the asset row's transaction, permanent quarantine), enforced operation deadlines (upload 45 min, version copy 3 h 30 min) and the Worker's hourly cleanup (at most 10 rows a run, two deletes per orphan); backend-architecture.md §8.1.16 |
 
+- **L3.2a (Cloudflare Stream integration):** the approved design decisions A1–A11 and the open owner decisions and
+  prerequisites are in §15 (§15.2 and §15.7).
 - **Permission eligibility (decided 2026-11-28):** `content.author`, `content.review` and `content.withdraw` are
   delegable to AcademicAdmin only. SuperAdmin holds them implicitly and remains subject to the reviewer ≠ author rule.
 - **OB-7** ([student-access-and-registration.md](../architecture/student-access-and-registration.md) §8: the answer when
@@ -641,11 +647,11 @@ remains a proposal, NOT deployed.
 - The kind filter uses the published version's kind, or, for an unpublished item, the newest visible version's kind.
 - Formula rendering is deferred (decision C).
 
-## 14. L3.1 Provider-Independent Video Lessons (implemented 2026-12-18; on `feature/l3-1-video-content`; not committed)
+## 14. L3.1 Provider-Independent Video Lessons (implemented 2026-12-18; merged into `main` by PR #19 at `c7f00d7`; not deployed)
 
-**Status:** implemented and verified locally on `feature/l3-1-video-content` (worktree
-`Educational-Learning-Platform-l3`, from `main` at `92257b2`). Not committed, pushed or merged. Migration
-`20261218124144_Content_Videos` is applied only to disposable Testcontainers. `grant-m1-api.PROPOSED.sql` and
+**Status:** committed as `24da48e` on `feature/l3-1-video-content` (from `main` at `92257b2`) and merged into `main` by
+PR #19 on 2026-12-19 (merge commit `c7f00d7`). NOT deployed. Migration `20261218124144_Content_Videos` is applied only
+to disposable Testcontainers, never to a persistent database. `grant-m1-api.PROPOSED.sql` and
 `grant-g1-6-worker.PROPOSED.sql` remain proposals, NOT deployed. No Cloudflare integration and no external provider
 call.
 
@@ -728,9 +734,241 @@ Origin checks, permission policies, scope (404 outside it) and ProblemDetails lo
   reviewer preview (the fake provider shows a placeholder; a real `https` address opens in a new tab with `noopener`).
 - The browser sends the file only to the API's own upload path (`/api/v1/content/video-uploads/<provider>/<token>`);
   any other address is refused before anything is sent.
+  (L3.2a B1, §15.10: the upload is now resumable (tus) and a provider's absolute `https` address is also accepted,
+  without the session.)
 - No free preview and no "How students see it" for videos. All new text is in Bangla and English; the three audit
   labels are added.
 
 **Not in L3.1 (L3.2 or later, each needs approval):** a real provider (Cloudflare Stream) and its credentials and
 webhooks; the Worker status job and its EXECUTE grant; deleting abandoned or replaced provider videos; a CSP for an
 embedded player; Student playback, signed playback tokens, watch progress, watermarking and concurrent playback limits.
+L3.2a's approved design for the first four is in §15.
+
+## 15. L3.2a Cloudflare Stream Integration (design approved 2026-12-19; batch B1 implemented 2026-12-19, not committed; B2 and B3 not implemented)
+
+### 15.1 Status and scope
+
+- **Status:** the owner approved the decisions in §15.2 on 2026-12-19, on the basis of a read-only readiness assessment
+  of the merged L3.1 code (`main` at `c7f00d7`). **Batch B1** (the Cloudflare provider and the resumable upload) was
+  approved and implemented on 2026-12-19 (§15.10), with the owner's five Cloudflare design corrections; it is NOT
+  committed, merged or deployed. B2 and B3 are not implemented. No Cloudflare account, credential or paid service has
+  been created or used, and no migration exists for L3.2a.
+- **In scope (L3.2a):** a Cloudflare Stream provider behind the existing `IVideoProvider`; resumable direct uploads from
+  the browser to Cloudflare; status synchronization by the Worker; signed-only videos with a server-side staff preview;
+  a cleanup that only reports (dry-run).
+- **Out of scope:** webhooks (deferred, A3); deleting anything at Cloudflare (A5); Student playback, signing keys,
+  embedded player and its CSP, watermarking (OB-43), concurrent playback limits (OB-44), watch progress and the
+  subscription check for paid lessons (milestone D): L3.2b or later, each with its own approval.
+- **Master Instruction fit:** video bytes never pass through the API (the browser uploads straight to Cloudflare);
+  Cloudflare Stream is the approved provider; access is signed and private from the first upload (A8).
+- **Unverified provider facts (⚠):** Cloudflare behaviour quoted here (endpoints, limits, states, token permissions,
+  pricing) comes from the assessment, which did not contact Cloudflare. Each ⚠ item is checked against Cloudflare's
+  current documentation at the start of implementation, before any code depends on it.
+
+### 15.2 Approved design decisions (owner, 2026-12-19)
+
+| # | Decision | What it means in this code base |
+|---|---|---|
+| **A1** | **Upload protocol: tus** (resumable), for large uploads. The application limit stays **2 GiB** (D3; `Video:MaxUploadBytes`, default 2,147,483,648 bytes). | Cloudflare's simple direct upload accepts at most 200 MB ⚠, below D3's default; tus removes that ceiling. The API creates the tus upload server-side (Cloudflare needs the file size, `Upload-Length`), so the reservation request gains the file size and the API refuses a file over the limit before calling Cloudflare. No upload-method field: the fake provider speaks tus too (B1, owner approval of 2026-12-19), so Development and the end-to-end tests exercise the browser flow production uses. |
+| **A2** | **Browser tus client: `tus-js-client`.** | Approved 2026-12-19: **`tus-js-client` 4.3.1**, pinned exactly, MIT; its `url-parse` resolves to 1.5.10 (versions below 1.5.9 are vulnerable). The client sends no cookie and no CSRF token to Cloudflare (`withCredentials` off); the session goes only to the API's own fake path. |
+| **A3** | **Status synchronization: Worker polling only. Webhooks deferred.** | No anonymous endpoint, no webhook secret and no change to the Origin/CSRF middleware (both have no opt-out by design, security-zone §5.2). The manual "Check status" and the page's bounded automatic checks (§14) stay. |
+| **A4** | **Worker status changes and their audit events are written atomically by one database function.** | A new SECURITY DEFINER function records the status change (the same rules as `content.record_video_status`) and, only when the status changed, inserts the `content.video_status_changed` audit row in the same transaction. The Worker gets EXECUTE on it and needs **no** table privilege and **no** INSERT on `audit.audit_logs`. See §15.4 for the row it must produce. The API path (manual refresh) is unchanged. |
+| **A5** | **Cleanup starts in dry-run only.** | A Worker job reports the provider videos that would be deleted, by reason, as counts. It never calls Cloudflare's delete. No deletion until the owner approves the retention policy and grace periods (§15.7, O1). The provider's delete operation is not implemented in L3.2a. |
+| **A6** | **Retention: never delete a video referenced by any content version.** Videos of published or archived versions are kept. | "Referenced" means any `content.version_videos` row, whatever the version's state. The links of submitted, published, archived and withdrawn versions never change (§14 triggers), so every non-Draft version keeps its video. Combined with OB-39 (versions are kept indefinitely), those videos are kept indefinitely at Cloudflare, and their storage is a running cost (§15.5). |
+| **A7** | **A separate Cloudflare account for production. Development keeps the fake provider.** | `Video:Provider = Fake` remains the Development and Testing default (the host refuses `Fake` elsewhere). Production uses its own account and credentials; non-production credentials can never reach production data. A non-production Cloudflare account for opt-in manual checks falls under the provisional budget (§15.5); whether it is created is O3. |
+| **A8** | **Signed URLs from the start. Staff preview uses an authenticated server-side token flow.** | Every upload is created with the `requiresignedurls` metadata flag (verified 2026-12-19), so no video is ever publicly playable. The existing preview endpoint keeps its authorization (any content permission, class scope, visible version) and asks Cloudflare server-side for a short-lived token (L3.1 `PreviewLifetime`, 10 minutes; the endpoint's required token permission is still unverified ⚠); the browser receives only the tokenized address `https://customer-<CODE>.cloudflarestream.com/<TOKEN>/iframe`, opened in a new tab (`noopener`), so no player CSP is needed yet. A tokenized address is a credential: never stored, logged or audited. Signing keys (self-signed tokens at scale) are L3.2b. |
+| **A9** | **Separate API and Worker tokens, each scoped to what it needs.** | API token: Stream **Write** on the one account (create uploads, read status, create preview tokens; the permission is named "Stream Write", not "Edit", verified 2026-12-19). Worker token: Stream **Read** while cleanup is dry-run (status polling only); Write only when deletion is approved. Both are secrets: environment variables or user-secrets only, never `appsettings`, logs or responses. |
+| **A10** | **One shared `HttpClient`; no new backend package.** | A singleton `HttpClient` over `SocketsHttpHandler` (with a pooled-connection lifetime) and `System.Text.Json`. No Cloudflare SDK (none exists for .NET), no `Microsoft.Extensions.Http`, no Polly: retries come from the job schedule and the database leases (the OB-61 pattern). |
+| **A11** | **Polling: every minute, at most 10 videos per run. An upload becomes Missing only after its upload link has expired plus 15 minutes.** | A recurring Hangfire job (UTC, `Attempts = 0`), claiming at most 10 pending videos with a lease. A provider "not found" or a still-waiting upload before `upload_expires_at + 15 min` changes nothing; after it, the video becomes `Failed` (`Missing`). The rule lives in the shared status mapping (`ChangeOf`, `ContentVideoHandlers.MissingGrace`), so the manual refresh and the Worker agree; implemented in B1. |
+
+### 15.3 The readiness blockers and how the decisions address them
+
+| Blocker (readiness assessment, 2026-12-19) | Resolution |
+|---|---|
+| Cloudflare's simple upload stops at 200 MB ⚠; D3 allows 2 GiB | **A1** tus; the reservation carries the file size; **A2** `tus-js-client` (approval pending). |
+| Webhooks would be refused by the Origin and CSRF checks, which have no opt-out | **A3** no webhooks in L3.2a; nothing in the security middleware changes. A later webhook needs its own security design and approval. |
+| No place to record cleanup or polling state (the `content.videos` update trigger allows status columns only) | A new migration adds a separate table for polling claims (and later deletion state); `content.videos` and its trigger stay as they are. **A5** keeps cleanup report-only. |
+| The Worker has no grants for videos, status or audit | **A4** the Worker executes two or three SECURITY DEFINER functions only (claim, audited status change, dry-run report); no table privileges. |
+| The browser refuses any upload address that is not the API's own | **A2** a separate tus uploader without credentials for Cloudflare; the API-only guard stays for the fake provider; the frontend CSP `connect-src` gains Cloudflare's upload origin ⚠, **pending**: the host is not guessed; it is established by a real non-production upload, and B1 adds no CSP entry. |
+| The provider interface has no delete | **A5** not needed in L3.2a; added with the approved deletion. |
+| Upload and preview addresses are credentials | **A8** never logged, stored or audited; the L1/F1 redaction covers only the API's own fake path, so the adapter must not log them. |
+
+### 15.4 Design details
+
+- **Upload (B1):**
+  - `POST .../upload` gains the file size (`ReserveVideoUploadRequest { version, sizeBytes }`); the API refuses a size
+    over the reservation's limit (`400 content.video.too_large`), then creates the tus upload at Cloudflare
+    (`POST /accounts/{id}/stream?direct_user=true`, `Tus-Resumable: 1.0.0`, `Upload-Length`, and `Upload-Metadata` with
+    `maxDurationSeconds`, `expiry`, the bare flag `requiresignedurls` and `name` = our reservation id; tus metadata
+    takes no custom keys, so the id goes in `name`) and records the Cloudflare video id (the `stream-media-id` header)
+    and expiry as today. The upload address is the `Location` header (absolute `https`).
+  - The response is unchanged (no upload-method field): both the fake provider and Cloudflare speak tus. The address is
+    returned once and never stored.
+  - The link lifetime is configurable (`Video:CloudflareStream:UploadLifetimeSeconds`, 300–21,600 seconds, default
+    3,600) and must cover a slow 2 GiB upload.
+  - The browser sends 50 MiB chunks (52,428,800 bytes: Cloudflare's recommendation, a multiple of 256 KiB, at least
+    5 MiB; only the last chunk is smaller).
+- **Status mapping (B1, used by B2):** `pendingupload` → AwaitingUpload; `downloading`, `queued`, `inprogress` →
+  Processing; `ready` → Ready only when `readyToStream` is true and the duration is known (Cloudflare reports -1 until
+  then); `error` → Failed (`ProviderError`); not found → Missing, after the A11 grace only. HTTP 401, 403, 429, 5xx,
+  timeouts and malformed answers become `VideoProviderUnavailableException` (503, no detail) ⚠.
+- **Worker status job (B2):**
+  - Every minute; claims at most 10 AwaitingUpload or Processing videos with a provider id, oldest check first, with a
+    lease (`FOR UPDATE SKIP LOCKED`), so overlapping or interrupted runs are safe; no Hangfire retries.
+  - For each, asks Cloudflare and calls the audited status function (A4). Logs counts only.
+  - At 10 per minute the job checks up to 600 videos an hour; a larger backlog only delays updates.
+- **The audit row of A4:** the database function must produce the row `EfAuditLog` produces for the API path: action
+  `content.video_status_changed`, the version's entity type and id (the video's reservation version), the same change
+  fields (`videoId`, `from`, `to`, `failureCode`, `sizeBytes`, `durationSeconds`), actor `null` (the Worker's
+  `SystemCurrentUser`), the Worker's correlation id and trace id passed as arguments. Only fixed fields are written, so no
+  free text needs redaction. A parity test compares it with an API-written row.
+- **Cleanup dry-run (B3):** hourly; a SECURITY DEFINER function returns candidates (no `version_videos` row references
+  the video, and it is Abandoned with a provider id, Failed, or a Ready video no version links any more), counted by
+  reason in the log. It never lists the Cloudflare account and never deletes.
+- **Configuration (placeholders only):**
+
+  ```
+  Video__Provider=CloudflareStream
+  Video__MaxUploadBytes=2147483648                 Video__MaxDurationSeconds=<D3, default 3600>
+  Video__CloudflareStream__AccountId=<ACCOUNT_ID>
+  Video__CloudflareStream__CustomerCode=<CODE>        (the <CODE> of customer-<CODE>.cloudflarestream.com)
+  Video__CloudflareStream__ApiToken=<SECRET: environment variable or user-secrets only>
+  Video__CloudflareStream__UploadLifetimeSeconds=<n>
+  Worker: the same section with its own ApiToken=<SECRET>; VideoStatusSync and VideoCleanup (DryRun=true) settings
+  Frontend: CSP connect-src gains the Cloudflare upload origin ⚠ (pending a real non-production upload)
+  ```
+
+  The `Video` section rejects unknown keys, so every setting is added to the options class with its validation;
+  `Provider = CloudflareStream` requires the account id (32 lowercase hex digits), the customer code (lowercase
+  letters and digits), the token (20–200 visible characters) and the upload lifetime at startup; the refusal message
+  names the rules, never a value.
+
+### 15.5 Provisional budget (planning only)
+
+- **Ceiling:** USD 10 per month for development and testing, for planning only. Nothing is purchased, activated or
+  created; delivery is billed after use. **The production budget needs its own approval.**
+- **Assumed prices ⚠:** about USD 5 per 1,000 stored video minutes and USD 1 per 1,000 delivered minutes.
+- **What USD 10 covers:** for example 1,000 stored minutes (USD 5) and 5,000 delivered minutes (USD 5); with short test
+  clips (1–2 minutes) that is several hundred test videos, or about 80–100 of the Master Instruction's 10–12-minute videos.
+- **Cautions:**
+  - Cleanup is dry-run (A5), so test videos accumulate; deleting them in a non-production account is a manual step.
+  - Cloudflare may count each pending direct upload's `maxDurationSeconds` against the storage capacity until it
+    finishes or expires ⚠; with the 60-minute default, a 1,000-minute capacity allows about 16 pending reservations. A
+    non-production account should use a lower `Video:MaxDurationSeconds`.
+  - The production order of magnitude for planning: 1,000+ videos of 10–12 minutes is about 10,000–12,000 stored
+    minutes, about USD 50–60 per month for storage before delivery ⚠. Not approved; for the production budget decision.
+
+### 15.6 Prerequisites (items 3 and 5 met for B1 on 2026-12-19)
+
+1. **Cloudflare account setup by the owner:** a production account (A7) and, if O3 is approved, a non-production one;
+   Stream enabled on the chosen plan; two-factor sign-in and at least two administrators; usage alerts. Recorded: the
+   Account ID and the customer subdomain.
+2. **Scoped credentials (A9):** an API token (Stream Edit) and a Worker token (Stream Read ⚠) per account, limited to
+   that account, stored in the secret manager; never pasted into chat, files or tickets.
+3. **Package approval (A2):** met: `tus-js-client` 4.3.1 (MIT), approved 2026-12-19.
+4. **Production budget approval** (§15.5) before any production Cloudflare use.
+5. **Verification of every ⚠ fact** against Cloudflare's current documentation at the start of B1: done 2026-12-19,
+   with five design corrections (§15.10); the facts still marked ⚠ need a real account (§15.10, "Unresolved").
+- Not a prerequisite for implementing L3.2a, but for using it anywhere: deploying the L3.1 migration and grants, and the
+  new L3.2a migrations and grants, each with its own approval.
+
+### 15.7 Open owner decisions
+
+- **O1, retention and deletion:** which unreferenced videos are deleted (Abandoned, Failed, unlinked Ready), after
+  which grace periods, and when deletion is enabled (A5, A6). Until then, cleanup only reports.
+- **O2, production budget and plan** (§15.5).
+- **O3, a non-production Cloudflare account** for opt-in manual checks within the provisional budget, and its
+  `Video:MaxDurationSeconds`. A7 keeps the fake provider for Development; whether real-provider checks happen before
+  production is open.
+- **O4, `tus-js-client` approval** (A2): resolved 2026-12-19 (4.3.1, MIT, pinned exactly).
+- **Later, not blocking L3.2a:** webhooks and their security design (A3); OB-43 watermarking; OB-44 concurrent playback
+  limits; Student playback and signing keys (L3.2b); the entitlement check for paid lessons (milestone D).
+
+### 15.8 Implementation sequence (logically complete batches, each its own approval and PR)
+
+| Batch | Content | Depends on |
+|---|---|---|
+| **B1: Cloudflare provider and resumable upload** | ⚠ facts verified; options and validation; the Cloudflare provider (create tus upload, status, server-side preview token, A10 client, error mapping, no credential in logs); the reservation carries the file size; frontend tus uploader without credentials (the fake provider speaks tus too), Bangla and English text (CSP `connect-src` pending the real host); the A11 grace in `ChangeOf`; tests; docs; and the stale L3.1 status corrections. Authors can upload to Cloudflare, check status and preview. | O4 approved; §15.6 items 1–2 only for the optional manual check |
+| **B2: Worker status synchronization** | Migration: polling-claim table, claim function, audited status function (A4); the minute job (A11); proposed `lp_worker` grants (EXECUTE only) and `WorkerGrantsTests`; the audit parity test; docs. | B1 |
+| **B3: Cleanup dry-run** | Migration: the candidate report function; the hourly dry-run job; grants; docs. No provider delete. | B2 |
+| *Later* | Deletion (after O1); webhooks (after their design); L3.2b playback. | separate approvals |
+
+### 15.9 Test strategy
+
+- **Provider failures:** a stub HTTP handler answers 401, 403, 404, 429 (with `Retry-After`), 5xx, timeouts and
+  malformed JSON; each fails closed (503, no detail, nothing attached), and no token or tokenized address appears in a
+  log, exception or response.
+- **Status transitions:** a table test of every Cloudflare state against every L3.1 status, including `ready` before
+  `readyToStream`, a -1 duration, over-limit reports (TooLarge, TooLong), out-of-order and repeated reports, and the A11
+  grace (before and after `upload_expires_at + 15 min`).
+- **Retries and duplicates:** overlapping Worker runs claim each video once; an interrupted run is recovered by the
+  lease; a repeated status report writes one change and one audit row; no Hangfire retries.
+- **Audit atomicity and parity:** a failed status write leaves no audit row and the reverse; the Worker's row matches an
+  API-written row field by field.
+- **Cleanup safety:** dry-run calls no provider operation; videos referenced by any version (Draft, published,
+  archived, withdrawn, restored) are never candidates; only ids from our database are considered.
+- **Webhook authenticity:** not applicable in L3.2a (A3); the Origin and CSRF tests keep proving that no endpoint is
+  exempt.
+- **Grants:** exact privilege sets for `lp_api` and `lp_worker`, including the new functions.
+- **Frontend:** the Cloudflare upload carries no cookie or CSRF header; resume after an interruption; the CSP allows
+  only the configured upload origin; mocked end-to-end tests with a stub tus server.
+- **Real Cloudflare:** an optional manual check in a non-production account (if O3 is approved), never in the normal
+  test runs.
+
+### 15.10 B1 implementation (2026-12-19; NOT committed, merged or deployed)
+
+- **Approval (owner, 2026-12-19):** `tus-js-client` 4.3.1 pinned exactly (MIT); B1 with the five Cloudflare design
+  corrections below; tus support in the fake provider so Development and the end-to-end tests exercise the same browser
+  upload flow. Branch `feature/l3-2a-b1-cloudflare-upload` (worktree `Educational-Learning-Platform-l3-2a`), from a
+  freshly fetched `origin/main` at `c7f00d7`. No Cloudflare account, credential or resource was used; every Cloudflare
+  answer in the tests is a stub.
+- **The five design corrections** (Cloudflare's documentation, verified 2026-12-19):
+  1. The token permission is **Stream Write** (there is no "Stream Edit"); Stream Read exists (A9).
+  2. tus `Upload-Metadata` takes no custom keys: the reservation id goes in **`name`**.
+  3. The browser's chunk size is **50 MiB (52,428,800 bytes)**; chunks are at least 5,242,880 bytes, at most
+     209,715,200, a multiple of 256 KiB and all the same size except the last.
+  4. The staff preview address is **`https://customer-<CODE>.cloudflarestream.com/<TOKEN>/iframe`**; the setting is the
+     customer code (`Video:CloudflareStream:CustomerCode`), not a subdomain.
+  5. The metadata key is spelled **`maxDurationSeconds`** (Cloudflare's example spelling).
+- **Backend:**
+  - `ReserveVideoUploadRequest { version, sizeBytes }` (unknown fields refused; `sizeBytes` > 0); the handler refuses a
+    size over the video limit before the provider is called (`400 content.video.too_large`, nothing reserved).
+  - `IVideoProvider.CreateUploadAsync(videoId, limits, sizeBytes)`; `CloudflareStreamVideoProvider` and its one shared
+    `HttpClient` (`CloudflareStreamTransport`: `SocketsHttpHandler`, 5-minute pooled connections, 10 s connect, 30 s
+    request timeout, no redirects; A10). It validates the provider's video id (`^[A-Za-z0-9_-]{1,100}$`, the database's
+    rule) before using it in a path, accepts only an absolute `https` `Location` and exactly one `stream-media-id`, and
+    turns every unexpected answer (401, 403, 404 on create, 429, 5xx, timeouts, malformed or unsuccessful JSON, an
+    unknown state, an unexpected token) into `VideoProviderUnavailableException` with a fixed message: no response
+    body, address, token or credential reaches an exception or a log.
+  - Status mapping as in §15.4; `ready` counts only with `readyToStream`, a known duration (rounded up) and a size.
+  - The A11 grace in `ChangeOf`: a Missing report, or a still-waiting upload, fails the video (`Missing`) only from
+    `upload_expires_at + 15 minutes`; a processing video still reported as waiting is never failed.
+  - The fake provider speaks tus 1.0.0 at `/api/v1/content/video-uploads/fake/{token}`: `HEAD` answers
+    `Upload-Offset` and `Upload-Length`; `PATCH` (`Tus-Resumable: 1.0.0`, `Upload-Offset`,
+    `application/offset+octet-stream`) appends a chunk under Cloudflare's chunk rules; `409
+    content.video.upload_offset_mismatch` for a wrong offset, `400 content.video.invalid_upload_chunk` for a bad header
+    or chunk or a chunk past the declared length; the last byte starts processing and spends the token. Session,
+    `content.author`, Origin and CSRF (`PATCH`) as before; the token redaction (L1, F1) covers both methods. CORS
+    exposes `Location`, `Upload-Offset`, `Upload-Length` and `Tus-Resumable`.
+  - `VideoOptions`: `Provider` = `CloudflareStream` (any environment) with `CloudflareStreamOptions` validated at
+    startup.
+  - Three new error codes (`content.video.too_large`, `content.video.upload_offset_mismatch`,
+    `content.video.invalid_upload_chunk`), each with Bangla and English text (API resources and frontend catalogs).
+- **Frontend:**
+  - `video-upload.ts`: the tus uploader (`tus-js-client`): resumes from the server's offset (`uploadUrl`, never an
+    `endpoint`, so it never creates an upload), 50 MiB chunks, retries after 0, 1, 3 and 5 seconds,
+    `storeFingerprintForResuming: false` (the address, a credential, is never written to `localStorage`).
+  - The API's own fake path gets cookies (`withCredentials`), the page language, a correlation id and the CSRF token,
+    and is tried once more after a refreshed session or a renewed CSRF token (the client's rule). A provider address
+    (absolute `https`, no credentials in the URL, no fragment) gets no cookie and no header of ours, its answer is
+    never read into the error, and it is never retried with the session. Any other address is refused unsent.
+  - The reservation sends the file's size; the e2e stub API speaks tus like the API.
+  - **CSP not changed:** the Cloudflare upload host is not guessed; until a real non-production upload establishes it,
+    the browser cannot reach Cloudflare's upload address (the fake provider is same-API and unaffected).
+- **Unresolved, need a real (non-production) Cloudflare account, each before production use:**
+  - the browser upload host returned in `Location`, for the CSP `connect-src` (no permissive workaround);
+  - the permission the `/stream/{id}/token` endpoint needs (Stream Write is assumed for the API token);
+  - what Cloudflare reports for an expired, never-finished upload (404, `pendingupload` or `error`); the A11 grace
+    handles all three, but the status table test uses the documented states only;
+  - whether the account's plan has any requirement for Stream or direct creator uploads;
+  - an end-to-end upload, status and preview against a real non-production account (O3).

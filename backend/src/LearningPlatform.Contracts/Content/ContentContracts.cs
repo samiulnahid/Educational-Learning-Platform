@@ -178,15 +178,26 @@ public sealed record ContentVideoResponse(
     DateTimeOffset? ReadyAt);
 
 /// <summary>
-/// L3.1: a one-time upload address for the Draft's new video: send the file once, as <c>multipart/form-data</c> field
-/// <c>file</c> with <c>POST</c>, before <c>UploadExpiresAt</c>. The address is a credential: it is shown once and
-/// never stored. A relative address belongs to this API (the development fake provider) and needs the session.
+/// L3.2a: asks for an upload address for a new video of the caller's own Draft. <c>Version</c> is the Draft's token;
+/// <c>SizeBytes</c> is the exact size of the file to upload (the resumable upload is created for that length), at
+/// most the platform's limit.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ReserveVideoUploadRequest(string Version, long SizeBytes);
+
+/// <summary>
+/// L3.1, L3.2a: a one-time resumable upload address for the Draft's new video, already created for the requested size
+/// (tus 1.0.0: <c>HEAD</c> for the offset, then <c>PATCH</c> with <c>application/offset+octet-stream</c>), valid until
+/// <c>UploadExpiresAt</c>. The address is a credential: it is shown once and never stored. A relative address belongs to
+/// this API (the development fake provider) and needs the session and the anti-forgery token; an absolute <c>https</c>
+/// address is the video provider's and must be sent no cookie and no anti-forgery token.
 /// </summary>
 public sealed record ContentVideoUploadResponse(ContentVideoResponse Video, string UploadUrl, DateTimeOffset UploadExpiresAt);
 
 /// <summary>
 /// L3.1: a short-lived staff preview address of a ready video. <c>Provider</c> is <c>Fake</c> in development and tests
-/// (nothing to embed); a real provider's address is embedded by the admin interface. Never for Students.
+/// (nothing to embed); <c>CloudflareStream</c> is a signed, short-lived player address the admin interface opens in a
+/// new tab. The address is a credential: never stored or logged. Never for Students.
 /// </summary>
 public sealed record ContentVideoPreviewResponse(string Provider, string Url, DateTimeOffset ExpiresAt);
 

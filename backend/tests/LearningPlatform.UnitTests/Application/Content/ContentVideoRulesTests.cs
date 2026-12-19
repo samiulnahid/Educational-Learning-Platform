@@ -50,18 +50,19 @@ public sealed class ContentVideoRulesTests
 
     // ---------------------------------------------------------------- provider reports
 
+    /// <summary>Reports while the upload address is still valid (the A11 grace is tested on its own below).</summary>
     public static TheoryData<VideoStatus, VideoProviderState, VideoStatus?, VideoFailure?> Reports => new()
     {
         { VideoStatus.AwaitingUpload, VideoProviderState.AwaitingUpload, null, null },
         { VideoStatus.AwaitingUpload, VideoProviderState.Processing, VideoStatus.Processing, null },
         { VideoStatus.AwaitingUpload, VideoProviderState.Ready, VideoStatus.Ready, null },
         { VideoStatus.AwaitingUpload, VideoProviderState.Failed, VideoStatus.Failed, VideoFailure.ProviderError },
-        { VideoStatus.AwaitingUpload, VideoProviderState.Missing, VideoStatus.Failed, VideoFailure.Missing },
+        { VideoStatus.AwaitingUpload, VideoProviderState.Missing, null, null },
         { VideoStatus.Processing, VideoProviderState.Processing, null, null },
         { VideoStatus.Processing, VideoProviderState.AwaitingUpload, null, null },
         { VideoStatus.Processing, VideoProviderState.Ready, VideoStatus.Ready, null },
         { VideoStatus.Processing, VideoProviderState.Failed, VideoStatus.Failed, VideoFailure.ProviderError },
-        { VideoStatus.Processing, VideoProviderState.Missing, VideoStatus.Failed, VideoFailure.Missing },
+        { VideoStatus.Processing, VideoProviderState.Missing, null, null },
         // Final or never uploaded: a report changes nothing.
         { VideoStatus.Ready, VideoProviderState.Failed, null, null },
         { VideoStatus.Ready, VideoProviderState.Missing, null, null },
@@ -74,19 +75,48 @@ public sealed class ContentVideoRulesTests
     [MemberData(nameof(Reports))]
     public void ChangeOf_MapsAProviderReportToAStatusChange(VideoStatus current, VideoProviderState reported, VideoStatus? expected, VideoFailure? failure)
     {
-        var change = ContentVideoHandlers.ChangeOf(Row(current), new VideoProviderStatus(reported, 1_000, 120));
+        var change = ContentVideoHandlers.ChangeOf(Row(current), new VideoProviderStatus(reported, 1_000, 120), Now);
 
         Assert.Equal(expected, change?.Status);
         Assert.Equal(failure, change?.Failure);
     }
 
+    /// <summary>L3.2a decision A11: Missing only after the upload address expired plus 15 minutes.</summary>
+    public static TheoryData<VideoStatus, VideoProviderState, int, VideoStatus?> GraceReports => new()
+    {
+        // Seconds after the upload address expired.
+        { VideoStatus.AwaitingUpload, VideoProviderState.Missing, 0, null },
+        { VideoStatus.AwaitingUpload, VideoProviderState.Missing, (15 * 60) - 1, null },
+        { VideoStatus.AwaitingUpload, VideoProviderState.Missing, 15 * 60, VideoStatus.Failed },
+        { VideoStatus.AwaitingUpload, VideoProviderState.AwaitingUpload, (15 * 60) - 1, null },
+        { VideoStatus.AwaitingUpload, VideoProviderState.AwaitingUpload, 15 * 60, VideoStatus.Failed },
+        { VideoStatus.Processing, VideoProviderState.Missing, (15 * 60) - 1, null },
+        { VideoStatus.Processing, VideoProviderState.Missing, 15 * 60, VideoStatus.Failed },
+        // A processing video still waiting is not a lost upload; a late Ready still counts.
+        { VideoStatus.Processing, VideoProviderState.AwaitingUpload, 3600, null },
+        { VideoStatus.AwaitingUpload, VideoProviderState.Ready, 3600, VideoStatus.Ready },
+    };
+
+    [Theory]
+    [MemberData(nameof(GraceReports))]
+    public void ChangeOf_MissingOnlyAfterTheUploadAddressExpiredPlusTheGrace(
+        VideoStatus current, VideoProviderState reported, int secondsAfterExpiry, VideoStatus? expected)
+    {
+        var row = Row(current);
+        var change = ContentVideoHandlers.ChangeOf(row, new VideoProviderStatus(reported, 1_000, 120), row.UploadExpiresAt!.Value.AddSeconds(secondsAfterExpiry));
+
+        Assert.Equal(expected, change?.Status);
+        Assert.Equal(expected == VideoStatus.Failed ? VideoFailure.Missing : null, change?.Failure);
+        Assert.Equal(TimeSpan.FromMinutes(15), ContentVideoHandlers.MissingGrace);
+    }
+
     [Fact]
     public void ChangeOf_Ready_CarriesSizeAndDuration_Processing_OnlyTheSize()
     {
-        var ready = ContentVideoHandlers.ChangeOf(Row(VideoStatus.Processing), new VideoProviderStatus(VideoProviderState.Ready, 5_000, 300))!;
+        var ready = ContentVideoHandlers.ChangeOf(Row(VideoStatus.Processing), new VideoProviderStatus(VideoProviderState.Ready, 5_000, 300), Now)!;
         Assert.Equal((5_000L, 300), (ready.SizeBytes!.Value, ready.DurationSeconds!.Value));
 
-        var processing = ContentVideoHandlers.ChangeOf(Row(VideoStatus.AwaitingUpload), new VideoProviderStatus(VideoProviderState.Processing, 5_000, 300))!;
+        var processing = ContentVideoHandlers.ChangeOf(Row(VideoStatus.AwaitingUpload), new VideoProviderStatus(VideoProviderState.Processing, 5_000, 300), Now)!;
         Assert.Equal((5_000L, (int?)null), (processing.SizeBytes!.Value, processing.DurationSeconds));
     }
 
@@ -132,9 +162,22 @@ public sealed class ContentVideoRulesTests
         Assert.False((await validator.ValidateAsync(new SaveVideoDraftRequest("x", [new("bn", "T", "D")]))).IsValid);
     }
 
+    [Fact]
+    public async Task ReserveUploadValidator_NeedsAWellFormedVersionTokenAndAPositiveSize()
+    {
+        var validator = new ReserveVideoUploadRequestValidator();
+        Assert.True((await validator.ValidateAsync(new ReserveVideoUploadRequest("12", 1))).IsValid);
+        Assert.True((await validator.ValidateAsync(new ReserveVideoUploadRequest("12", VideoUploadLimits.UpperBytes + 1))).IsValid); // the limit is the handler's
+        Assert.False((await validator.ValidateAsync(new ReserveVideoUploadRequest("12", 0))).IsValid);
+        Assert.False((await validator.ValidateAsync(new ReserveVideoUploadRequest("12", -5))).IsValid);
+        Assert.False((await validator.ValidateAsync(new ReserveVideoUploadRequest("x", 10))).IsValid);
+    }
+
+    /// <summary>A video whose upload address (when it has one) is valid until 30 minutes after <see cref="Now"/>.</summary>
     private static ContentVideoRow Row(VideoStatus status) =>
         new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), status == VideoStatus.Reserved ? null : "provider-id", status, null,
-            VideoUploadLimits.DefaultMaxBytes, VideoUploadLimits.DefaultMaxDurationSeconds, null, null, null, Now, Now, null);
+            VideoUploadLimits.DefaultMaxBytes, VideoUploadLimits.DefaultMaxDurationSeconds, null, null,
+            status == VideoStatus.Reserved ? null : Now.AddMinutes(30), Now, Now, null);
 
     private sealed class Settings : ILocalizationSettingsReader
     {

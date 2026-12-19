@@ -114,6 +114,16 @@ internal sealed class ContentVersionActionRequestValidator : AbstractValidator<C
     public ContentVersionActionRequestValidator() => RuleFor(request => request.Version).Must(ContentVersionToken.IsValid);
 }
 
+/// <summary>L3.2a: the Draft's token and a positive file size (the platform's limit is checked by the handler).</summary>
+internal sealed class ReserveVideoUploadRequestValidator : AbstractValidator<ReserveVideoUploadRequest>
+{
+    public ReserveVideoUploadRequestValidator()
+    {
+        RuleFor(request => request.Version).Must(ContentVersionToken.IsValid);
+        RuleFor(request => request.SizeBytes).GreaterThan(0);
+    }
+}
+
 internal sealed class ArchiveContentItemRequestValidator : AbstractValidator<ArchiveContentItemRequest>
 {
     public ArchiveContentItemRequestValidator() => RuleFor(request => request.Version).Must(ContentVersionToken.IsValid);

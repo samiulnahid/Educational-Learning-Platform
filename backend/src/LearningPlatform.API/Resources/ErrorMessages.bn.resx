@@ -553,6 +553,24 @@
   <data name="content.video.provider_unavailable.detail" xml:space="preserve">
     <value>ভিডিও সেবাটি এখন পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করুন।</value>
   </data>
+  <data name="content.video.too_large.title" xml:space="preserve">
+    <value>ভিডিও ফাইল অনেক বড়</value>
+  </data>
+  <data name="content.video.too_large.detail" xml:space="preserve">
+    <value>ভিডিও ফাইলটি অনুমোদিত আকারের চেয়ে বড়।</value>
+  </data>
+  <data name="content.video.upload_offset_mismatch.title" xml:space="preserve">
+    <value>আপলোডের অবস্থান মেলেনি</value>
+  </data>
+  <data name="content.video.upload_offset_mismatch.detail" xml:space="preserve">
+    <value>আপলোড ভুল অবস্থান থেকে চলছিল। আবার আপলোড করুন।</value>
+  </data>
+  <data name="content.video.invalid_upload_chunk.title" xml:space="preserve">
+    <value>আপলোডের অংশ সঠিক নয়</value>
+  </data>
+  <data name="content.video.invalid_upload_chunk.detail" xml:space="preserve">
+    <value>আপলোডের একটি অংশ সঠিক ছিল না। আবার আপলোড করুন।</value>
+  </data>
   <data name="content.preview.not_supported.title" xml:space="preserve">
     <value>প্রিভিউ সম্ভব নয়</value>
   </data>

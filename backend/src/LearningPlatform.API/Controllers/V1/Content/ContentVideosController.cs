@@ -68,7 +68,9 @@ public sealed class ContentVideosController : ApiControllerBase
     /// <summary>
     /// Reserves a new video for the caller's own Draft (the version's token is required) and answers its one-time upload
     /// address; the new video replaces the Draft's earlier one. A second request while one is still being reserved is
-    /// <c>409 content.video.upload_in_progress</c>. The upload limits are the platform's (defaults 2 GB, 60 minutes).
+    /// <c>409 content.video.upload_in_progress</c>. The upload limits are the platform's (defaults 2 GB, 60 minutes); the
+    /// request names the file's exact size (L3.2a: the resumable upload is created for it), and a file over the limit is
+    /// <c>400 content.video.too_large</c> before the provider is asked.
     /// </summary>
     [HttpPost("{itemId:guid}/versions/{versionId:guid}/upload")]
     [RequirePermission(Permissions.ContentAuthor)]
@@ -80,7 +82,7 @@ public sealed class ContentVideosController : ApiControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
     public async Task<ActionResult<ContentVideoUploadResponse>> ReserveUpload(
-        Guid itemId, Guid versionId, ContentVersionActionRequest request, [FromServices] ContentVideoHandlers handler, CancellationToken cancellationToken)
+        Guid itemId, Guid versionId, ReserveVideoUploadRequest request, [FromServices] ContentVideoHandlers handler, CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
         var result = await handler.ReserveUploadAsync(itemId, versionId, request, cancellationToken);

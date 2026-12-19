@@ -316,6 +316,38 @@ export function apiUrl(path: string): string {
   return buildUrl(browserClientOptions.baseUrl(), path);
 }
 
+/**
+ * L3.2a: what a resumable (tus) upload to the API's own address needs from this browser session, with the client's
+ * rules: the absolute URL, the page language, a correlation id and the anti-forgery token (a `PATCH` changes state),
+ * and whether a failed attempt may be sent once more (after a refreshed session or a renewed CSRF token). Used only
+ * for the API's own path; a video provider's address never receives them.
+ */
+export type ApiUploadSession = {
+  url(path: string): string;
+  headers(path: string): Promise<Record<string, string>>;
+  shouldRetry(error: ApiError, path: string): Promise<boolean>;
+};
+
+export const apiUploadSession: ApiUploadSession = {
+  url: apiUrl,
+  async headers(path) {
+    const headers = new Headers(await browserClientOptions.defaultHeaders?.());
+    headers.set(CORRELATION_ID_HEADER, createCorrelationId());
+    new Headers(
+      await browserAuth.policy.headers?.({ method: "PATCH", path: policyPath(path) }),
+    ).forEach((value, key) => headers.set(key, value));
+    return Object.fromEntries(headers.entries());
+  },
+  async shouldRetry(error, path) {
+    return (
+      (await browserAuth.policy.shouldRetry?.(error, {
+        method: "PATCH",
+        path: policyPath(path),
+      })) ?? false
+    );
+  },
+};
+
 function abortError(): Error {
   const error = new Error("The upload was cancelled");
   error.name = "AbortError";

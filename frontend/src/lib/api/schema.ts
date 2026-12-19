@@ -4646,7 +4646,9 @@ export interface paths {
         /**
          * Reserves a new video for the caller's own Draft (the version's token is required) and answers its one-time upload
          *     address; the new video replaces the Draft's earlier one. A second request while one is still being reserved is
-         *     `409 content.video.upload_in_progress`. The upload limits are the platform's (defaults 2 GB, 60 minutes).
+         *     `409 content.video.upload_in_progress`. The upload limits are the platform's (defaults 2 GB, 60 minutes); the
+         *     request names the file's exact size (L3.2a: the resumable upload is created for it), and a file over the limit is
+         *     `400 content.video.too_large` before the provider is asked.
          */
         post: {
             parameters: {
@@ -4660,9 +4662,9 @@ export interface paths {
             };
             requestBody?: {
                 content: {
-                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVersionActionRequest"];
-                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVersionActionRequest"];
-                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVersionActionRequest"];
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ReserveVideoUploadRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.ReserveVideoUploadRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.ReserveVideoUploadRequest"];
                 };
             };
             responses: {
@@ -12617,7 +12619,8 @@ export interface components {
         };
         /**
          * @description L3.1: a short-lived staff preview address of a ready video. `Provider` is `Fake` in development and tests
-         *     (nothing to embed); a real provider's address is embedded by the admin interface. Never for Students.
+         *     (nothing to embed); `CloudflareStream` is a signed, short-lived player address the admin interface opens in a
+         *     new tab. The address is a credential: never stored or logged. Never for Students.
          */
         "LearningPlatform.Contracts.Content.ContentVideoPreviewResponse": {
             provider: string;
@@ -12651,9 +12654,11 @@ export interface components {
             readyAt?: string | null;
         };
         /**
-         * @description L3.1: a one-time upload address for the Draft's new video: send the file once, as `multipart/form-data` field
-         *     `file` with `POST`, before `UploadExpiresAt`. The address is a credential: it is shown once and
-         *     never stored. A relative address belongs to this API (the development fake provider) and needs the session.
+         * @description L3.1, L3.2a: a one-time resumable upload address for the Draft's new video, already created for the requested size
+         *     (tus 1.0.0: `HEAD` for the offset, then `PATCH` with `application/offset+octet-stream`), valid until
+         *     `UploadExpiresAt`. The address is a credential: it is shown once and never stored. A relative address belongs to
+         *     this API (the development fake provider) and needs the session and the anti-forgery token; an absolute `https`
+         *     address is the video provider's and must be sent no cookie and no anti-forgery token.
          */
         "LearningPlatform.Contracts.Content.ContentVideoUploadResponse": {
             video: components["schemas"]["LearningPlatform.Contracts.Content.ContentVideoResponse"];
@@ -12787,6 +12792,16 @@ export interface components {
         "LearningPlatform.Contracts.Content.RequestContentRevisionRequest": {
             version: string;
             comment: string;
+        };
+        /**
+         * @description L3.2a: asks for an upload address for a new video of the caller's own Draft. `Version` is the Draft's token;
+         *     `SizeBytes` is the exact size of the file to upload (the resumable upload is created for that length), at
+         *     most the platform's limit.
+         */
+        "LearningPlatform.Contracts.Content.ReserveVideoUploadRequest": {
+            version: string;
+            /** Format: int64 */
+            sizeBytes: number;
         };
         /** @description Restore an earlier approved (Superseded) version while nothing is published, with a reason. */
         "LearningPlatform.Contracts.Content.RestoreContentRequest": {
