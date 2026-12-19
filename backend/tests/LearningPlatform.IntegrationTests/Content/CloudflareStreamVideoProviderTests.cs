@@ -52,15 +52,28 @@ public sealed class CloudflareStreamVideoProviderTests
         Assert.Equal((MediaId, UploadAddress, expiry), (ticket.ProviderVideoId, ticket.UploadUrl, ticket.ExpiresAt));
     }
 
-    public static TheoryData<string> CreateFailures => new()
+    /// <summary>Each failure and its detail-free category (L3.2a B2, D3).</summary>
+    public static TheoryData<string, VideoProviderFailure> CreateFailures => new()
     {
-        "401", "403", "404", "429", "500", "503", "no-location", "http-location", "relative-location", "no-media-id",
-        "bad-media-id", "two-media-ids", "network", "timeout",
+        { "401", VideoProviderFailure.Unauthorized },
+        { "403", VideoProviderFailure.Unauthorized },
+        { "404", VideoProviderFailure.UnexpectedStatus },
+        { "429", VideoProviderFailure.RateLimited },
+        { "500", VideoProviderFailure.ServerError },
+        { "503", VideoProviderFailure.ServerError },
+        { "no-location", VideoProviderFailure.MalformedResponse },
+        { "http-location", VideoProviderFailure.MalformedResponse },
+        { "relative-location", VideoProviderFailure.MalformedResponse },
+        { "no-media-id", VideoProviderFailure.MalformedResponse },
+        { "bad-media-id", VideoProviderFailure.MalformedResponse },
+        { "two-media-ids", VideoProviderFailure.MalformedResponse },
+        { "network", VideoProviderFailure.Network },
+        { "timeout", VideoProviderFailure.Timeout },
     };
 
     [Theory]
     [MemberData(nameof(CreateFailures))]
-    public async Task CreateUpload_AnyUnexpectedAnswer_FailsClosed_WithoutTheTokenOrAddress(string failure)
+    public async Task CreateUpload_AnyUnexpectedAnswer_FailsClosed_WithoutTheTokenOrAddress(string failure, VideoProviderFailure category)
     {
         var stub = new StubHandler(_ => failure switch
         {
@@ -80,6 +93,7 @@ public sealed class CloudflareStreamVideoProviderTests
             () => Provider(stub).CreateUploadAsync(Guid.NewGuid(), VideoUploadLimits.Default, 10));
 
         AssertNoSecret(exception);
+        Assert.Equal(category, exception.Failure);
     }
 
     // ---------------------------------------------------------------- status
@@ -119,29 +133,32 @@ public sealed class CloudflareStreamVideoProviderTests
             new VideoProviderStatus(VideoProviderState.Missing),
             await Provider(new StubHandler(_ => Status(HttpStatusCode.NotFound, """{"success":false}"""))).GetStatusAsync(MediaId));
 
-    public static TheoryData<int, string> StatusFailures => new()
+    public static TheoryData<int, string, VideoProviderFailure> StatusFailures => new()
     {
-        { 200, """{"success":true,"result":{"status":{"state":"live-inprogress"}}}""" },
-        { 200, """{"success":true,"result":{"status":{"state":"somethingnew"}}}""" },
-        { 200, """{"success":true,"result":{"status":{}}}""" },
-        { 200, """{"success":true,"result":{}}""" },
-        { 200, """{"success":false,"result":{"status":{"state":"ready"}}}""" },
-        { 200, """{"success":true}""" },
-        { 200, "not json" },
-        { 200, "[]" },
-        { 401, """{"success":false}""" },
-        { 403, """{"success":false}""" },
-        { 429, """{"success":false}""" },
-        { 500, "<html>error</html>" },
+        { 200, """{"success":true,"result":{"status":{"state":"live-inprogress"}}}""", VideoProviderFailure.UnexpectedState },
+        { 200, """{"success":true,"result":{"status":{"state":"somethingnew"}}}""", VideoProviderFailure.UnexpectedState },
+        { 200, """{"success":true,"result":{"status":{}}}""", VideoProviderFailure.MalformedResponse },
+        { 200, """{"success":true,"result":{}}""", VideoProviderFailure.MalformedResponse },
+        { 200, """{"success":false,"result":{"status":{"state":"ready"}}}""", VideoProviderFailure.MalformedResponse },
+        { 200, """{"success":true}""", VideoProviderFailure.MalformedResponse },
+        { 200, "not json", VideoProviderFailure.MalformedResponse },
+        { 200, "[]", VideoProviderFailure.MalformedResponse },
+        { 401, """{"success":false}""", VideoProviderFailure.Unauthorized },
+        { 403, """{"success":false}""", VideoProviderFailure.Unauthorized },
+        { 429, """{"success":false}""", VideoProviderFailure.RateLimited },
+        { 500, "<html>error</html>", VideoProviderFailure.ServerError },
+        { 502, """{"success":false}""", VideoProviderFailure.ServerError },
+        { 409, """{"success":false}""", VideoProviderFailure.UnexpectedStatus },
     };
 
     [Theory]
     [MemberData(nameof(StatusFailures))]
-    public async Task GetStatus_AnUnexpectedAnswer_FailsClosed(int code, string body)
+    public async Task GetStatus_AnUnexpectedAnswer_FailsClosed(int code, string body, VideoProviderFailure category)
     {
         var exception = await Assert.ThrowsAsync<VideoProviderUnavailableException>(
             () => Provider(new StubHandler(_ => Status((HttpStatusCode)code, body))).GetStatusAsync(MediaId));
         AssertNoSecret(exception);
+        Assert.Equal(category, exception.Failure);
     }
 
     [Theory]
@@ -151,7 +168,8 @@ public sealed class CloudflareStreamVideoProviderTests
     public async Task GetStatus_AnInvalidVideoId_IsNeverSent(string providerVideoId)
     {
         var stub = new StubHandler(_ => Status(HttpStatusCode.OK, "{}"));
-        await Assert.ThrowsAsync<VideoProviderUnavailableException>(() => Provider(stub).GetStatusAsync(providerVideoId));
+        var exception = await Assert.ThrowsAsync<VideoProviderUnavailableException>(() => Provider(stub).GetStatusAsync(providerVideoId));
+        Assert.Equal(VideoProviderFailure.InvalidVideoId, exception.Failure);
         Assert.Empty(stub.Requests);
     }
 

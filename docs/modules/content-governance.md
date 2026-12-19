@@ -744,15 +744,17 @@ webhooks; the Worker status job and its EXECUTE grant; deleting abandoned or rep
 embedded player; Student playback, signed playback tokens, watch progress, watermarking and concurrent playback limits.
 L3.2a's approved design for the first four is in §15.
 
-## 15. L3.2a Cloudflare Stream Integration (design approved 2026-12-19; batch B1 implemented 2026-12-19, not committed; B2 and B3 not implemented)
+## 15. L3.2a Cloudflare Stream Integration (design approved 2026-12-19; batch B1 merged by PR #20 at `f29ad44`; batch B2 implemented 2026-12-19, not committed; B3 not implemented)
 
 ### 15.1 Status and scope
 
 - **Status:** the owner approved the decisions in §15.2 on 2026-12-19, on the basis of a read-only readiness assessment
   of the merged L3.1 code (`main` at `c7f00d7`). **Batch B1** (the Cloudflare provider and the resumable upload) was
-  approved and implemented on 2026-12-19 (§15.10), with the owner's five Cloudflare design corrections; it is NOT
-  committed, merged or deployed. B2 and B3 are not implemented. No Cloudflare account, credential or paid service has
-  been created or used, and no migration exists for L3.2a.
+  approved and implemented on 2026-12-19 (§15.10), with the owner's five Cloudflare design corrections; it was
+  committed as `9f1316e` and merged into `main` by PR #20 (`f29ad44`); not deployed. **Batch B2** (Worker status
+  synchronization, §15.11) was approved with decisions D1–D4 and implemented on 2026-12-19; it is NOT committed, merged
+  or deployed, and its migration `20261219104252_Content_VideoStatusSync` is applied to no persistent database. B3 is
+  not implemented. No Cloudflare account, credential or paid service has been created or used.
 - **In scope (L3.2a):** a Cloudflare Stream provider behind the existing `IVideoProvider`; resumable direct uploads from
   the browser to Cloudflare; status synchronization by the Worker; signed-only videos with a server-side staff preview;
   a cleanup that only reports (dry-run).
@@ -834,9 +836,13 @@ L3.2a's approved design for the first four is in §15.
   Video__CloudflareStream__CustomerCode=<CODE>        (the <CODE> of customer-<CODE>.cloudflarestream.com)
   Video__CloudflareStream__ApiToken=<SECRET: environment variable or user-secrets only>
   Video__CloudflareStream__UploadLifetimeSeconds=<n>
-  Worker: the same section with its own ApiToken=<SECRET>; VideoStatusSync and VideoCleanup (DryRun=true) settings
+  Worker: the same section with its own ApiToken=<SECRET>; VideoCleanup (DryRun=true) settings (B3)
   Frontend: CSP connect-src gains the Cloudflare upload origin ⚠ (pending a real non-production upload)
   ```
+
+  The B2 status synchronization has no settings of its own: its limits (10 videos, 5 s per provider call, 40 s per
+  run, 5-minute lease, 1-minute re-check) are fixed in code and in the migration's functions (§15.11); only
+  `Video__Provider` decides whether it runs (D1).
 
   The `Video` section rejects unknown keys, so every setting is added to the options class with its validation;
   `Provider = CloudflareStream` requires the account id (32 lowercase hex digits), the customer code (lowercase
@@ -972,3 +978,57 @@ L3.2a's approved design for the first four is in §15.
     handles all three, but the status table test uses the documented states only;
   - whether the account's plan has any requirement for Stream or direct creator uploads;
   - an end-to-end upload, status and preview against a real non-production account (O3).
+
+### 15.11 Batch B2: Worker status synchronization (implemented 2026-12-19; not committed)
+
+- **Approval (owner, 2026-12-19):** B2 with decisions D1–D4 below. Branch `feature/l3-2a-b2-video-status-sync`
+  (worktree `Educational-Learning-Platform-l3-2b2`), from a freshly fetched `origin/main` at `f29ad44`. No Cloudflare
+  call is made anywhere in the tests; no migration or grant script was run against a persistent database.
+- **Decisions:**
+  - **D1 (conditional registration):** the minute job `content-video-status-sync` is registered only when
+    `Video:Provider = CloudflareStream`; otherwise the Worker removes it (`RemoveIfExists`), and a run that starts anyway
+    returns without polling. Development and unconfigured environments never poll.
+  - **D2 (mass-Missing safeguard):** when a run's answers contain at least 3 Missing reports **and** Missing is more than
+    half of the answers, none of that run's Missing reports is applied (each video is only marked checked); every other
+    answer is applied normally, and the Worker logs a critical, sanitized event (counts only).
+  - **D3 (budget):** the whole run at most 40 s; each provider call at most 5 s; the claim at most 5 s and each record at
+    most 2 s. A call starts only if the call and every pending record still fit the run. The first provider failure
+    (any `VideoProviderUnavailableException` or a call timeout) stops polling; already received answers are recorded,
+    the rest keep their claim until the lease ends. Failures are logged as a fixed category
+    (`VideoProviderFailure`: `Unauthorized`, `RateLimited`, `ServerError`, `UnexpectedStatus`, `Network`, `Timeout`,
+    `MalformedResponse`, `UnexpectedState`, `InvalidVideoId`, `NotConfigured`, `Unknown`), never a body, address or token.
+  - **D4 (audit):** the audit row is written against the video's reservation version (`videos.version_id`) with the
+    metadata `itemId`, `classId`, `anchorKind`, `anchorId`, `contentType`, `versionNumber` and `traceId`; actor and actor
+    role are null; each run creates its own correlation id (32 hex digits) and trace (W3C activity), passed to the
+    database function and used in the log scope.
+- **Migration `20261219104252_Content_VideoStatusSync`** (SQL only; the EF model is unchanged):
+  - Table `content.video_status_checks` (`video_id` PK and FK to `content.videos` `ON DELETE RESTRICT`, `claim_id`,
+    `claimed_at`, `checked_at`, `next_check_at`; a check keeps the claim id and its time together). It is outside the EF
+    model, as `content.asset_objects` (OB-61).
+  - Indexes `ix_video_status_checks_next_check_at` and the partial `ix_videos_pending_status_changed_at` (pending videos
+    with a provider id).
+  - `content.claim_video_status_checks(p_limit integer)`, `SECURITY DEFINER`, owner `lp_schema_owner`,
+    `search_path = pg_catalog, pg_temp`, not executable by PUBLIC: 1–10 AwaitingUpload or Processing videos with a
+    provider id whose check is new, due (`next_check_at`) or whose lease (5 minutes) has ended, oldest check first
+    (`FOR NO KEY UPDATE OF v SKIP LOCKED`); each gets a fresh claim id.
+  - `content.record_video_status_check(video, claim, status, size, duration, failure, at, correlation id, trace id)`,
+    hardened the same way: validates every argument (only Processing, Ready, Failed with `ProviderError` or `Missing`, or
+    no change); locks the video, then the check row, and returns `LostClaim` unless the claim id still matches (the
+    fence); calls `content.record_video_status` internally; inserts the audit row in the same transaction only when the
+    status changed; releases the claim and schedules the next check one minute later; returns `Changed`, `Unchanged` or
+    `LostClaim`.
+  - **Lock order:** the API locks class → item → video; every B2 path locks video → check row, so they cannot deadlock.
+- **Grants (PROPOSED, not deployed):** `grant-g1-6-worker.PROPOSED.sql` gives `lp_worker` EXECUTE on the two new
+  functions only; the Worker has no privilege on `content.videos`, `content.video_status_checks`, `audit.audit_logs` or
+  `content.record_video_status` (refused if found). `grant-m1-api.PROPOSED.sql` lists the two functions as approved
+  definer functions and grants `lp_api` nothing new. Both scripts count fourteen approved definer functions.
+- **Code:** `Application/Content/Videos/StatusSync/` (`IVideoStatusSyncStore`, `SyncVideoStatusesHandler`,
+  `VideoStatusSyncSettings` validated at startup); `Infrastructure/Content/VideoStatusSyncStore.cs` (SQL calls only);
+  `Infrastructure/Hosting/VideoStatusSyncJob.cs` (no Hangfire retries; sanitized failures). The status mapping and the
+  15-minute Missing grace are L3.1/B1's `ChangeOf`, unchanged.
+- **Limitations (documented, no timeout invented):** a video that stays Processing at the provider and never reaches a
+  terminal state is checked every minute indefinitely; at 10 per minute a backlog only delays updates; a video
+  suppressed by D2 is checked again a minute later and stays suppressed while the condition holds.
+- **Backup verification fix (same batch):** `database/scripts/backup/inventory.sql` now applies its varchar IN-list
+  rewrite to trigger WHEN conditions as well (L3.1's `trg_versions_video_ready` was re-rendered after a restore, so
+  `BackupRestoreVerificationTests` failed on `main`); a regression test covers a trigger WHEN condition.

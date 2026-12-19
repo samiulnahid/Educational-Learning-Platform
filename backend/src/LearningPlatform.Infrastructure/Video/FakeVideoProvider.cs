@@ -190,7 +190,7 @@ public sealed class FakeVideoProvider(FakeVideoProviderOptions options, TimeProv
     {
         if (Unavailable)
         {
-            throw new VideoProviderUnavailableException();
+            throw new VideoProviderUnavailableException(VideoProviderFailure.ServerError);
         }
     }
 

@@ -152,10 +152,11 @@ public sealed class BackupRestoreVerificationTests(BackupSourceFixture source) :
     }
 
     /// <summary>
-    /// M2: the only rewrite applied before hashing is PostgreSQL's own array-cast rewrite (CHECK constraints and partial
-    /// indexes). A change of grouping, of a string literal (even whitespace only, also inside a rewritten IN list), or
-    /// of a cast type must still fail. (The PASS test covers the rewrite itself: the migrated schema has 24 CHECK
-    /// constraints and 4 partial indexes that PostgreSQL re-renders on restore.)
+    /// M2: the only rewrite applied before hashing is PostgreSQL's own array-cast rewrite (CHECK constraints, partial
+    /// indexes and, since L3.2a B2, trigger WHEN conditions). A change of grouping, of a string literal (even whitespace
+    /// only, also inside a rewritten IN list), or of a cast type must still fail. (The PASS test covers the rewrite
+    /// itself: the migrated schema has 24 CHECK constraints, 4 partial indexes and L3.1's trigger
+    /// content.versions.trg_versions_video_ready that PostgreSQL re-renders on restore.)
     /// </summary>
     [Theory]
     [InlineData("grouping",
@@ -174,6 +175,10 @@ public sealed class BackupRestoreVerificationTests(BackupSourceFixture source) :
         "CREATE INDEX ix ON m2.t (a) WHERE s IN ('Draft', 'Submitted')",
         "DROP INDEX m2.ix; CREATE INDEX ix ON m2.t (a) WHERE s IN ('Draft', 'Submitted ')",
         "different: index m2.ix")]
+    [InlineData("trigger_when",
+        TriggerFunction + "CREATE TRIGGER tg BEFORE UPDATE ON m2.t FOR EACH ROW WHEN (NEW.s IN ('Submitted', 'Published')) EXECUTE FUNCTION m2.f()",
+        "DROP TRIGGER tg ON m2.t; CREATE TRIGGER tg BEFORE UPDATE ON m2.t FOR EACH ROW WHEN (NEW.s IN ('Submitted', 'Publish ed')) EXECUTE FUNCTION m2.f()",
+        "different: trigger m2.t.tg")]
     public async Task Verify_ACheckOrPartialIndexThatDiffersInMeaning_Fails(string name, string before, string after, string expected)
     {
         var database = $"lp_m2_{name}";
@@ -192,6 +197,34 @@ public sealed class BackupRestoreVerificationTests(BackupSourceFixture source) :
         Assert.Equal(1, verify.Exit);
         using var report = Report($"{name}.verify");
         Assert.Equal([expected], Mismatches(report));
+    }
+
+    private const string TriggerFunction = "CREATE FUNCTION m2.f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END; $$; ";
+
+    /// <summary>
+    /// Regression (L3.2a B2): a trigger whose WHEN condition compares a varchar column with an IN list (the form of L3.1's
+    /// content.versions.trg_versions_video_ready) is re-rendered by PostgreSQL on restore, exactly like a CHECK
+    /// constraint; the inventory applies the same array-cast rewrite to it, so an unchanged trigger passes. Before the
+    /// fix its digest differed ("different: trigger m2.t.tg"). A trigger without a WHEN condition is compared unchanged.
+    /// </summary>
+    [Fact]
+    public async Task Verify_ATriggerWhenConditionWithAnInList_IsRestoredUnchanged_AndPasses()
+    {
+        const string database = "lp_m2_trigger_pass";
+        var db = source.CreateDatabase(database);
+        db.Execute("CREATE SCHEMA m2; CREATE TABLE m2.t (s varchar(20)); " + TriggerFunction +
+                   "CREATE TRIGGER tg BEFORE UPDATE ON m2.t FOR EACH ROW " +
+                   "WHEN (OLD.s IS DISTINCT FROM NEW.s AND NEW.s IN ('Submitted', 'Published')) EXECUTE FUNCTION m2.f(); " +
+                   "CREATE TRIGGER tg_plain BEFORE DELETE ON m2.t FOR EACH ROW EXECUTE FUNCTION m2.f()");
+        await BackupAsync("trigger-pass", database);
+
+        var verify = await VerifyAsync("trigger-pass", "trigger-pass.verify");
+
+        using var report = Report("trigger-pass.verify");
+        Assert.Equal([], Mismatches(report));
+        Assert.Equal(0, verify.Exit);
+        Assert.Equal("PASS", report.RootElement.GetProperty("result").GetString());
+        Assert.Contains("LPINV\ttrigger\tm2.t.tg\t", File.ReadAllText(Path.Combine(_dir, "trigger-pass.manifest.tsv")), StringComparison.Ordinal);
     }
 
     [Fact]

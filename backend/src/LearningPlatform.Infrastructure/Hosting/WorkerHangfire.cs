@@ -11,6 +11,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using LearningPlatform.Infrastructure.Video;
 
 namespace LearningPlatform.Infrastructure.Hosting;
 
@@ -25,10 +27,12 @@ namespace LearningPlatform.Infrastructure.Hosting;
 /// </item>
 /// <item>Storage: PostgreSQL schema <c>hangfire</c>, <c>PrepareSchemaIfNecessary = false</c>: the Worker never creates or
 /// changes it. Other storage options keep the package defaults (among them the 30-minute invisibility timeout, D-9).</item>
-/// <item>Two recurring jobs (UTC), neither retried automatically; overlapping runs are made safe by database claims and
-/// leases, not by <c>DisableConcurrentExecution</c>: <see cref="OutboxDispatchJobId"/> every minute, and (OB-61)
+/// <item>Recurring jobs (UTC), none retried automatically; overlapping runs are made safe by database claims and
+/// leases, not by <c>DisableConcurrentExecution</c>: <see cref="OutboxDispatchJobId"/> every minute, (OB-61)
 /// <see cref="AssetObjectCleanupJobId"/> every hour, which deletes untracked-for content objects within fixed limits
-/// (<see cref="AssetObjectCleanupJob"/>).</item>
+/// (<see cref="AssetObjectCleanupJob"/>), and (L3.2a B2) <see cref="VideoStatusSyncJobId"/> every minute, only when
+/// <c>Video:Provider</c> is Cloudflare Stream (D1; otherwise it is removed if an earlier configuration registered it),
+/// which synchronizes at most 10 pending videos within 40 seconds (<see cref="VideoStatusSyncJob"/>).</item>
 /// <item>Server: one worker (D-5) and a 120-second <c>ShutdownTimeout</c>; the host's own limit stays 150 seconds.</item>
 /// <item>No dashboard, no client in the API, no job arguments beyond a cancellation token.</item>
 /// <item>Diagnostics (D-6, review finding L5): Hangfire logs through <see cref="SanitizingHangfireLogProvider"/> and every
@@ -42,6 +46,9 @@ public static class WorkerHangfire
 
     /// <summary>OB-61: the hourly cleanup of tracked content objects nothing references.</summary>
     public const string AssetObjectCleanupJobId = "content-asset-object-cleanup";
+
+    /// <summary>L3.2a B2: the minute video status synchronization (Cloudflare Stream only, D1).</summary>
+    public const string VideoStatusSyncJobId = "content-video-status-sync";
 
     /// <summary>The Hangfire server's shutdown timeout (owner decision): within the host's <see cref="WorkerHost.ShutdownTimeout"/>.</summary>
     public static readonly TimeSpan ServerShutdownTimeout = TimeSpan.FromSeconds(120);
@@ -88,6 +95,7 @@ public static class WorkerHangfire
 
         services.AddScoped<OutboxDispatchJob>();
         services.AddScoped<AssetObjectCleanupJob>();
+        services.AddScoped<VideoStatusSyncJob>();
 
         // Registered before the server: the recurring job exists before the server's schedulers start.
         services.AddHostedService<RecurringJobRegistration>();
@@ -99,8 +107,13 @@ public static class WorkerHangfire
         return services;
     }
 
-    /// <summary>Adds or updates the recurring jobs; a database failure stops startup with a detail-free exception.</summary>
-    private sealed class RecurringJobRegistration(IRecurringJobManager recurringJobs, ILogger<RecurringJobRegistration> logger)
+    /// <summary>
+    /// Adds or updates the recurring jobs (the video status synchronization only for Cloudflare Stream, D1; otherwise
+    /// removed, so a job registered under an earlier configuration never runs); a database failure stops startup with
+    /// a detail-free exception.
+    /// </summary>
+    private sealed class RecurringJobRegistration(
+        IRecurringJobManager recurringJobs, IOptions<VideoOptions> video, ILogger<RecurringJobRegistration> logger)
         : IHostedService
     {
         public Task StartAsync(CancellationToken cancellationToken)
@@ -117,6 +130,18 @@ public static class WorkerHangfire
                     job => job.RunAsync(CancellationToken.None),
                     Cron.Hourly(),
                     new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+                if (VideoStatusSyncJob.IsEnabled(video.Value))
+                {
+                    recurringJobs.AddOrUpdate<VideoStatusSyncJob>(
+                        VideoStatusSyncJobId,
+                        job => job.RunAsync(CancellationToken.None),
+                        Cron.Minutely(),
+                        new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+                }
+                else
+                {
+                    recurringJobs.RemoveIfExists(VideoStatusSyncJobId);
+                }
             }
             catch (Exception exception)
             {

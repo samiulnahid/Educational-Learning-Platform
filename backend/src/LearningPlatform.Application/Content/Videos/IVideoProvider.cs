@@ -87,12 +87,61 @@ public sealed record VideoProviderStatus(VideoProviderState State, long? SizeByt
 /// </summary>
 public sealed record VideoPreviewTicket(string Provider, string Url, DateTimeOffset ExpiresAt);
 
-/// <summary>The provider is not configured or could not be reached; answered as 503 without details.</summary>
+/// <summary>
+/// Why a provider operation failed (L3.2a B2, owner decision D3): a fixed, detail-free category for diagnostics. It never
+/// carries a response body, address, token or credential; the API answers every category the same way (503).
+/// </summary>
+public enum VideoProviderFailure
+{
+    /// <summary>Not classified.</summary>
+    Unknown,
+
+    /// <summary>No provider is configured.</summary>
+    NotConfigured,
+
+    /// <summary>The credential was refused (HTTP 401 or 403): a wrong or wrongly scoped token, or a wrong account.</summary>
+    Unauthorized,
+
+    /// <summary>The provider's rate limit was reached (HTTP 429).</summary>
+    RateLimited,
+
+    /// <summary>The provider failed (HTTP 5xx).</summary>
+    ServerError,
+
+    /// <summary>Another unexpected HTTP status.</summary>
+    UnexpectedStatus,
+
+    /// <summary>The connection failed.</summary>
+    Network,
+
+    /// <summary>The call did not complete in time.</summary>
+    Timeout,
+
+    /// <summary>The answer was not the expected document.</summary>
+    MalformedResponse,
+
+    /// <summary>The answer named a state this application does not handle (for example a live stream).</summary>
+    UnexpectedState,
+
+    /// <summary>The stored provider id is not a valid provider id (the request was not sent).</summary>
+    InvalidVideoId,
+}
+
+/// <summary>
+/// The provider is not configured or could not be reached; answered as 503 without details. <see cref="Failure"/> is
+/// the detail-free category the Worker logs (D3); the message is fixed.
+/// </summary>
 public sealed class VideoProviderUnavailableException : Exception
 {
     public VideoProviderUnavailableException()
         : base("The video provider is not available.")
     {
+    }
+
+    public VideoProviderUnavailableException(VideoProviderFailure failure)
+        : base("The video provider is not available.")
+    {
+        Failure = failure;
     }
 
     public VideoProviderUnavailableException(string message)
@@ -104,4 +153,6 @@ public sealed class VideoProviderUnavailableException : Exception
         : base(message, innerException)
     {
     }
+
+    public VideoProviderFailure Failure { get; }
 }
