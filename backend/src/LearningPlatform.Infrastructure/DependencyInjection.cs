@@ -118,6 +118,10 @@ public static class DependencyInjection
         services.AddScoped<Application.Content.Assets.Objects.IAssetObjectCleanupStore, Content.AssetObjectCleanupStore>();
         Storage.FileStorageOptions.Register(services, configuration);
 
+        // L3.1: video lessons; the provider and the upload limits (section Video; unconfigured means unavailable).
+        services.AddScoped<Application.Content.Videos.IContentVideoRepository, Content.ContentVideoRepository>();
+        Video.VideoOptions.Register(services, configuration);
+
         // G1 Email Outbox, S1: outbox persistence and the purpose-bound token payload protection (no flow uses it yet).
         // The recipient row lock is Identity's (module boundary): Notification never queries identity.users itself.
         services.AddScoped<Application.Identity.Accounts.IAccountRowLock, Identity.Users.AccountRowLock>();

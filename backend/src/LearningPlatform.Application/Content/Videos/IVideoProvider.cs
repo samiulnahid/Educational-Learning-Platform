@@ -1,0 +1,100 @@
+namespace LearningPlatform.Application.Content.Videos;
+
+/// <summary>
+/// L3.1: the video provider behind one purpose-built interface (Decision I3). Provider-specific code (the development
+/// fake now, Cloudflare Stream in L3.2) lives in Infrastructure only. The provider assigns the video id; the browser
+/// uploads straight to the provider's one-time address, so video bytes never pass through the API in production.
+/// Every method throws <see cref="VideoProviderUnavailableException"/> when the provider cannot be reached or is not
+/// configured; nothing else about the failure is exposed.
+/// </summary>
+public interface IVideoProvider
+{
+    /// <summary>
+    /// Creates a provider video and a one-time upload address for it, limited to <paramref name="limits"/>.
+    /// <paramref name="videoId"/> is our reservation id (sent as metadata, so an orphan can be traced). The upload
+    /// address is a short-lived credential: it is returned to the author once and never stored, logged or audited.
+    /// </summary>
+    Task<VideoUploadTicket> CreateUploadAsync(Guid videoId, VideoUploadLimits limits, CancellationToken cancellationToken = default);
+
+    /// <summary>The provider's current state of a video.</summary>
+    Task<VideoProviderStatus> GetStatusAsync(string providerVideoId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// A short-lived address for staff to watch a ready video (the reviewer preview). Never for Students: Student playback
+    /// and its signed tokens come with L3.3.
+    /// </summary>
+    Task<VideoPreviewTicket> CreatePreviewAsync(string providerVideoId, TimeSpan lifetime, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// L3.1, owner decision D3 (2026-12-18): the upload limits, configurable (section <c>Video</c>) with 2 GB
+/// (2,147,483,648 bytes) and 60 minutes as defaults. A reservation keeps the limits it was made with.
+/// </summary>
+public sealed record VideoUploadLimits(long MaxBytes, int MaxDurationSeconds)
+{
+    public const long DefaultMaxBytes = 2L * 1024 * 1024 * 1024;
+    public const int DefaultMaxDurationSeconds = 60 * 60;
+
+    /// <summary>The configurable range: 1 MB to 30 GB.</summary>
+    public const long MinBytes = 1024 * 1024;
+    public const long UpperBytes = 30L * 1024 * 1024 * 1024;
+
+    /// <summary>The configurable range: 1 minute to 6 hours.</summary>
+    public const int MinDurationSeconds = 60;
+    public const int UpperDurationSeconds = 6 * 60 * 60;
+
+    public static VideoUploadLimits Default { get; } = new(DefaultMaxBytes, DefaultMaxDurationSeconds);
+
+    public bool IsValid =>
+        MaxBytes is >= MinBytes and <= UpperBytes && MaxDurationSeconds is >= MinDurationSeconds and <= UpperDurationSeconds;
+}
+
+/// <summary>A provider video and its one-time upload address (<c>POST</c>, multipart field <c>file</c>).</summary>
+public sealed record VideoUploadTicket(string ProviderVideoId, string UploadUrl, DateTimeOffset ExpiresAt);
+
+/// <summary>What the provider reports about a video.</summary>
+public enum VideoProviderState
+{
+    /// <summary>Nothing was uploaded yet.</summary>
+    AwaitingUpload,
+
+    /// <summary>The upload arrived and is being processed.</summary>
+    Processing,
+
+    /// <summary>Playable; the size and duration are known.</summary>
+    Ready,
+
+    /// <summary>The provider could not process it.</summary>
+    Failed,
+
+    /// <summary>The provider does not know the video (deleted, or the upload address expired unused).</summary>
+    Missing,
+}
+
+/// <summary>The provider's report: the size and duration once known.</summary>
+public sealed record VideoProviderStatus(VideoProviderState State, long? SizeBytes = null, int? DurationSeconds = null);
+
+/// <summary>
+/// A staff preview address. <c>Provider</c> names the provider (<c>Fake</c> in development and tests), so the admin
+/// interface knows whether it can embed the address.
+/// </summary>
+public sealed record VideoPreviewTicket(string Provider, string Url, DateTimeOffset ExpiresAt);
+
+/// <summary>The provider is not configured or could not be reached; answered as 503 without details.</summary>
+public sealed class VideoProviderUnavailableException : Exception
+{
+    public VideoProviderUnavailableException()
+        : base("The video provider is not available.")
+    {
+    }
+
+    public VideoProviderUnavailableException(string message)
+        : base(message)
+    {
+    }
+
+    public VideoProviderUnavailableException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

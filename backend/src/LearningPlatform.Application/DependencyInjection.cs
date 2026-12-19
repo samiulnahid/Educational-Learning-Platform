@@ -127,6 +127,8 @@ public static class DependencyInjection
         // L4/L5: the question bank (governed content), practice quizzes (admin) and Student attempts.
         services.AddScoped<Content.Questions.QuestionHandlers>();
         services.AddScoped<Content.Questions.CqQuestionHandlers>();
+        // L3.1: video lessons (the provider and the limits are registered by Infrastructure).
+        services.AddScoped<Content.Videos.ContentVideoHandlers>();
         services.AddScoped<Assessment.Quizzes.QuizHandlers>();
         services.AddScoped<Assessment.Attempts.StudentQuizHandlers>();
         services.AddScoped<Assessment.Tests.TestHandlers>();

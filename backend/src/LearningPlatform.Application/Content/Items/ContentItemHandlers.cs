@@ -7,6 +7,7 @@ using LearningPlatform.Application.Content.Questions;
 using LearningPlatform.Application.Content.Versions;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Contracts.Common;
+using LearningPlatform.Application.Content.Videos;
 using LearningPlatform.Contracts.Content;
 using LearningPlatform.Domain.Content;
 
@@ -235,7 +236,8 @@ public sealed class ContentItemReads(
     ContentAccess access,
     ILocalizationSettingsReader localization,
     IQuestionReadQueries questions,
-    ICqQuestionReadQueries cqQuestions)
+    ICqQuestionReadQueries cqQuestions,
+    IContentVideoRepository videos)
 {
     public async Task<Result<ContentItemDetailResponse>> DetailAsync(Guid itemId, CancellationToken cancellationToken = default)
     {
@@ -272,6 +274,10 @@ public sealed class ContentItemReads(
         var cqQuestionsOf = detail.Item.ContentType == ContentType.CqQuestion
             ? await cqQuestions.GetAsync(withText, cancellationToken)
             : new Dictionary<Guid, CqQuestionContent>();
+        // L3.1: the video status of every visible version (staff only; never the provider's id or an address).
+        var videosOf = detail.Item.ContentType == ContentType.Video
+            ? await videos.ForVersionsAsync(visible.Select(version => version.Id).ToArray(), cancellationToken)
+            : new Dictionary<Guid, ContentVideoRow>();
         var titles = detail.Titles.ToLookup(title => title.VersionId);
         var decisions = detail.Decisions.ToLookup(decision => decision.VersionId);
         var versions = visible.Select(version => ToResponse(
@@ -281,7 +287,8 @@ public sealed class ContentItemReads(
             decisions[version.Id],
             files[version.Id],
             questionsOf.GetValueOrDefault(version.Id),
-            cqQuestionsOf.GetValueOrDefault(version.Id))).ToArray();
+            cqQuestionsOf.GetValueOrDefault(version.Id),
+            videosOf.GetValueOrDefault(version.Id))).ToArray();
         var titled = Title(visible.Select(version => (version.Id, version.State,
             titles[version.Id].Select(title => new TextNoteContent(title.LanguageCode, title.Title, string.Empty)).ToArray() as IReadOnlyList<TextNoteContent>,
             version.Kind)),
@@ -305,7 +312,8 @@ public sealed class ContentItemReads(
         // Each read returns only versions of its own content type (an McqQuestion or a CqQuestion item).
         var question = (await questions.GetAsync([versionId], cancellationToken)).GetValueOrDefault(versionId);
         var cqQuestion = question is null ? (await cqQuestions.GetAsync([versionId], cancellationToken)).GetValueOrDefault(versionId) : null;
-        return ToResponse(row.Version, row.Translations.Select(text => text.LanguageCode), row.Translations, row.Decisions, files, question, cqQuestion);
+        var video = (await videos.ForVersionsAsync([versionId], cancellationToken)).GetValueOrDefault(versionId);
+        return ToResponse(row.Version, row.Translations.Select(text => text.LanguageCode), row.Translations, row.Decisions, files, question, cqQuestion, video);
     }
 
     /// <summary>Whether an item response carries the version's full text: the open (Draft or Submitted) and the Published version.</summary>
@@ -319,7 +327,8 @@ public sealed class ContentItemReads(
         IEnumerable<ContentVersionDecision> decisions,
         IEnumerable<ContentAssetRow> files,
         QuestionContent? question,
-        CqQuestionContent? cqQuestion) =>
+        CqQuestionContent? cqQuestion,
+        ContentVideoRow? video) =>
         new(
             version.Id,
             version.Number,
@@ -348,7 +357,8 @@ public sealed class ContentItemReads(
             files.Select(ContentAssetHandlers.ToResponse).ToArray(),
             question is null ? null : ToResponse(question),
             cqQuestion is null ? null : ToResponse(cqQuestion),
-            version.Kind?.ToString());
+            version.Kind?.ToString(),
+            video is null ? null : ContentVideoHandlers.ToResponse(video));
 
     internal static McqQuestionResponse ToResponse(QuestionContent question) =>
         new(

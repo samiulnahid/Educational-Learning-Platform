@@ -37,6 +37,11 @@ public static class ContentErrorCodes
     public const string WrongContentType = "content.item.wrong_content_type";
     public const string OrderConflict = "content.order.conflict";
     public const string OrderItemsMismatch = "content.order.items_mismatch";
+    public const string VideoAnchorNotAllowed = "content.video.anchor_not_allowed";
+    public const string VideoNotFound = "content.video.not_found";
+    public const string VideoNotReady = "content.video.not_ready";
+    public const string VideoUploadInProgress = "content.video.upload_in_progress";
+    public const string VideoProviderUnavailable = "content.video.provider_unavailable";
     public const string Forbidden = "auth.forbidden";
 }
 
@@ -80,6 +85,15 @@ public static class ContentErrors
     public static readonly Error OrderConflict = Error.Conflict(ContentErrorCodes.OrderConflict, "The order of these lessons was changed by someone else. Reload it and try again.");
     /// <summary>L2.1: a reorder must name every lesson of the anchor the caller may see, exactly once, and nothing else.</summary>
     public static readonly Error OrderItemsMismatch = Error.BusinessRule(ContentErrorCodes.OrderItemsMismatch, "The new order must list every lesson of this academic item exactly once, and nothing else.");
+    /// <summary>L3.1, owner decision D2: a video belongs to a Topic or a Subtopic only.</summary>
+    public static readonly Error VideoAnchorNotAllowed = Error.BusinessRule(ContentErrorCodes.VideoAnchorNotAllowed, "A video can be added only to a topic or a subtopic.");
+    /// <summary>L3.1: the version has no video (none was uploaded, or it was removed).</summary>
+    public static readonly Error VideoNotFound = Error.NotFound(ContentErrorCodes.VideoNotFound, "This version has no video.");
+    /// <summary>L3.1: a video version is submitted, approved and published only with a video that finished processing.</summary>
+    public static readonly Error VideoNotReady = Error.BusinessRule(ContentErrorCodes.VideoNotReady, "The version needs a video that has finished processing before it can be submitted, approved or published.");
+    /// <summary>L3.1: another upload is being prepared for the same Draft.</summary>
+    public static readonly Error VideoUploadInProgress = Error.Conflict(ContentErrorCodes.VideoUploadInProgress, "Another upload is being prepared for this version. Try again in a moment.");
+    public static readonly Error VideoProviderUnavailable = Error.Unavailable(ContentErrorCodes.VideoProviderUnavailable, "The video service is not available. Try again later.");
     public static readonly Error AssetStorageUnavailable = Error.Unavailable(ContentErrorCodes.AssetStorageUnavailable, "File storage is not available. Try again later.");
     /// <summary>The shared 403 code; its title is the framework default, so the API localizes it like every other 403.</summary>
     public static readonly Error Forbidden = Error.Forbidden(ContentErrorCodes.Forbidden, "Forbidden");
@@ -109,4 +123,10 @@ public static class ContentAuditEvents
     public const string ItemPreviewSet = "content.item_preview_set";
     public const string ItemPreviewCleared = "content.item_preview_cleared";
     public const string ItemsReordered = "content.items_reordered";
+    /// <summary>L3.1: an upload address was issued and its video linked to the Draft (never the address itself).</summary>
+    public const string VideoUploadReserved = "content.video_upload_reserved";
+    /// <summary>L3.1: a video's processing status changed (Processing, Ready, Failed).</summary>
+    public const string VideoStatusChanged = "content.video_status_changed";
+    /// <summary>L3.1: the Draft's video was removed.</summary>
+    public const string VideoRemoved = "content.video_removed";
 }

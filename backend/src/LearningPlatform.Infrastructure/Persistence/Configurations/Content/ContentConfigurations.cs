@@ -44,6 +44,8 @@ internal sealed class ContentItemConfiguration : IEntityTypeConfiguration<Conten
                 + " OR (anchor_kind = 'Topic' AND topic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND subtopic_id IS NULL)"
                 + " OR (anchor_kind = 'Subtopic' AND subtopic_id IS NOT NULL AND subject_id IS NULL AND chapter_id IS NULL AND topic_id IS NULL)");
             table.HasCheckConstraint("ck_items_published_state", "published_state = 'Published'");
+            // L3.1, owner decision D2: a video belongs to a Topic or a Subtopic only.
+            table.HasCheckConstraint("ck_items_video_anchor", "content_type <> 'Video' OR anchor_kind IN ('Topic', 'Subtopic')");
             table.HasCheckConstraint("ck_items_archived",
                 "(status = 'Active' AND archived_at IS NULL AND archived_by IS NULL)"
                 + " OR (status = 'Archived' AND archived_at IS NOT NULL AND archived_by IS NOT NULL AND published_version_id IS NULL)");

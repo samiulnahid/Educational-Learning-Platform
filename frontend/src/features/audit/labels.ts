@@ -8,7 +8,7 @@
 /**
  * The 66 action codes the backend writes today (PROJECT_STATUS.md: S2.3, the 10 academic ones of L1.2, the 2
  * class-access ones of S4.3, the 11 content ones of C0, the 2 content-file ones of OB-61, the 2 preview ones of C.2,
- * the 7 quiz ones of L5 and the 12 test ones of L6.1), sorted.
+ * the 7 quiz ones of L5, the 12 test ones of L6.1 and the 3 video ones of L3.1), sorted.
  */
 export const AUDIT_ACTIONS = [
   "academic.children_reordered",
@@ -71,6 +71,9 @@ export const AUDIT_ACTIONS = [
   "content.version_retracted",
   "content.version_submitted",
   "content.version_withdrawn",
+  "content.video_removed",
+  "content.video_status_changed",
+  "content.video_upload_reserved",
   "identity.class_access_changed",
   "identity.invitation_accept_failed",
   "identity.invitation_accepted",

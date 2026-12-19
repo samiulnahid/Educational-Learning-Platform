@@ -4,6 +4,7 @@ using LearningPlatform.API.Common.Cors;
 using LearningPlatform.API.Common.ErrorHandling;
 using LearningPlatform.API.Common.Json;
 using LearningPlatform.API.Common.Localization;
+using LearningPlatform.API.Common.Middleware;
 using LearningPlatform.API.Common.OpenApi;
 using LearningPlatform.API.Common.RateLimiting;
 using LearningPlatform.API.Common.Security;
@@ -84,6 +85,9 @@ public static class ServiceCollectionExtensions
         services.AddApiRateLimiting(configuration);
 
         services.AddHttpContextAccessor();
+        // L3.1 review L1: secret route values ([SensitiveRouteValue]) never reach a log event (Serilog reads enrichers
+        // from the services); see SensitiveRouteValueMiddleware for the request path itself.
+        services.AddSingleton<Serilog.Core.ILogEventEnricher, SensitiveRouteValueLogEnricher>();
         services.AddScoped<ICurrentUser, HttpCurrentUser>();
         services.AddScoped<IRequestContext, HttpRequestContext>();
         services.AddScoped<ICurrentUserProfile, HttpCurrentUserProfile>();

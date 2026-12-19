@@ -146,6 +146,38 @@ database refuses it again). Other codes: `403 content.version.author_only`, `422
 `422 content.item.archived`, `404 content.item.not_found`, `404 content.version.not_found`, `403 auth.forbidden`
 (no content permission). Deleting an L1 node that content is anchored to is refused with `422 academic.node.referenced`.
 
+**Video lessons (L3.1, admin only).** A video lesson is a content item with `contentType: "Video"` and the whole C0
+workflow above (versions, submit, independent review, approve and publish, withdraw, restore, archive, class scope,
+audit). It is anchored only to a Topic or Subtopic (owner decision D2), and its translations are a title and a
+description. Each version in `ContentItemDetailResponse` carries `video` (`ContentVideoResponse`: `id`, `status`
+`Reserved|AwaitingUpload|Processing|Ready|Failed`, `failureCode` `ProviderError|TooLarge|TooLong|Missing`, `maxBytes`,
+`maxDurationSeconds`, `sizeBytes`, `durationSeconds`, `uploadExpiresAt`, `statusChangedAt`, `readyAt`), or `null`. The
+provider's video id and any upload address are never part of it. Submit, approve-and-publish and restore need a
+`Ready` video (`422 content.video.not_ready`; the database refuses the same). A new version links its source's video
+while that video is still usable. The limits are configuration (`Video:MaxUploadBytes`, default 2 GiB;
+`Video:MaxDurationSeconds`, default 3600; owner decision D3) and are recorded on each video when it is reserved. Paths
+are relative to `/api/v1/content/videos` (`...` is `/{itemId}/versions/{versionId}`). Every response is `no-store`,
+and writes need a frontend Origin and a CSRF token.
+
+| Method | Path | Permission | Response | Purpose |
+|---|---|---|---|---|
+| POST | `/api/v1/content/videos` | `content.author` | `201 ContentItemDetailResponse` | Body `CreateVideoRequest { anchorKind, anchorId, translations }`: a Video item and its first Draft, with no video yet. `422 content.video.anchor_not_allowed` for a Class, Subject or Chapter anchor |
+| PUT | `...` | `content.author`, the author | `ContentItemDetailResponse` | Body `SaveVideoDraftRequest { version, translations }`: replaces the Draft's title and description. `422 content.item.wrong_content_type` for another type |
+| POST | `.../upload` | `content.author`, the author | `ContentVideoUploadResponse { video, uploadUrl, uploadExpiresAt }` | Body `{ version }` (the Draft's token): reserves a new video for the Draft (audited as `content.video_upload_reserved`) and returns a one-time upload address. Send the file once with `POST` as `multipart/form-data` field `file` before `uploadExpiresAt`. The new video replaces the Draft's earlier one. The provider's id always comes from the provider, never from the browser, and the address is never stored, logged or audited. `409 content.video.upload_in_progress` (another reservation for this Draft is being prepared), `409 content.version.version_conflict`, `503 content.video.provider_unavailable` (the reservation ends `Abandoned`) |
+| POST | `.../refresh` | any content permission; the version must be visible | `ContentVideoResponse` | Asks the provider for a pending video's state and records a change (audited as `content.video_status_changed`, only when the status changes). A size or duration over the video's limits ends `Failed` (`TooLarge`, `TooLong`). A finished video (`Ready`, `Failed`) is answered as recorded. `404 content.video.not_found` (no video), `503 content.video.provider_unavailable` |
+| DELETE | `.../video` | `content.author`, the author | `204` | Unlinks the Draft's video (audited as `content.video_removed`). The video record is kept, so L3.2 can delete the provider's copy. `404 content.video.not_found` |
+| POST | `.../preview` | any content permission; the version must be visible | `ContentVideoPreviewResponse { provider, url, expiresAt }` | A short-lived staff preview of a `Ready` video, so a reviewer sees what was submitted. Not audited (it changes nothing). `422 content.video.not_ready`, `404 content.video.not_found`. Never for Students |
+
+The other codes are those of C0: `404` outside the caller's scope or for a version they may not see, `403
+content.version.author_only`, `422 content.version.not_editable`, `403 auth.forbidden` and `403 auth.csrf_invalid`.
+**Development fake provider (TEST/DEV ONLY):** with `Video:Provider` = `Fake` (allowed only in the Development and
+Testing environments; otherwise the API refuses to start), the upload address is relative:
+`POST /api/v1/content/video-uploads/fake/{token}`. It needs the session, `content.author` and a CSRF token, it is
+hidden from the OpenAPI document, and it returns `204` once, `404 content.video.not_found` for an unknown, expired or used
+token, or `400 content.asset.invalid_upload` for a missing, empty or malformed file part. The token never reaches a log or an error response: the route value is marked `[SensitiveRouteValue]`, so the request path reads `.../fake/redacted-token` from the start of the pipeline (request log, CSRF/Origin and exception logs, ProblemDetails `instance`), and a Serilog enricher removes it from every log property of the request (the hosting scope's `RequestPath` included), also while an unhandled exception is handled (the exception handler clears the endpoint and route values, so the enricher reads the failed endpoint from `IExceptionHandlerFeature`). With no provider configured (the default), uploads answer `503 content.video.provider_unavailable`. A real
+provider (Cloudflare Stream) is not integrated yet. **Students** never see video items or videos in L3.1:
+`/api/v1/me/content` lists no Video items, and Student playback is L3.2 or later.
+
 ### Student published content (C.2, Student role only)
 
 Two independent checks (BV-4): approved class access (with an active account and a confirmed email), then a

@@ -41,8 +41,9 @@
 --     schema hangfire;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
---   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the eleven approved OB-61 object
---     tracking functions (PUBLIC can EXECUTE functions by default); one of those eleven missing, not SECURITY DEFINER, not
+--   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the twelve approved functions
+--     (the eleven OB-61 object tracking functions and L3.1's content.record_video_status; PUBLIC can EXECUTE functions
+--     by default); one of those twelve missing, not SECURITY DEFINER, not
 --     owned by lp_schema_owner, without the exact hardened setting search_path=pg_catalog, pg_temp, or executable by
 --     PUBLIC;
 --   * any function privilege of lp_worker other than EXECUTE (not grantable) on its five OB-61 functions.
@@ -149,7 +150,9 @@ CREATE FUNCTION pg_temp.lp_worker_definer_functions() RETURNS TABLE (signature t
            ('content.claim_asset_objects(integer)'),
            ('content.complete_asset_object_delete(text, uuid)'),
            ('content.complete_asset_object_purge(text, uuid)'),
-           ('content.record_asset_object_failure(text, uuid, text)')
+           ('content.record_asset_object_failure(text, uuid, text)'),
+           -- L3.1: approved, but the Worker gets EXECUTE on it only with the L3.2 job that records provider status.
+           ('content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone)')
 $definers$;
 
 CREATE FUNCTION pg_temp.lp_worker_executes() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $executes$
@@ -291,7 +294,7 @@ CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF tex
      WHERE d.defaclrole = (SELECT oid FROM worker)
         OR (x.grantee = (SELECT oid FROM worker) AND coalesce(n.nspname, '') <> 'hangfire')
     UNION ALL
-    -- SECURITY DEFINER: only the eleven approved OB-61 functions (PUBLIC may EXECUTE functions by default) ...
+    -- SECURITY DEFINER: only the twelve approved functions (PUBLIC may EXECUTE functions by default) ...
     SELECT format('function %s is SECURITY DEFINER and not approved', p.oid::regprocedure)
       FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
      WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')

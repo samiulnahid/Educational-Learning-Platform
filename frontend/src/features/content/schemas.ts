@@ -40,7 +40,7 @@ const lessonKind = z.enum([
 const itemSummarySchema = z.object({
   id: z.string().min(1),
   // L4/L6.2: a question is a content item too (its label is the title); every other type is refused.
-  contentType: z.enum(["TextNote", "McqQuestion", "CqQuestion"]),
+  contentType: z.enum(["TextNote", "McqQuestion", "CqQuestion", "Video"]),
   anchorKind,
   anchorId: z.string().min(1),
   classId: z.string().min(1),
@@ -103,6 +103,38 @@ const cqQuestionSchema = z.object({
   ),
 });
 
+/**
+ * L3.1: the video of a version. The provider's own id is never sent; `uploadExpiresAt` only while the upload is
+ * awaited. Statuses: Reserved (being prepared), AwaitingUpload, Processing, Ready, Failed, Abandoned.
+ */
+const videoSchema = z.object({
+  id: z.string().min(1),
+  status: z.enum(["Reserved", "AwaitingUpload", "Processing", "Ready", "Failed", "Abandoned"]),
+  failureCode: z
+    .enum(["ProviderError", "TooLarge", "TooLong", "Missing", "NotAttached"])
+    .nullable()
+    .optional(),
+  maxBytes: z.number().int().min(1),
+  maxDurationSeconds: z.number().int().min(1),
+  sizeBytes: z.number().int().min(0).nullable().optional(),
+  durationSeconds: z.number().int().min(0).nullable().optional(),
+  uploadExpiresAt: nullableString,
+  statusChangedAt: z.string(),
+  readyAt: nullableString,
+});
+
+const videoUploadSchema = z.object({
+  video: videoSchema,
+  uploadUrl: z.string().min(1),
+  uploadExpiresAt: z.string(),
+});
+
+const videoPreviewSchema = z.object({
+  provider: z.string().min(1),
+  url: z.string().min(1),
+  expiresAt: z.string(),
+});
+
 const versionSchema = z.object({
   id: z.string().min(1),
   number: z.number().int().min(1),
@@ -148,6 +180,8 @@ const versionSchema = z.object({
   question: questionSchema.nullable().optional(),
   // L6.2: the CQ of a CqQuestion version (null otherwise, and for a version whose text is not sent).
   cqQuestion: cqQuestionSchema.nullable().optional(),
+  // L3.1: the video of a Video version (null otherwise, and while none is attached).
+  video: videoSchema.nullable().optional(),
 });
 
 const itemDetailSchema = z.object({ item: itemSummarySchema, versions: z.array(versionSchema) });
@@ -168,6 +202,14 @@ export type ContentItemPage = z.infer<typeof itemPageSchema>;
 export type ContentAsset = z.infer<typeof assetSchema>;
 export type McqQuestion = z.infer<typeof questionSchema>;
 export type CqQuestion = z.infer<typeof cqQuestionSchema>;
+export type ContentVideo = z.infer<typeof videoSchema>;
+export type ContentVideoUpload = z.infer<typeof videoUploadSchema>;
+export type ContentVideoPreview = z.infer<typeof videoPreviewSchema>;
+export type VideoStatus = ContentVideo["status"];
+
+export const parseVideo = (data: unknown) => parseOrThrow(videoSchema, data);
+export const parseVideoUpload = (data: unknown) => parseOrThrow(videoUploadSchema, data);
+export const parseVideoPreview = (data: unknown) => parseOrThrow(videoPreviewSchema, data);
 
 const duplicatesSchema = z.array(
   z.object({ itemId: z.string().min(1), title: nullableString, languageCode: z.string().min(1) }),

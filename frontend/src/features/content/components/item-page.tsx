@@ -31,6 +31,7 @@ import {
 } from "@/features/content/components/question-editor";
 import { type ActionMessage, TextNoteEditor } from "@/features/content/components/text-note-editor";
 import { VersionFiles } from "@/features/content/components/version-files";
+import { VideoPanel } from "@/features/content/components/video-panel";
 import { type ContentAbilities, contentErrorMessage } from "@/features/content/labels";
 import {
   useArchiveItem,
@@ -43,6 +44,7 @@ import {
   useSaveCqQuestionDraft,
   useSaveDraft,
   useSaveQuestionDraft,
+  useSaveVideoDraft,
   useSetPreview,
   useVersionOperation,
   useWithdraw,
@@ -87,6 +89,8 @@ export function ContentItemPage({
   // OB-41 duplicate warnings are MCQ-only (L6-D11); CQs, like MCQs, are never free previews.
   const isQuestion = item.data?.item.contentType === "McqQuestion";
   const isCq = item.data?.item.contentType === "CqQuestion";
+  // L3.1: a video lesson is never a free preview (no Student playback yet) and has no Student view.
+  const isVideo = item.data?.item.contentType === "Video";
   const duplicates = useQuestionDuplicates(itemId, isQuestion);
 
   if (item.isError && !item.data) {
@@ -125,7 +129,9 @@ export function ContentItemPage({
             ? "item.questionDescription"
             : isCq
               ? "item.cqDescription"
-              : "item.description",
+              : isVideo
+                ? "item.videoDescription"
+                : "item.description",
           {
             kind: t(`anchorKinds.${summary.anchorKind}`),
           },
@@ -175,7 +181,7 @@ export function ContentItemPage({
           </div>
         </section>
       ) : null}
-      {abilities.canPreview && !archived && !isQuestion && !isCq ? (
+      {abilities.canPreview && !archived && !isQuestion && !isCq && !isVideo ? (
         <section
           aria-labelledby="item-preview-heading"
           className="grid gap-2 rounded-xl border bg-card p-4"
@@ -217,7 +223,7 @@ export function ContentItemPage({
           </div>
         </section>
       ) : null}
-      {!isQuestion && !isCq ? (
+      {!isQuestion && !isCq && !isVideo ? (
         <StudentView detail={detail} defaultLanguage={defaultLanguage} />
       ) : null}
       <section aria-labelledby="versions-heading" className="grid gap-4">
@@ -274,6 +280,7 @@ function VersionCard({
   const contentType = detail.item.contentType;
   const isQuestion = contentType === "McqQuestion";
   const isCq = contentType === "CqQuestion";
+  const isVideo = contentType === "Video";
   const ordered = [
     defaultLanguage,
     ...languages.filter((language) => language !== defaultLanguage),
@@ -288,6 +295,7 @@ function VersionCard({
   const save = useSaveDraft();
   const saveQuestion = useSaveQuestionDraft();
   const saveCq = useSaveCqQuestionDraft();
+  const saveVideo = useSaveVideoDraft();
   const createVersion = useCreateVersion();
   const revision = useRequestRevision();
   const withdraw = useWithdraw();
@@ -300,6 +308,7 @@ function VersionCard({
     save.isPending ||
     saveQuestion.isPending ||
     saveCq.isPending ||
+    saveVideo.isPending ||
     createVersion.isPending ||
     revision.isPending ||
     withdraw.isPending ||
@@ -453,6 +462,35 @@ function VersionCard({
             }
           }}
         />
+      ) : editing && isVideo ? (
+        <TextNoteEditor
+          idPrefix={`edit-${version.id}`}
+          variant="video"
+          languages={languages}
+          defaultLanguage={defaultLanguage}
+          initial={editing.translations}
+          submitLabel={t("actions.saveDraft")}
+          busy={busy}
+          onCancel={() => setSession(undefined)}
+          onSubmit={async (translations) => {
+            try {
+              await saveVideo.mutateAsync({
+                itemId,
+                versionId: version.id,
+                version: editing.token,
+                translations,
+              });
+              setSession(undefined);
+              onDone({ tone: "success", text: t("done.saveDraft") });
+            } catch (error) {
+              if (isApiError(error) && error.code === VERSION_CONFLICT) {
+                onDone({ tone: "error", text: t("editor.conflict") });
+              } else {
+                onError(error);
+              }
+            }
+          }}
+        />
       ) : editing ? (
         <TextNoteEditor
           idPrefix={`edit-${version.id}`}
@@ -509,6 +547,16 @@ function VersionCard({
             ))}
           </ul>
         </section>
+      ) : null}
+
+      {isVideo ? (
+        <VideoPanel
+          itemId={itemId}
+          version={version}
+          canManage={state === "Draft" && mine && abilities.canAuthor}
+          onDone={onDone}
+          onError={onError}
+        />
       ) : null}
 
       {contentType !== "TextNote" ? null : (

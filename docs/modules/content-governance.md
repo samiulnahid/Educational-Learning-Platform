@@ -547,10 +547,11 @@ Testcontainers. `grant-m1-api.PROPOSED.sql` remains a proposal, NOT deployed.
 - The mocked E2E stub models release and grading simply.
 - Answers are plain text only (no rich text, images or files).
 
-## 13. L2.1 Lesson Kinds, Audited Lesson Order and Student Files (implemented 2026-12-17; on `feature/l2-chapter-content`; not committed)
+## 13. L2.1 Lesson Kinds, Audited Lesson Order and Student Files (implemented 2026-12-17; merged into `main` by PR #18 at `92257b2`)
 
-**Status:** implemented and verified locally on `feature/l2-chapter-content` (worktree
-`Educational-Learning-Platform-l2`, from `main` at `2766bdd`). Not committed, pushed or merged. Migration
+**Status:** implemented on `feature/l2-chapter-content` (from `main` at `2766bdd`), committed as `7bb9956` with the
+post-review follow-up `72ee7aa`, and merged into `main` by PR #18 on 2026-12-18 (merge commit `92257b2`). NOT
+deployed. Migration
 `20261217172958_Content_LessonStructure` is applied only to disposable Testcontainers. `grant-m1-api.PROPOSED.sql`
 remains a proposal, NOT deployed.
 
@@ -639,3 +640,97 @@ remains a proposal, NOT deployed.
 - The order panel moves one place at a time (no drag and drop).
 - The kind filter uses the published version's kind, or, for an unpublished item, the newest visible version's kind.
 - Formula rendering is deferred (decision C).
+
+## 14. L3.1 Provider-Independent Video Lessons (implemented 2026-12-18; on `feature/l3-1-video-content`; not committed)
+
+**Status:** implemented and verified locally on `feature/l3-1-video-content` (worktree
+`Educational-Learning-Platform-l3`, from `main` at `92257b2`). Not committed, pushed or merged. Migration
+`20261218124144_Content_Videos` is applied only to disposable Testcontainers. `grant-m1-api.PROPOSED.sql` and
+`grant-g1-6-worker.PROPOSED.sql` remain proposals, NOT deployed. No Cloudflare integration and no external provider
+call.
+
+**Owner decisions (approved 2026-12-18; they authorize L3.1 only):**
+- **D1:** a video is a C0-governed content type (`ContentType.Video`). It reuses the Draft → Review → Approve & Publish
+  lifecycle, versioning, authorization, class scope, audit and the database-enforced governance; there is no parallel
+  lifecycle.
+- **D2:** videos are anchored only to a Topic or Subtopic: Application (`422 content.video.anchor_not_allowed`) and
+  the `ck_items_video_anchor` check constraint.
+- **D3:** at most 2 GiB and 60 minutes per video, as configurable defaults (`Video:MaxUploadBytes`,
+  `Video:MaxDurationSeconds`, validated at start-up within fixed bounds). Each video records the limits it was reserved
+  with, so a later configuration change never changes an existing video's verdict.
+
+**Model and schema (`content`):**
+- **`videos`:** one row per provider video (reservation): item, version, class (copied for scope; never returned),
+  `provider_video_id` (written once, from the provider's answer only; format-checked; unique), status
+  `Reserved|AwaitingUpload|Processing|Ready|Failed|Abandoned`, `failure_code`
+  `ProviderError|TooLarge|TooLong|Missing|NotAttached`, the limits, size, duration, upload expiry and timestamps.
+  - Check constraints tie the provider id, failure code and ready fields to the status.
+  - `ux_videos_version_id_reserved` (partial, `status = 'Reserved'`) allows at most one reservation in progress per
+    Draft, so a concurrent second reservation fails cleanly (`409 content.video.upload_in_progress`).
+  - Triggers: an insert must be a bare `Reserved` row for a Draft of an Active Video item in the same class (rows locked
+    `FOR SHARE`); an update keeps the identity columns immutable, writes the provider id once and allows only the
+    status machine Reserved → AwaitingUpload | Abandoned; AwaitingUpload → Processing | Ready | Failed; Processing →
+    Ready | Failed. Rows are never deleted or truncated (`content.reject_change`), so L3.2 can always find a provider
+    copy to delete.
+- **`version_videos`:** the link from a version to its video (primary key `version_id`). A trigger allows a change only
+  on a Draft of a Video item, and only to a video of the same item in AwaitingUpload, Processing or Ready. A link is
+  replaced by delete then insert (the API role has no UPDATE).
+- **`content.record_video_status(...)`:** the only way a status changes after the reservation. It is `SECURITY DEFINER`
+  (OB-61 convention: fixed `search_path`, `REVOKE ALL … FROM PUBLIC`), idempotent (a repeated report changes
+  nothing), fails an over-limit report as `TooLarge` or `TooLong`, ignores reports for a finished video, and returns
+  the previous and current status so only real changes are audited.
+- **`trg_versions_video_ready`:** a Video version moves to Submitted or Published only with a linked `Ready` video, so
+  nothing processing, failed or incomplete can be submitted, approved, published or restored, even past Application.
+- **Rollback:** `Down` refuses (`check_violation`) while any Video item or `content.videos` row exists, so a rollback
+  never loses video data; otherwise it drops the triggers, function and tables. Rollback, refused rollback and
+  re-apply are tested.
+
+**Upload workflow (provider-independent):**
+- `IVideoProvider` (Application) has create-upload, status, preview and name; no provider type leaks into Domain or
+  Application.
+- Infrastructure provides `FakeVideoProvider` (in memory; Development and Testing environments only, enforced at
+  start-up) and `UnavailableVideoProvider` (the default: every call answers `503 content.video.provider_unavailable`).
+- **Reserve, in three steps, so no provider call runs inside a database transaction:**
+  1. Under the class and item locks, the author's Draft (with its token) gets a `Reserved` row (audited as
+     `content.video_upload_reserved`).
+  2. The provider creates the video and a one-time upload address (with a timeout).
+  3. Under the locks again, the provider's id and expiry are recorded through the status function, and the video is
+     linked to the Draft in place of any earlier one. If the Draft changed meanwhile, or the provider failed, the
+     reservation ends `Abandoned` (`NotAttached`) and is kept. A stale reservation (older than its timeout) is
+     abandoned before a new one.
+- The upload address is a credential: returned once, never stored, logged or audited. The browser never supplies a
+  provider id; the API derives it from the provider's answer and the reservation.
+- **Refresh:** any content-permission holder who can see the version asks the provider for a pending video's state;
+  the status function records it (audited as `content.video_status_changed` only on a change).
+- **Remove:** the author unlinks the Draft's video (`content.video_removed`); the row stays for the L3.2 clean-up.
+- **New version:** links its source's video while it is AwaitingUpload, Processing or Ready (one provider video serves
+  every version that links it).
+- **Preview:** a short-lived staff preview of a `Ready` video, for anyone who may see the version (so a reviewer sees
+  exactly what was submitted). Not audited; never for Students.
+
+**API:** `docs/api/README.md` ("Video lessons (L3.1, admin only)"). All video responses are `no-store`; CSRF and
+Origin checks, permission policies, scope (404 outside it) and ProblemDetails localization are the existing ones.
+
+**Grants (proposed, NOT deployed):**
+- `grant-m1-api.PROPOSED.sql`: `lp_api` gets column-level SELECT and INSERT on `content.videos` (never UPDATE or
+  DELETE; `class_id` and `created_by` are insert-only), SELECT, INSERT and DELETE on `content.version_videos`, and
+  EXECUTE on `content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp
+  with time zone)`. The DELETE grant list grows to twenty-two tables; the approved definer functions to twelve.
+- `grant-g1-6-worker.PROPOSED.sql`: the function is in the approved definer list, but the Worker gets **no** EXECUTE
+  until the L3.2 status job exists.
+
+**Frontend (admin):**
+- A "New video" form on Topic and Subtopic pages only (title and description; no lesson kind).
+- On the item page, a video panel: status, failure reason, size, duration, upload expiry and limits; file upload with
+  progress and cancel; "Check status" (and, while processing, an automatic check 5 s after the previous one has
+  settled: never two at once, at most 60 per video, stopped by unmounting or hiding the page, another video or
+  another status); remove;
+  reviewer preview (the fake provider shows a placeholder; a real `https` address opens in a new tab with `noopener`).
+- The browser sends the file only to the API's own upload path (`/api/v1/content/video-uploads/<provider>/<token>`);
+  any other address is refused before anything is sent.
+- No free preview and no "How students see it" for videos. All new text is in Bangla and English; the three audit
+  labels are added.
+
+**Not in L3.1 (L3.2 or later, each needs approval):** a real provider (Cloudflare Stream) and its credentials and
+webhooks; the Worker status job and its EXECUTE grant; deleting abandoned or replaced provider videos; a CSP for an
+embedded player; Student playback, signed playback tokens, watch progress, watermarking and concurrent playback limits.

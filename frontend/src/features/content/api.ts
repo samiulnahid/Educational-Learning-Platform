@@ -3,6 +3,9 @@ import type { paths } from "@/lib/api/schema";
 import {
   type ContentAsset,
   type ContentItemDetail,
+  type ContentVideo,
+  type ContentVideoPreview,
+  type ContentVideoUpload,
   type ContentItemPage,
   type ContentVersion,
   type LessonOrder,
@@ -12,6 +15,9 @@ import {
   parseDuplicates,
   parseItemPage,
   parseVersion,
+  parseVideo,
+  parseVideoPreview,
+  parseVideoUpload,
   type QuestionDuplicate,
 } from "@/features/content/schemas";
 
@@ -81,6 +87,11 @@ export const CONTENT_ERROR_CODES = [
   "content.item.wrong_content_type",
   "content.order.conflict",
   "content.order.items_mismatch",
+  "content.video.anchor_not_allowed",
+  "content.video.not_found",
+  "content.video.not_ready",
+  "content.video.upload_in_progress",
+  "content.video.provider_unavailable",
 ] as const;
 
 /**
@@ -105,8 +116,11 @@ export type LessonKind = (typeof LESSON_KINDS)[number];
 /** L2.1: the most lessons one reorder may name (the API's limit). */
 export const LESSON_ORDER_MAX_ITEMS = 200;
 
-/** L4/L6.2: the content types; a question's answer key (MCQ) or model answers (CQ) are visible to administrators only. */
-export const CONTENT_TYPES = ["TextNote", "McqQuestion", "CqQuestion"] as const;
+/**
+ * L4/L6.2: the content types; a question's answer key (MCQ) or model answers (CQ) are visible to administrators only.
+ * L3.1: a video lesson (only on a Topic or Subtopic; admin authoring and review only, no Student playback yet).
+ */
+export const CONTENT_TYPES = ["TextNote", "McqQuestion", "CqQuestion", "Video"] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
 
 export const QUESTION_DIFFICULTIES = ["Easy", "Medium", "Hard"] as const;
@@ -126,6 +140,12 @@ export const CONTENT_PATHS = {
   questionDuplicates: "/api/v1/content/questions/{itemId}/duplicates",
   cqQuestions: "/api/v1/content/cq-questions",
   cqQuestionVersion: "/api/v1/content/cq-questions/{itemId}/versions/{versionId}",
+  videos: "/api/v1/content/videos",
+  videoVersion: "/api/v1/content/videos/{itemId}/versions/{versionId}",
+  videoUpload: "/api/v1/content/videos/{itemId}/versions/{versionId}/upload",
+  videoRefresh: "/api/v1/content/videos/{itemId}/versions/{versionId}/refresh",
+  videoRemove: "/api/v1/content/videos/{itemId}/versions/{versionId}/video",
+  videoPreview: "/api/v1/content/videos/{itemId}/versions/{versionId}/preview",
   lessons: "/api/v1/content/anchors/{anchorKind}/{anchorId}/lessons",
   lessonsOrder: "/api/v1/content/anchors/{anchorKind}/{anchorId}/lessons/order",
 } as const satisfies Record<string, keyof paths>;
@@ -601,3 +621,123 @@ export async function deleteAsset(
  */
 export const assetDownloadPath = (itemId: string, versionId: string, assetId: string) =>
   assetPath(itemId, versionId, assetId);
+
+// ---------------------------------------------------------------- video lessons (L3.1)
+
+/** L3.1: the anchors a video lesson may belong to (owner decision D2; the API and the database enforce it). */
+export const VIDEO_ANCHOR_KINDS: readonly AnchorKind[] = ["Topic", "Subtopic"];
+export const allowsVideo = (anchorKind: AnchorKind) => VIDEO_ANCHOR_KINDS.includes(anchorKind);
+
+/**
+ * The upload addresses this interface sends a file to with the session (cookies and the anti-forgery token): only the
+ * API's own development upload path. L3.1 has no real provider; an address of any other origin is refused here, so
+ * the session never travels to a third party (L3.2 decides how the real provider's direct upload works).
+ */
+const API_VIDEO_UPLOAD_PATH = /^\/api\/v1\/content\/video-uploads\/[A-Za-z0-9_-]+\/[0-9a-f]{64}$/;
+export const isApiVideoUploadUrl = (uploadUrl: string) => API_VIDEO_UPLOAD_PATH.test(uploadUrl);
+
+const videoActionPath = (
+  template:
+    | typeof CONTENT_PATHS.videoVersion
+    | typeof CONTENT_PATHS.videoUpload
+    | typeof CONTENT_PATHS.videoRefresh
+    | typeof CONTENT_PATHS.videoRemove
+    | typeof CONTENT_PATHS.videoPreview,
+  itemId: string,
+  versionId: string,
+) => template.replace("{itemId}", enc(itemId)).replace("{versionId}", enc(versionId));
+
+/** Creates a video lesson (a Draft with its title and description per language; the video is uploaded after). */
+export async function createVideo(
+  client: Pick<ApiClient, "post">,
+  input: { anchorKind: AnchorKind; anchorId: string; translations: readonly TranslationInput[] },
+): Promise<ContentItemDetail> {
+  return parseItemDetail(
+    await client.post<unknown>(CONTENT_PATHS.videos, {
+      anchorKind: input.anchorKind,
+      anchorId: input.anchorId,
+      translations: translationsBody(input.translations),
+    }),
+  );
+}
+
+/** Replaces the title and description of the caller's video Draft. */
+export async function saveVideoDraft(
+  client: Pick<ApiClient, "put">,
+  itemId: string,
+  versionId: string,
+  input: { version: string; translations: readonly TranslationInput[] },
+): Promise<ContentItemDetail> {
+  return parseItemDetail(
+    await client.put<unknown>(videoActionPath(CONTENT_PATHS.videoVersion, itemId, versionId), {
+      version: input.version,
+      translations: translationsBody(input.translations),
+    }),
+  );
+}
+
+/** Reserves a new video for the caller's Draft (with the version's token): its one-time upload address. */
+export async function reserveVideoUpload(
+  client: Pick<ApiClient, "post">,
+  itemId: string,
+  versionId: string,
+  version: string,
+): Promise<ContentVideoUpload> {
+  return parseVideoUpload(
+    await client.post<unknown>(videoActionPath(CONTENT_PATHS.videoUpload, itemId, versionId), {
+      version,
+    }),
+  );
+}
+
+/** Thrown when an upload address is not one this interface may send the session to (see isApiVideoUploadUrl). */
+export class UnsupportedVideoUploadError extends Error {
+  constructor() {
+    super("The video upload address is not supported.");
+    this.name = "UnsupportedVideoUploadError";
+  }
+}
+
+/** Sends the file to its reserved upload address (multipart field `file`), reporting progress. */
+export async function uploadVideoFile(
+  upload: Uploader,
+  uploadUrl: string,
+  file: File,
+  options?: { onProgress?: (progress: UploadProgress) => void; signal?: AbortSignal },
+): Promise<void> {
+  if (!isApiVideoUploadUrl(uploadUrl)) throw new UnsupportedVideoUploadError();
+  const form = new FormData();
+  form.append("file", file, file.name);
+  await upload<unknown>(uploadUrl, form, options);
+}
+
+/** Asks the API to check the processing status of the version's video with the provider. */
+export async function refreshVideo(
+  client: Pick<ApiClient, "post">,
+  itemId: string,
+  versionId: string,
+): Promise<ContentVideo> {
+  return parseVideo(
+    await client.post<unknown>(videoActionPath(CONTENT_PATHS.videoRefresh, itemId, versionId)),
+  );
+}
+
+/** Removes the video of the caller's Draft. */
+export async function removeVideo(
+  client: Pick<ApiClient, "delete">,
+  itemId: string,
+  versionId: string,
+): Promise<void> {
+  await client.delete<unknown>(videoActionPath(CONTENT_PATHS.videoRemove, itemId, versionId));
+}
+
+/** A short-lived staff preview of the version's ready video. */
+export async function previewVideo(
+  client: Pick<ApiClient, "post">,
+  itemId: string,
+  versionId: string,
+): Promise<ContentVideoPreview> {
+  return parseVideoPreview(
+    await client.post<unknown>(videoActionPath(CONTENT_PATHS.videoPreview, itemId, versionId)),
+  );
+}

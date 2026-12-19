@@ -4457,6 +4457,497 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/videos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Creates a Video item with its first Draft version (title and description translations). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.CreateVideoRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.CreateVideoRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.CreateVideoRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentItemDetailResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/videos/{itemId}/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replaces the title and description translations of the caller's own Draft (the version's token is required). */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.SaveVideoDraftRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.SaveVideoDraftRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.SaveVideoDraftRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentItemDetailResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/videos/{itemId}/versions/{versionId}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reserves a new video for the caller's own Draft (the version's token is required) and answers its one-time upload
+         *     address; the new video replaces the Draft's earlier one. A second request while one is still being reserved is
+         *     `409 content.video.upload_in_progress`. The upload limits are the platform's (defaults 2 GB, 60 minutes).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVersionActionRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVersionActionRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVersionActionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVideoUploadResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/videos/{itemId}/versions/{versionId}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Asks the provider for the processing status of the version's video and records a change (audited). Any content
+         *     permission; the version must be visible to the caller. A finished video answers its recorded status.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVideoResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/videos/{itemId}/versions/{versionId}/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Removes the video of the caller's own Draft (the video record is kept for the provider clean-up). */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content/videos/{itemId}/versions/{versionId}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A short-lived staff preview of the version's Ready video (any content permission; the version must be visible to
+         *     the caller, so a reviewer previews exactly what was submitted). Not a Student playback.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                    versionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.ContentVideoPreviewResponse"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/content/cq-questions": {
         parameters: {
             query?: never;
@@ -12117,6 +12608,58 @@ export interface components {
             /** @description The CQ part of a version (admin only: it carries the model answers and marking guides). */
             cqQuestion?: components["schemas"]["LearningPlatform.Contracts.Content.CqQuestionResponse"] | null;
             kind?: string | null;
+            /**
+             * @description L3.1: the video of a version, for staff only: its processing status (`Reserved`, `AwaitingUpload`,
+             *     `Processing`, `Ready`, `Failed`), why it failed, the limits it was reserved with, and the size and
+             *     duration once known. Never the provider's id or any address.
+             */
+            video?: components["schemas"]["LearningPlatform.Contracts.Content.ContentVideoResponse"] | null;
+        };
+        /**
+         * @description L3.1: a short-lived staff preview address of a ready video. `Provider` is `Fake` in development and tests
+         *     (nothing to embed); a real provider's address is embedded by the admin interface. Never for Students.
+         */
+        "LearningPlatform.Contracts.Content.ContentVideoPreviewResponse": {
+            provider: string;
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        /**
+         * @description L3.1: the video of a version, for staff only: its processing status (`Reserved`, `AwaitingUpload`,
+         *     `Processing`, `Ready`, `Failed`), why it failed, the limits it was reserved with, and the size and
+         *     duration once known. Never the provider's id or any address.
+         */
+        "LearningPlatform.Contracts.Content.ContentVideoResponse": {
+            /** Format: uuid */
+            id: string;
+            status: string;
+            failureCode?: string | null;
+            /** Format: int64 */
+            maxBytes: number;
+            /** Format: int32 */
+            maxDurationSeconds: number;
+            /** Format: int64 */
+            sizeBytes?: number | null;
+            /** Format: int32 */
+            durationSeconds?: number | null;
+            /** Format: date-time */
+            uploadExpiresAt?: string | null;
+            /** Format: date-time */
+            statusChangedAt: string;
+            /** Format: date-time */
+            readyAt?: string | null;
+        };
+        /**
+         * @description L3.1: a one-time upload address for the Draft's new video: send the file once, as `multipart/form-data` field
+         *     `file` with `POST`, before `UploadExpiresAt`. The address is a credential: it is shown once and
+         *     never stored. A relative address belongs to this API (the development fake provider) and needs the session.
+         */
+        "LearningPlatform.Contracts.Content.ContentVideoUploadResponse": {
+            video: components["schemas"]["LearningPlatform.Contracts.Content.ContentVideoResponse"];
+            uploadUrl: string;
+            /** Format: date-time */
+            uploadExpiresAt: string;
         };
         /** @description One sub-question in display position (the list order). */
         "LearningPlatform.Contracts.Content.CqPartInput": {
@@ -12182,6 +12725,16 @@ export interface components {
             anchorId: string;
             translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
             kind?: string | null;
+        };
+        /**
+         * @description L3.1: a Video item with its first Draft version, on a Topic or Subtopic only (owner decision D2). Each translation
+         *     carries the title and a description (`Body`). The video itself is uploaded to the Draft afterwards.
+         */
+        "LearningPlatform.Contracts.Content.CreateVideoRequest": {
+            anchorKind: string;
+            /** Format: uuid */
+            anchorId: string;
+            translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
         };
         /** @description One answer option in display position (the list order), with its texts; `IsCorrect` marks the key. */
         "LearningPlatform.Contracts.Content.McqOptionInput": {
@@ -12265,6 +12818,11 @@ export interface components {
             version: string;
             translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
             kind?: string | null;
+        };
+        /** @description L3.1: replaces the title and description translations of a video Draft. `Version` is the version's. */
+        "LearningPlatform.Contracts.Content.SaveVideoDraftRequest": {
+            version: string;
+            translations: components["schemas"]["LearningPlatform.Contracts.Content.TextNoteTranslationInput"][];
         };
         /**
          * @description C.2: sets (`true`) or clears (`false`) the item's free-preview designation. `Version` is the item's.

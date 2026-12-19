@@ -1,0 +1,746 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using LearningPlatform.Application.Content;
+using LearningPlatform.Application.Content.Videos;
+using LearningPlatform.Application.Identity.Authorization;
+using LearningPlatform.Application.Subscription;
+using LearningPlatform.Contracts.Content;
+using LearningPlatform.Domain.Academic;
+using LearningPlatform.Domain.Identity;
+using LearningPlatform.Infrastructure.Video;
+using LearningPlatform.IntegrationTests.Academic;
+using LearningPlatform.IntegrationTests.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using Serilog.Core;
+using Serilog.Events;
+using static LearningPlatform.IntegrationTests.Academic.AcademicTestClient;
+
+namespace LearningPlatform.IntegrationTests.Content;
+
+/// <summary>
+/// Own container with the fake video provider (Testing environment only), processing that finishes at once, the smallest
+/// allowed size limit (1 MiB, so the too-large path needs no big body) and the test entitlement double.
+/// </summary>
+public sealed class VideoApiFactory : ContainersApiFactory
+{
+    public const long MaxBytes = VideoUploadLimits.MinBytes;
+    public const int MaxDurationSeconds = 900;
+
+    public TestEntitlements Entitlements { get; } = new();
+
+    /// <summary>Every Serilog event of the host at the configured levels (the API reads sinks from the services).</summary>
+    public VideoLogEvents Logs { get; } = new();
+
+    public FakeVideoProvider Provider => (FakeVideoProvider)Services.GetRequiredService<IVideoProvider>();
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Video:Provider", VideoOptions.FakeProvider);
+        builder.UseSetting("Video:MaxUploadBytes", MaxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        builder.UseSetting("Video:MaxDurationSeconds", MaxDurationSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        builder.UseSetting("Video:Fake:ProcessingSeconds", "0");
+        builder.UseSetting("Video:Fake:DurationSeconds", "600");
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ISubscriptionEntitlements>();
+            services.AddSingleton<ISubscriptionEntitlements>(Entitlements);
+            services.AddSingleton<ILogEventSink>(Logs);
+            services.Configure<MvcOptions>(options => options.Filters.Add(FailingUploads));
+        });
+    }
+
+    /// <summary>Throws in the fake upload action for requests that ask for it (the unhandled-exception path, review F1).</summary>
+    public FailingFakeUploadFilter FailingUploads { get; } = new();
+}
+
+/// <summary>
+/// After routing, authentication, the permission and CSRF checks, just before the fake upload action runs: for a request
+/// with the <see cref="Header"/> header, records the token the action would receive and throws an unhandled exception,
+/// so the request goes through the real exception handler (<c>UseExceptionHandler</c>, <c>GlobalExceptionHandler</c>).
+/// </summary>
+public sealed class FailingFakeUploadFilter : IActionFilter
+{
+    public const string Header = "X-Test-Fail-Upload";
+
+    private readonly ConcurrentQueue<string> _tokens = new();
+
+    public IReadOnlyList<string> Tokens => [.. _tokens];
+
+    public void OnActionExecuting(ActionExecutingContext context)
+    {
+        if (context.HttpContext.Request.Headers.ContainsKey(Header)
+            && context.ActionArguments.TryGetValue("token", out var token) && token is string value)
+        {
+            _tokens.Enqueue(value);
+            throw new InvalidOperationException("Test failure in the fake upload action.");
+        }
+    }
+
+    public void OnActionExecuted(ActionExecutedContext context)
+    {
+    }
+}
+
+/// <summary>
+/// The API's <c>AddSerilog</c> (without <c>preserveStaticLogger</c>) points the process-wide <c>Log.Logger</c>, which every
+/// host's logger factory writes to, at the host built last. So the tests that read <see cref="VideoLogEvents"/> never run
+/// in parallel with another host: in this collection the video host is the one built last while they run. Production
+/// runs one API host per process.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class VideoLogCapture
+{
+    public const string Name = "Video log capture (L3.1)";
+}
+
+/// <summary>Each log event as text: the rendered message, every property and the exception.</summary>
+public sealed class VideoLogEvents : ILogEventSink
+{
+    private readonly ConcurrentQueue<string> _events = new();
+
+    public IReadOnlyList<string> All => [.. _events];
+
+    public void Emit(LogEvent logEvent) =>
+        _events.Enqueue(string.Join(
+            " | ",
+            [
+                logEvent.RenderMessage(CultureInfo.InvariantCulture),
+                .. logEvent.Properties.Select(property => $"{property.Key}={property.Value}"),
+                logEvent.Exception?.ToString() ?? string.Empty,
+            ]));
+}
+
+/// <summary>
+/// L3.1 (owner decisions D1–D3, 2026-12-18) through the real API against a DISPOSABLE database, with the fake provider:
+/// video lessons only on a Topic or Subtopic (API and database); the upload workflow (reserve → upload → refresh →
+/// Ready) with its audit; submit, approve and publish refused until the video is Ready (API and database); the author,
+/// token, type and class-scope rules; concurrent and stale reservations; provider failures failing closed; the size and
+/// duration limits; a new version carrying the video; removal; the database's reservation and link rules; the
+/// idempotent status function; that no Student endpoint returns a video; and that the fake upload token never reaches a
+/// log (hence <see cref="VideoLogCapture"/>).
+/// </summary>
+[Collection(VideoLogCapture.Name)]
+public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixture<VideoApiFactory>
+{
+    private const string Items = "/api/v1/content/items";
+    private const string Videos = "/api/v1/content/videos";
+    private static readonly Guid Class6 = AcademicReferenceData.ClassId(6);
+    private static readonly Guid Class9 = AcademicReferenceData.ClassId(9);
+
+    private readonly AcademicTestClient _api = new(factory, factory.PostgresConnectionString);
+
+    private string DefaultLanguage => _api.Db.Single("SELECT value #>> '{}' FROM platform.settings WHERE key = 'localization.default_language'");
+
+    // ---------------------------------------------------------------- anchors (D2)
+
+    [Fact]
+    public async Task Create_OnlyOnATopicOrSubtopic_InTheApiAndTheDatabase()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var anchors = Anchors(Class6);
+        foreach (var (kind, id) in new[] { ("Class", Class6), ("Subject", anchors.Subject), ("Chapter", anchors.Chapter) })
+        {
+            await AssertProblemAsync(await CreateRawAsync(author, kind, id, "Not here"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoAnchorNotAllowed);
+        }
+
+        Assert.Equal("0", _api.Db.Single($"SELECT count(*) FROM content.items WHERE content_type = 'Video' AND class_id = '{Class6}' AND anchor_kind NOT IN ('Topic', 'Subtopic')"));
+
+        var onTopic = await CreateAsync(author, "Topic", anchors.Topic, "On a topic");
+        var onSubtopic = await CreateAsync(author, "Subtopic", anchors.Subtopic, "On a subtopic");
+        Assert.Equal(("Video", "Topic", "Video", "Subtopic"), (onTopic.Item.ContentType, onTopic.Item.AnchorKind, onSubtopic.Item.ContentType, onSubtopic.Item.AnchorKind));
+        Assert.Null(Version(onTopic, 1).Video);
+        Assert.Equal("content.item_created", Audit(onTopic.Item.Id, "action"));
+
+        // The database refuses a video item on any other anchor, whatever writes it.
+        var refused = Assert.Throws<PostgresException>(() => _api.Db.Execute(
+            "INSERT INTO content.items (id, class_id, anchor_kind, subject_id, chapter_id, topic_id, subtopic_id, content_type, status, created_by, created_at) " +
+            $"VALUES ('{Guid.NewGuid()}', '{Class6}', 'Subject', '{anchors.Subject}', NULL, NULL, NULL, 'Video', 'Active', '{author.UserId}', now())"));
+        Assert.Equal(("23514", "ck_items_video_anchor"), (refused.SqlState, refused.ConstraintName));
+
+        // Another class's anchor is outside the caller's scope: 404, as for every content item.
+        await AssertProblemAsync(await CreateRawAsync(author, "Topic", Anchors(Class9).Topic, "Other class"), HttpStatusCode.NotFound, ContentErrorCodes.AnchorNotFound);
+    }
+
+    // ---------------------------------------------------------------- the workflow
+
+    [Fact]
+    public async Task Workflow_ReserveUploadRefreshReady_ThenSubmitPreviewPublish_IsAuditedAndNeverExposesTheProviderId()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Photosynthesis");
+
+        // Without a ready video nothing is submitted.
+        await AssertProblemAsync(await ActRawAsync(author, draft, Version(draft, 1), "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+
+        using var reservedResponse = await ReserveRawAsync(author, draft, Version(draft, 1));
+        Assert.Equal("no-store", reservedResponse.Headers.CacheControl?.ToString());
+        var json = await reservedResponse.Content.ReadAsStringAsync();
+        var reserved = await ReadAsync<ContentVideoUploadResponse>(reservedResponse);
+        var providerId = factory.Provider.ProviderIdOf(reserved.Video.Id)!;
+        Assert.DoesNotContain(providerId, json, StringComparison.Ordinal);
+        Assert.StartsWith(FakeVideoProvider.UploadPath, reserved.UploadUrl, StringComparison.Ordinal);
+        Assert.Equal(("AwaitingUpload", VideoApiFactory.MaxBytes, VideoApiFactory.MaxDurationSeconds), (reserved.Video.Status, reserved.Video.MaxBytes, reserved.Video.MaxDurationSeconds));
+        Assert.Equal(reserved.UploadExpiresAt, reserved.Video.UploadExpiresAt);
+
+        // The Draft now shows the video; its token moved.
+        var withVideo = await GetAsync(author, draft.Item.Id);
+        Assert.Equal(reserved.Video.Id, Version(withVideo, 1).Video!.Id);
+        Assert.NotEqual(Version(draft, 1).Version, Version(withVideo, 1).Version);
+        Assert.Equal(reserved.Video.Id.ToString(), AuditOf(Version(draft, 1).Id, "content.video_upload_reserved", "changes->>'videoId'"));
+
+        // Still uploading: not submittable, and no preview.
+        await AssertProblemAsync(await ActRawAsync(author, withVideo, Version(withVideo, 1), "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+        await AssertProblemAsync(await PreviewRawAsync(author, draft), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+
+        // The upload (the fake provider's address) and the status refresh.
+        using (var upload = await UploadAsync(author, reserved.UploadUrl, 4_096))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, upload.StatusCode);
+        }
+
+        using (var again = await UploadAsync(author, reserved.UploadUrl, 4_096))
+        {
+            // The address is one-time.
+            await AssertProblemAsync(again, HttpStatusCode.NotFound, ContentErrorCodes.VideoNotFound);
+        }
+
+        var ready = await RefreshAsync(author, draft);
+        Assert.Equal(("Ready", 4_096L, 600), (ready.Status, ready.SizeBytes, ready.DurationSeconds));
+        Assert.NotNull(ready.ReadyAt);
+        Assert.Null(ready.UploadExpiresAt);
+        Assert.Equal("AwaitingUpload|Ready", AuditOf(Version(draft, 1).Id, "content.video_status_changed", "(changes->>'from') || '|' || (changes->>'to')"));
+
+        // A repeated refresh changes and audits nothing.
+        Assert.Equal("Ready", (await RefreshAsync(author, draft)).Status);
+        Assert.Equal("1", _api.Db.Single($"SELECT count(*) FROM audit.audit_logs WHERE entity_id = '{Version(draft, 1).Id}' AND action = 'content.video_status_changed'"));
+
+        // Submit; the reviewer previews what was submitted and publishes it.
+        var submitted = await ActAsync(author, await GetAsync(author, draft.Item.Id), null, "submit");
+        var preview = await ReadAsync<ContentVideoPreviewResponse>(await PreviewRawAsync(reviewer, draft));
+        Assert.Equal(FakeVideoProvider.Name, preview.Provider);
+        Assert.DoesNotContain(providerId, preview.Url, StringComparison.Ordinal);
+        var published = await ActAsync(reviewer, submitted, null, "approve-and-publish");
+        Assert.Equal("Published", Version(published, 1).State);
+        Assert.Equal("Ready", Version(published, 1).Video!.Status);
+
+        // A submitted or published version's video is never removed or replaced.
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Delete, $"{VersionPath(draft, Version(draft, 1))}/video", author),
+            HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VersionNotEditable);
+        await AssertProblemAsync(await ReserveRawAsync(author, published, Version(published, 1)), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VersionNotEditable);
+    }
+
+    [Fact]
+    public async Task Reserve_AuthorTokenTypeAndScopeRules()
+    {
+        var (author, other) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Rules");
+
+        // Another author cannot even see the Draft: 404; an old token: 409; outside the class scope: 404; another type: 422.
+        await AssertProblemAsync(await ReserveRawAsync(other, draft, Version(draft, 1)), HttpStatusCode.NotFound, ContentErrorCodes.VersionNotFound);
+        await AssertProblemAsync(await SendAsync(author, $"{VersionPath(draft, Version(draft, 1))}/upload", new ContentVersionActionRequest("1")),
+            HttpStatusCode.Conflict, ContentErrorCodes.VersionConflict);
+        var outsider = await AdminAsync(Class9);
+        await AssertProblemAsync(await ReserveRawAsync(outsider, draft, Version(draft, 1)), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        await AssertProblemAsync(await RefreshRawAsync(outsider, draft), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        var note = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, Items, author,
+            new CreateTextNoteRequest("Topic", Anchors(Class6).Topic, [new(DefaultLanguage, "A note", "Body")])), HttpStatusCode.Created);
+        await AssertProblemAsync(await ReserveRawAsync(author, note, Version(note, 1)), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.WrongContentType);
+
+        // Without content.author: writes are refused before the handler; reads (refresh) need any content permission.
+        ResetPermissions();
+        GrantAcademicAdmin(Permissions.ContentReview);
+        await AssertProblemAsync(await ReserveRawAsync(author, draft, Version(draft, 1)), HttpStatusCode.Forbidden, "auth.forbidden");
+        await AssertProblemAsync(await RefreshRawAsync(author, draft), HttpStatusCode.NotFound, ContentErrorCodes.VideoNotFound);
+        ResetPermissions();
+        await AssertProblemAsync(await RefreshRawAsync(author, draft), HttpStatusCode.Forbidden, "auth.forbidden");
+
+        Assert.Equal("0", _api.Db.Single($"SELECT count(*) FROM content.videos WHERE item_id = '{draft.Item.Id}'"));
+    }
+
+    [Fact]
+    public async Task Reserve_ConcurrentRequests_OneWins_AStaleReservationIsAbandoned_AndANewUploadReplacesTheLink()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Concurrent");
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => ReserveRawAsync(author, draft, Version(draft, 1))));
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.All(responses.Where(response => response.StatusCode != HttpStatusCode.OK),
+            response => Assert.Equal(HttpStatusCode.Conflict, response.StatusCode));
+        foreach (var response in responses)
+        {
+            response.Dispose();
+        }
+
+        Assert.Equal("1", _api.Db.Single($"SELECT count(*) FROM content.version_videos WHERE version_id = '{Version(draft, 1).Id}'"));
+        var first = Version(await GetAsync(author, draft.Item.Id), 1).Video!.Id;
+
+        // A reservation that never came back (older than the grace period) does not block the next request: abandoned.
+        var stale = Guid.NewGuid();
+        _api.Db.Execute(
+            "INSERT INTO content.videos (id, item_id, version_id, class_id, status, max_bytes, max_duration_seconds, created_by, created_at, status_changed_at) " +
+            $"VALUES ('{stale}', '{draft.Item.Id}', '{Version(draft, 1).Id}', '{Class6}', 'Reserved', 1048576, 900, '{author.UserId}', now() - interval '10 minutes', now() - interval '10 minutes')");
+        var current = await GetAsync(author, draft.Item.Id);
+        var second = await ReadAsync<ContentVideoUploadResponse>(await ReserveRawAsync(author, current, Version(current, 1)));
+        Assert.Equal("Abandoned|NotAttached", _api.Db.Single($"SELECT status || '|' || failure_code FROM content.videos WHERE id = '{stale}'"));
+
+        // The new video replaced the link; the earlier one is kept (for the provider clean-up), unlinked.
+        Assert.Equal(second.Video.Id, Version(await GetAsync(author, draft.Item.Id), 1).Video!.Id);
+        Assert.Equal("AwaitingUpload", _api.Db.Single($"SELECT status FROM content.videos WHERE id = '{first}'"));
+        Assert.Equal(first.ToString(), AuditOf(Version(draft, 1).Id, "content.video_upload_reserved", "changes->>'replacedVideoId'", latest: true));
+    }
+
+    [Fact]
+    public async Task ProviderFailures_FailClosed_AndLeaveNoAttachedVideo()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Unavailable");
+        factory.Provider.Unavailable = true;
+        try
+        {
+            await AssertProblemAsync(await ReserveRawAsync(author, draft, Version(draft, 1)), HttpStatusCode.ServiceUnavailable, ContentErrorCodes.VideoProviderUnavailable);
+            Assert.Equal("Abandoned|NotAttached|", _api.Db.Single(
+                $"SELECT status || '|' || failure_code || '|' || coalesce(provider_video_id, '') FROM content.videos WHERE item_id = '{draft.Item.Id}'"));
+            Assert.Null(Version(await GetAsync(author, draft.Item.Id), 1).Video);
+        }
+        finally
+        {
+            factory.Provider.Unavailable = false;
+        }
+
+        // A video the provider has lost is failed on refresh, and refresh while the provider is down is 503.
+        var reserved = await ReserveAsync(author, draft.Item.Id);
+        factory.Provider.Unavailable = true;
+        try
+        {
+            await AssertProblemAsync(await RefreshRawAsync(author, draft), HttpStatusCode.ServiceUnavailable, ContentErrorCodes.VideoProviderUnavailable);
+        }
+        finally
+        {
+            factory.Provider.Unavailable = false;
+        }
+
+        factory.Provider.Report(reserved.Video.Id, VideoProviderState.Missing);
+        Assert.Equal(("Failed", "Missing"), Pair(await RefreshAsync(author, draft)));
+        await AssertProblemAsync(await ActRawAsync(author, await GetAsync(author, draft.Item.Id), null, "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+    }
+
+    [Fact]
+    public async Task Limits_TooLargeAndTooLong_FailTheVideo()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var large = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Too large");
+        var reserved = await ReserveAsync(author, large.Item.Id);
+        using (var upload = await UploadAsync(author, reserved.UploadUrl, (int)VideoApiFactory.MaxBytes + 10))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, upload.StatusCode);
+        }
+
+        Assert.Equal(("Failed", "TooLarge"), Pair(await RefreshAsync(author, large)));
+
+        var longer = await CreateAsync(author, "Subtopic", Anchors(Class6).Subtopic, "Too long");
+        var second = await ReserveAsync(author, longer.Item.Id);
+        factory.Provider.Report(second.Video.Id, VideoProviderState.Ready, 1_000, VideoApiFactory.MaxDurationSeconds + 1);
+        Assert.Equal(("Failed", "TooLong"), Pair(await RefreshAsync(author, longer)));
+        await AssertProblemAsync(await ActRawAsync(author, await GetAsync(author, longer.Item.Id), null, "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+    }
+
+    [Fact]
+    public async Task NewVersion_CarriesTheReadyVideo_RemoveUnlinksIt_AndRestoreNeedsNothingNew()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var published = await PublishedVideoAsync(author, reviewer, Anchors(Class6).Topic, "Versioned");
+        var video = Version(published, 1).Video!.Id;
+
+        var withDraft = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{published.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(published, 1).Id, published.Item.Version)), HttpStatusCode.Created);
+        Assert.Equal((video, "Ready"), (Version(withDraft, 2).Video!.Id, Version(withDraft, 2).Video!.Status));
+
+        // Saving the title keeps the video; removing it unlinks it (audited) and the Draft cannot be submitted.
+        var saved = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Put, $"{Videos}/{published.Item.Id}/versions/{Version(withDraft, 2).Id}", author,
+            new SaveVideoDraftRequest(Version(withDraft, 2).Version, [new(DefaultLanguage, "Versioned, second", "New description")])));
+        Assert.Equal(video, Version(saved, 2).Video!.Id);
+        using (var removed = await _api.SendAsync(HttpMethod.Delete, $"{VersionPath(saved, Version(saved, 2))}/video", author))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        }
+
+        var unlinked = await GetAsync(author, published.Item.Id);
+        Assert.Null(Version(unlinked, 2).Video);
+        Assert.Equal(video, Version(unlinked, 1).Video!.Id);
+        Assert.Equal(video.ToString(), AuditOf(Version(withDraft, 2).Id, "content.video_removed", "changes->>'videoId'"));
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Delete, $"{VersionPath(saved, Version(saved, 2))}/video", author),
+            HttpStatusCode.NotFound, ContentErrorCodes.VideoNotFound);
+        await AssertProblemAsync(await ActRawAsync(author, unlinked, Version(unlinked, 2), "submit"), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoNotReady);
+    }
+
+    // ---------------------------------------------------------------- database rules
+
+    [Fact]
+    public async Task Database_RefusesSubmitWithoutAReadyVideo_AndKeepsReservationsAndLinksConsistent()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Database");
+        var versionId = Version(draft, 1).Id;
+        var reserved = await ReserveAsync(author, draft.Item.Id);
+        var language = DefaultLanguage;
+
+        var submit = $"UPDATE content.versions SET state = 'Submitted', submitted_at = now(), required_language_code = '{language}' WHERE id = '{versionId}'";
+        Assert.Contains("ready video", Refused(submit).MessageText, StringComparison.Ordinal);
+
+        // Status changes only along the machine; rows are never deleted; the provider id is written once.
+        Assert.Equal("23514", Refused($"UPDATE content.videos SET status = 'Reserved', provider_video_id = NULL WHERE id = '{reserved.Video.Id}'").SqlState);
+        Assert.Equal("23514", Refused($"UPDATE content.videos SET provider_video_id = 'other' WHERE id = '{reserved.Video.Id}'").SqlState);
+        Assert.Equal("23514", Refused($"UPDATE content.videos SET max_bytes = 5 WHERE id = '{reserved.Video.Id}'").SqlState);
+        Assert.Equal("23514", Refused($"DELETE FROM content.videos WHERE id = '{reserved.Video.Id}'").SqlState);
+        Assert.Equal("23514", Refused("TRUNCATE content.version_videos").SqlState);
+
+        // A reservation belongs to a Draft of a Video item in its class.
+        var note = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, Items, author,
+            new CreateTextNoteRequest("Topic", Anchors(Class6).Topic, [new(language, "A note", "Body")])), HttpStatusCode.Created);
+        Assert.Contains("Draft of an Active Video item", Refused(
+            "INSERT INTO content.videos (id, item_id, version_id, class_id, status, max_bytes, max_duration_seconds, created_by, created_at, status_changed_at) " +
+            $"VALUES ('{Guid.NewGuid()}', '{note.Item.Id}', '{Version(note, 1).Id}', '{Class6}', 'Reserved', 1048576, 900, '{author.UserId}', now(), now())").MessageText, StringComparison.Ordinal);
+
+        // A link needs a video of the same item that is not finished badly.
+        var otherDraft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Other item");
+        var otherVideo = await ReserveAsync(author, otherDraft.Item.Id);
+        Assert.Contains("belongs to its item", Refused(
+            $"UPDATE content.version_videos SET video_id = '{otherVideo.Video.Id}' WHERE version_id = '{versionId}'").MessageText, StringComparison.Ordinal);
+
+        // The status function: idempotent, limits enforced, final statuses never change.
+        Assert.Equal("AwaitingUpload|Processing|", Record(reserved.Video.Id, "Processing", size: 100));
+        Assert.Equal("Processing|Processing|", Record(reserved.Video.Id, "Processing", size: 100));
+        Assert.Equal("Processing|Ready|", Record(reserved.Video.Id, "Ready", size: 100, duration: 60));
+        Assert.Equal("Ready|Ready|", Record(reserved.Video.Id, "Failed", failure: "ProviderError"));
+        Assert.Equal("Ready", _api.Db.Single($"SELECT status FROM content.videos WHERE id = '{reserved.Video.Id}'"));
+
+        // Now the database accepts the submit (the API would do the same).
+        _api.Db.Execute(submit);
+        Assert.Contains("only while it is a Draft", Refused($"DELETE FROM content.version_videos WHERE version_id = '{versionId}'").MessageText, StringComparison.Ordinal);
+        Assert.Contains("only while it is a Draft", Refused(
+            $"INSERT INTO content.version_videos (version_id, video_id, linked_at) VALUES ('{versionId}', '{reserved.Video.Id}', now())").MessageText.Replace("\n", " ", StringComparison.Ordinal), StringComparison.Ordinal);
+    }
+
+    // ---------------------------------------------------------------- Students
+
+    [Fact]
+    public async Task Students_NeverSeeAVideoLesson()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var published = await PublishedVideoAsync(author, reviewer, Anchors(Class6).Topic, "Published video");
+        var student = await StudentAsync(Class6);
+        factory.Entitlements.Grant(student.UserId, Class6);
+
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"/api/v1/me/content/items/{published.Item.Id}", student),
+            HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+
+        // And no staff video endpoint is open to a Student.
+        await AssertProblemAsync(await RefreshRawAsync(student, published), HttpStatusCode.Forbidden, "auth.forbidden");
+        await AssertProblemAsync(await PreviewRawAsync(student, published), HttpStatusCode.Forbidden, "auth.forbidden");
+    }
+
+    // ---------------------------------------------------------------- the endpoints
+
+    [Fact]
+    public async Task Endpoints_AreExactlyTheVideoRoutes_RefuseAStudent_AndWritesNeedTheCsrfToken()
+    {
+        var mapped = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Select(endpoint => (endpoint, template: endpoint.RoutePattern.RawText!.TrimStart('/')))
+            .Where(entry => entry.template.StartsWith("api/v{version:apiVersion}/content/video", StringComparison.Ordinal))
+            .SelectMany(entry => (entry.endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? []).Select(method => $"{method} {entry.template}"))
+            .Order(StringComparer.Ordinal);
+        const string Route = "api/v{version:apiVersion}/content/";
+        Assert.Equal(
+            new[]
+            {
+                $"DELETE {Route}videos/{{itemId:guid}}/versions/{{versionId:guid}}/video",
+                $"POST {Route}video-uploads/fake/{{token:length(64)}}",
+                $"POST {Route}videos",
+                $"POST {Route}videos/{{itemId:guid}}/versions/{{versionId:guid}}/preview",
+                $"POST {Route}videos/{{itemId:guid}}/versions/{{versionId:guid}}/refresh",
+                $"POST {Route}videos/{{itemId:guid}}/versions/{{versionId:guid}}/upload",
+                $"PUT {Route}videos/{{itemId:guid}}/versions/{{versionId:guid}}",
+            }.Order(StringComparer.Ordinal),
+            mapped);
+
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Endpoints");
+        var reserved = await ReserveAsync(author, draft.Item.Id);
+        var path = VersionPath(draft, Version(draft, 1));
+        var student = await StudentAsync(Class6);
+        var calls = new (HttpMethod Method, string Path, HttpContent? Body)[]
+        {
+            (HttpMethod.Post, Videos, JsonContent.Create(new CreateVideoRequest("Topic", Anchors(Class6).Topic, [new(DefaultLanguage, "T", "D")]))),
+            (HttpMethod.Put, path, JsonContent.Create(new SaveVideoDraftRequest(Version(draft, 1).Version, [new(DefaultLanguage, "T", "D")]))),
+            (HttpMethod.Post, $"{path}/upload", JsonContent.Create(new ContentVersionActionRequest(Version(draft, 1).Version))),
+            (HttpMethod.Post, $"{path}/refresh", null),
+            (HttpMethod.Post, $"{path}/preview", null),
+            (HttpMethod.Delete, $"{path}/video", null),
+            (HttpMethod.Post, reserved.UploadUrl, ContentAssetTestKit.Form(ContentAssetTestKit.Pdf(64), "lesson.mp4")),
+        };
+        var before = _api.Db.Single($"SELECT count(*) || '|' || string_agg(status, ',' ORDER BY id) FROM content.videos WHERE item_id = '{draft.Item.Id}'");
+        foreach (var (method, target, body) in calls)
+        {
+            // A Student: 403 before anything runs.
+            await AssertProblemAsync(await ContentAssetTestKit.SendAsync(factory, method, target, student, body), HttpStatusCode.Forbidden, "auth.forbidden");
+        }
+
+        foreach (var (method, target, _) in calls.Where(call => call.Method != HttpMethod.Get))
+        {
+            // The author without the CSRF token: refused before anything runs.
+            using var client = factory.CreateClient();
+            using var request = new HttpRequestMessage(method, target);
+            request.Headers.Add("Origin", TestFrontend.Origin);
+            request.Headers.Add("Cookie", author.Cookie);
+            await AssertProblemAsync(await client.SendAsync(request), HttpStatusCode.Forbidden, "auth.csrf_invalid");
+        }
+
+        Assert.Equal(before, _api.Db.Single($"SELECT count(*) || '|' || string_agg(status, ',' ORDER BY id) FROM content.videos WHERE item_id = '{draft.Item.Id}'"));
+        Assert.Equal("AwaitingUpload", (await RefreshAsync(author, draft)).Status);
+    }
+
+    // ---------------------------------------------------------------- the fake upload token (review L1)
+
+    [Fact]
+    public async Task FakeUploadToken_NeverReachesTheLogsOrAnErrorResponse()
+    {
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Token stays secret");
+        var reserved = await ReserveAsync(author, draft.Item.Id);
+        var token = reserved.UploadUrl[(reserved.UploadUrl.LastIndexOf('/') + 1)..];
+        Assert.Equal(64, token.Length);
+        var unknown = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        var unknownUrl = reserved.UploadUrl[..^token.Length] + unknown;
+        const string Redacted = "/api/v1/content/video-uploads/fake/redacted-token";
+
+        // Without the CSRF token: refused (and logged) by the CSRF check.
+        using (var client = factory.CreateClient())
+        using (var request = new HttpRequestMessage(HttpMethod.Post, reserved.UploadUrl))
+        {
+            request.Headers.Add("Origin", TestFrontend.Origin);
+            request.Headers.Add("Cookie", author.Cookie);
+            request.Content = ContentAssetTestKit.Form(ContentAssetTestKit.Pdf(64), "lesson.mp4");
+            using var refused = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.DoesNotContain(token, await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        // An unknown token: a ProblemDetails whose instance is the redacted path.
+        using (var missing = await UploadAsync(author, unknownUrl, 64))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+            var body = await missing.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(unknown, body, StringComparison.Ordinal);
+            using var problem = System.Text.Json.JsonDocument.Parse(body);
+            Assert.Equal(Redacted, problem.RootElement.GetProperty("instance").GetString());
+        }
+
+        // The real upload still works (routing captured the token before the path was redacted); a second use is refused.
+        using (var upload = await UploadAsync(author, reserved.UploadUrl, 2_048))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, upload.StatusCode);
+        }
+
+        using (var again = await UploadAsync(author, reserved.UploadUrl, 2_048))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+            Assert.DoesNotContain(token, await again.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        // No log event carries either token, and the request log still records each request, with the redacted path.
+        var logs = factory.Logs.All;
+        var leaked = logs.Where(entry => entry.Contains(token, StringComparison.Ordinal) || entry.Contains(unknown, StringComparison.Ordinal)).ToArray();
+        Assert.True(leaked.Length == 0, string.Join(Environment.NewLine, leaked));
+        Assert.True(logs.Count(entry => entry.Contains($"RequestPath=\"{Redacted}\"", StringComparison.Ordinal)) >= 4, string.Join(Environment.NewLine, logs));
+        Assert.Contains(logs, entry => entry.Contains(Redacted, StringComparison.Ordinal) && entry.Contains("anti-forgery", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Ready", (await RefreshAsync(author, draft)).Status);
+    }
+
+    [Fact]
+    public async Task FakeUploadToken_UnhandledException_NeverReachesTheLogsOrTheErrorResponse()
+    {
+        // The exception handler clears the endpoint and route values before GlobalExceptionHandler logs (review F1).
+        var (author, _) = await TwoAdminsAsync(Class6);
+        var draft = await CreateAsync(author, "Topic", Anchors(Class6).Topic, "Token stays secret on errors");
+        var reserved = await ReserveAsync(author, draft.Item.Id);
+        var token = reserved.UploadUrl[(reserved.UploadUrl.LastIndexOf('/') + 1)..];
+        Assert.Equal(64, token.Length);
+        const string Redacted = "/api/v1/content/video-uploads/fake/redacted-token";
+
+        // A browser request (Origin and CSRF token) that passes every check, then fails in the action.
+        using (var client = factory.CreateBrowserClient())
+        using (var request = new HttpRequestMessage(HttpMethod.Post, reserved.UploadUrl))
+        {
+            request.Headers.Add("Cookie", author.Cookie);
+            request.Headers.Add(FailingFakeUploadFilter.Header, "1");
+            request.Content = ContentAssetTestKit.Form(ContentAssetTestKit.Pdf(2_048), "lesson.mp4");
+            using var failed = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+            var body = await failed.Content.ReadAsStringAsync();
+            Assert.DoesNotContain(token, body, StringComparison.Ordinal);
+            using var problem = System.Text.Json.JsonDocument.Parse(body);
+            Assert.Equal(Redacted, problem.RootElement.GetProperty("instance").GetString());
+        }
+
+        // The action received the real token (routing captured it before the path was redacted).
+        Assert.Contains(token, factory.FailingUploads.Tokens);
+
+        // No log event of the failed request carries the token: the exception handler's error event, with its RequestPath,
+        // and the request log both read the redacted path.
+        var logs = factory.Logs.All;
+        var leaked = logs.Where(entry => entry.Contains(token, StringComparison.Ordinal)).ToArray();
+        Assert.True(leaked.Length == 0, string.Join(Environment.NewLine, leaked));
+        Assert.Contains(logs, entry => entry.StartsWith("Unhandled exception for", StringComparison.Ordinal)
+                                       && entry.Contains($"RequestPath=\"{Redacted}\"", StringComparison.Ordinal)
+                                       && entry.Contains("Test failure in the fake upload action.", StringComparison.Ordinal));
+
+        // The failed request never reached the upload: the token still works once.
+        using (var upload = await UploadAsync(author, reserved.UploadUrl, 2_048))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, upload.StatusCode);
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private async Task<(TestSessions.SignedIn Author, TestSessions.SignedIn Reviewer)> TwoAdminsAsync(params Guid[] classes)
+    {
+        ResetPermissions();
+        GrantAcademicAdmin(Permissions.ContentAuthor, Permissions.ContentReview, Permissions.ContentWithdraw);
+        return (await AdminAsync(classes), await AdminAsync(classes));
+    }
+
+    private async Task<TestSessions.SignedIn> AdminAsync(params Guid[] classes)
+    {
+        var admin = await TestSessions.CreateAsync(factory, SystemRoles.AcademicAdmin);
+        var granter = await TestSessions.CreateAsync(factory);
+        TestClassAccess.Assign(_api.Db, admin, granter.UserId, classes);
+        return admin;
+    }
+
+    private async Task<TestSessions.SignedIn> StudentAsync(params Guid[] classes)
+    {
+        var approver = await TestSessions.CreateAsync(factory);
+        var student = await TestSessions.CreateAsync(factory, SystemRoles.Student);
+        TestClassAccess.ConfirmEmail(_api.Db, student.UserId);
+        TestClassAccess.Approve(_api.Db, student.UserId, approver.UserId, classes);
+        return student;
+    }
+
+    private void ResetPermissions() =>
+        _api.Db.Execute($"DELETE FROM identity.role_permissions WHERE role_id = '{SystemRoles.AcademicAdminId}'");
+
+    private void GrantAcademicAdmin(params string[] codes)
+    {
+        foreach (var code in codes)
+        {
+            _api.Db.Execute(
+                "INSERT INTO identity.role_permissions (role_id, permission_id) " +
+                $"VALUES ('{SystemRoles.AcademicAdminId}', '{Permissions.Catalog.Single(entry => entry.Code == code).Id}') ON CONFLICT DO NOTHING");
+        }
+    }
+
+    private (Guid Subject, Guid Chapter, Guid Topic, Guid Subtopic) Anchors(Guid classId)
+    {
+        var subject = _api.InsertSubject(classId, $"L3V{Random.Shared.Next(10000, 99999)}");
+        var chapter = _api.InsertChild("chapters", "subject_id", subject);
+        var topic = _api.InsertChild("topics", "chapter_id", chapter);
+        var subtopic = _api.InsertChild("subtopics", "topic_id", topic);
+        // Published, so their content can be published too.
+        foreach (var (table, id) in new[] { ("subjects", subject), ("chapters", chapter), ("topics", topic), ("subtopics", subtopic) })
+        {
+            _api.Db.Execute($"UPDATE academic.{table} SET status = 'Published', published_at = now(), first_published_at = now() WHERE id = '{id}'");
+        }
+
+        return (subject, chapter, topic, subtopic);
+    }
+
+    private Task<HttpResponseMessage> CreateRawAsync(TestSessions.SignedIn caller, string anchorKind, Guid anchor, string title) =>
+        _api.SendAsync(HttpMethod.Post, Videos, caller, new CreateVideoRequest(anchorKind, anchor, [new(DefaultLanguage, title, "What the lesson covers.")]));
+
+    private async Task<ContentItemDetailResponse> CreateAsync(TestSessions.SignedIn caller, string anchorKind, Guid anchor, string title) =>
+        await ReadAsync<ContentItemDetailResponse>(await CreateRawAsync(caller, anchorKind, anchor, title), HttpStatusCode.Created);
+
+    private static string VersionPath(ContentItemDetailResponse item, ContentVersionResponse version) => $"{Videos}/{item.Item.Id}/versions/{version.Id}";
+
+    private Task<HttpResponseMessage> SendAsync(TestSessions.SignedIn caller, string path, object? body = null) =>
+        _api.SendAsync(HttpMethod.Post, path, caller, body);
+
+    private Task<HttpResponseMessage> ReserveRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item, ContentVersionResponse version) =>
+        SendAsync(caller, $"{VersionPath(item, version)}/upload", new ContentVersionActionRequest(version.Version));
+
+    /// <summary>Reserves an upload for the item's (fresh) first version.</summary>
+    private async Task<ContentVideoUploadResponse> ReserveAsync(TestSessions.SignedIn author, Guid itemId)
+    {
+        var current = await GetAsync(author, itemId);
+        return await ReadAsync<ContentVideoUploadResponse>(await ReserveRawAsync(author, current, Version(current, 1)));
+    }
+
+    private Task<HttpResponseMessage> RefreshRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item) =>
+        SendAsync(caller, $"{VersionPath(item, Version(item, 1))}/refresh");
+
+    private async Task<ContentVideoResponse> RefreshAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item) =>
+        await ReadAsync<ContentVideoResponse>(await RefreshRawAsync(caller, item));
+
+    private Task<HttpResponseMessage> PreviewRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item) =>
+        SendAsync(caller, $"{VersionPath(item, Version(item, 1))}/preview");
+
+    private Task<HttpResponseMessage> UploadAsync(TestSessions.SignedIn caller, string uploadUrl, int size) =>
+        ContentAssetTestKit.UploadAsync(factory, uploadUrl, caller, ContentAssetTestKit.Pdf(size), "lesson.mp4");
+
+    private async Task<ContentItemDetailResponse> PublishedVideoAsync(TestSessions.SignedIn author, TestSessions.SignedIn reviewer, Guid topic, string title)
+    {
+        var draft = await CreateAsync(author, "Topic", topic, title);
+        var reserved = await ReserveAsync(author, draft.Item.Id);
+        using (var upload = await UploadAsync(author, reserved.UploadUrl, 2_048))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, upload.StatusCode);
+        }
+
+        Assert.Equal("Ready", (await RefreshAsync(author, draft)).Status);
+        return await ActAsync(reviewer, await ActAsync(author, await GetAsync(author, draft.Item.Id), null, "submit"), null, "approve-and-publish");
+    }
+
+    private Task<HttpResponseMessage> ActRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item, ContentVersionResponse? version, string operation)
+    {
+        var target = item.Versions.Single(candidate => candidate.Id == (version ?? Version(item, 1)).Id);
+        return SendAsync(caller, $"{Items}/{item.Item.Id}/versions/{target.Id}/{operation}", new ContentVersionActionRequest(target.Version));
+    }
+
+    private async Task<ContentItemDetailResponse> ActAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item, ContentVersionResponse? version, string operation) =>
+        await ReadAsync<ContentItemDetailResponse>(await ActRawAsync(caller, item, version, operation));
+
+    private async Task<ContentItemDetailResponse> GetAsync(TestSessions.SignedIn caller, Guid itemId) =>
+        await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Get, $"{Items}/{itemId}", caller));
+
+    private static ContentVersionResponse Version(ContentItemDetailResponse item, int number) => item.Versions.Single(version => version.Number == number);
+
+    private static (string Status, string? Failure) Pair(ContentVideoResponse video) => (video.Status, video.FailureCode);
+
+    private string Audit(Guid entityId, string column) =>
+        _api.Db.Single($"SELECT {column} FROM audit.audit_logs WHERE entity_id = '{entityId}' ORDER BY occurred_at LIMIT 1");
+
+    private string AuditOf(Guid versionId, string action, string expression, bool latest = false) =>
+        _api.Db.Single($"SELECT {expression} FROM audit.audit_logs WHERE entity_id = '{versionId}' AND action = '{action}' ORDER BY occurred_at {(latest ? "DESC" : "ASC")} LIMIT 1");
+
+    private string Record(Guid videoId, string status, long? size = null, int? duration = null, string? failure = null) =>
+        _api.Db.Single(
+            "SELECT previous_status || '|' || current_status || '|' || coalesce(failure_code, '') FROM content.record_video_status(" +
+            $"'{videoId}', '{status}', NULL, NULL, {(size is null ? "NULL" : size)}, {(duration is null ? "NULL" : duration)}, " +
+            $"{(failure is null ? "NULL" : $"'{failure}'")}, now())");
+
+    /// <summary>The refusal of a statement (run as the superuser, outside the API).</summary>
+    private PostgresException Refused(string sql) => Assert.Throws<PostgresException>(() => _api.Db.Execute(sql));
+}

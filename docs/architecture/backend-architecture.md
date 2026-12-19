@@ -1459,8 +1459,9 @@ anything it refuses (with "nothing was changed" and each finding listed) when:
 - PUBLIC has a privilege on an application schema (other than `USAGE` on `public`), table or column, or `CREATE` on
   schema `public` or the database;
 - any `SECURITY DEFINER` function exists outside `pg_catalog` and `information_schema` (since OB-61 part 5: any
-  other than the eleven approved object tracking functions, each of which must be owned by `lp_schema_owner`, hardened
-  and not executable by PUBLIC; §8.1.16).
+  other than the approved definer functions: the eleven object tracking functions and, since L3.1,
+  `content.record_video_status` (proposed; the Worker gets no EXECUTE on it until the L3.2 status job). Each must be
+  owned by `lp_schema_owner`, hardened and not executable by PUBLIC; §8.1.16).
 
 After granting it re-runs the checks and verifies every proposed privilege. A second run changes nothing.
 

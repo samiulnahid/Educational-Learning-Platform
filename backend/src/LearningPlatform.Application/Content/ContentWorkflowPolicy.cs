@@ -77,6 +77,9 @@ public static class ContentWorkflowPolicy
         _ => AcademicNodeKind.Subtopic,
     };
 
+    /// <summary>L3.1, owner decision D2: a video belongs to a Topic or a Subtopic only (the database checks the same).</summary>
+    public static bool AllowsVideo(ContentAnchorKind anchor) => anchor is ContentAnchorKind.Topic or ContentAnchorKind.Subtopic;
+
     public static bool TryParseAnchorKind(string? value, out ContentAnchorKind kind) =>
         ExactName(value, out kind);
 

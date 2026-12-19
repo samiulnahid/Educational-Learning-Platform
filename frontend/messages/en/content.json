@@ -56,7 +56,10 @@
     "newCqTitle": "New CQ (creative question)",
     "newCqHelp": "Write the stimulus and every sub-question in the platform default language (required to submit) and, if you like, in the other content language. Give each sub-question its marks and a model answer. The CQ starts as your Draft.",
     "kindFilter": "Kind of lesson",
-    "allKinds": "All items"
+    "allKinds": "All items",
+    "newVideo": "New video",
+    "newVideoTitle": "New video lesson",
+    "newVideoHelp": "Write the title and a short description in each language (the platform default language is required). After creating the draft, upload the video on its page. Videos belong to topics and subtopics only."
   },
   "list": {
     "untitled": "Untitled",
@@ -73,7 +76,8 @@
     "archiveHelp": "Archiving is final. It is possible only when the item has no draft, no submitted version and no published version.",
     "versionsHeading": "Versions",
     "questionDescription": "An MCQ question anchored to a {kind}. Its versions, review decisions and actions.",
-    "cqDescription": "A CQ (creative question) anchored to a {kind}. Its versions, review decisions and actions."
+    "cqDescription": "A CQ (creative question) anchored to a {kind}. Its versions, review decisions and actions.",
+    "videoDescription": "A video lesson of this {kind}. It is submitted, approved and published only once its video has finished processing."
   },
   "preview": {
     "title": "Free preview for students",
@@ -178,7 +182,9 @@
     "conflict": "This version was changed elsewhere after you started editing, so your changes were not saved. Saving again will not help: cancel, then open the editor again to load the latest content.",
     "leftDraft": "This version is no longer a draft: it was submitted or archived elsewhere after you started editing. The text you were editing was not saved, and this version can no longer be edited.",
     "kind": "Kind of lesson",
-    "kindHelp": "Students see the lessons of an academic item grouped by kind. A change of kind is reviewed and published with this version."
+    "kindHelp": "Students see the lessons of an academic item grouped by kind. A change of kind is reviewed and published with this version.",
+    "description": "Description",
+    "descriptionHelp": "What the video covers (Markdown). Shown with the video."
   },
   "validation": {
     "titleRequired": "Enter a title.",
@@ -256,12 +262,18 @@
     "content_item_wrong_content_type": "This action does not apply to this kind of content item.",
     "content_cq_question_incomplete": "This CQ cannot be submitted yet: it needs 1–10 sub-questions, each with marks from 1 to 20 and a prompt and a model answer in the platform default language.",
     "content_order_conflict": "The order was changed by someone else, or a lesson was added, published or removed. Reload the list and try again.",
-    "content_order_items_mismatch": "The new order must contain every lesson of this academic item exactly once. Reload the list and try again."
+    "content_order_items_mismatch": "The new order must contain every lesson of this academic item exactly once. Reload the list and try again.",
+    "content_video_anchor_not_allowed": "A video can be added only to a topic or a subtopic.",
+    "content_video_not_found": "This version has no video.",
+    "content_video_not_ready": "The video has not finished processing yet. It can be submitted, approved or published only when it is ready.",
+    "content_video_upload_in_progress": "Another upload is being prepared for this version. Try again in a moment.",
+    "content_video_provider_unavailable": "The video service is not available. Try again later."
   },
   "contentTypes": {
     "TextNote": "Note",
     "McqQuestion": "MCQ question",
-    "CqQuestion": "CQ"
+    "CqQuestion": "CQ",
+    "Video": "Video"
   },
   "difficulties": {
     "Easy": "Easy",
@@ -378,5 +390,51 @@
     "help": "The published version as a student with access to this class reads it. Students with a subscription also see its files; a free preview never opens them.",
     "nothing": "Nothing is published, so students see nothing of this item.",
     "files": "Files (subscribers only)"
+  },
+  "video": {
+    "heading": "Video",
+    "none": "No video yet.",
+    "status": "Status",
+    "statuses": {
+      "Reserved": "Preparing the upload",
+      "AwaitingUpload": "Waiting for the upload",
+      "Processing": "Processing",
+      "Ready": "Ready",
+      "Failed": "Failed",
+      "Abandoned": "Not used"
+    },
+    "failures": {
+      "ProviderError": "the video service could not process the file",
+      "TooLarge": "the file is larger than allowed",
+      "TooLong": "the video is longer than allowed",
+      "Missing": "the upload did not arrive in time",
+      "NotAttached": "the upload was not used"
+    },
+    "size": "Size: {size}",
+    "duration": "Duration: {duration}",
+    "uploadExpires": "Upload before {date}",
+    "limits": "Limits: up to {size} and {duration}",
+    "notReadyHelp": "The lesson can be submitted once the video is ready.",
+    "refresh": "Check status",
+    "refreshed": "Video status: {status}",
+    "preview": "Preview video",
+    "previewPlaceholder": "Development video service: there is nothing to play. The video is ready.",
+    "previewOpen": "Open the preview",
+    "previewExpires": "The preview link expires at {date}.",
+    "remove": "Remove video",
+    "confirmRemoveTitle": "Remove the video?",
+    "confirmRemoveDescription": "The draft will have no video until you upload another one.",
+    "removed": "Video removed.",
+    "add": "Upload a video",
+    "replace": "Upload another video (replaces this one)",
+    "hint": "A video file. The platform's size and duration limits apply; the video is processed after the upload.",
+    "uploading": "Uploading {name}",
+    "uploaded": "{name} uploaded. It is being processed.",
+    "cancelled": "The upload of {name} was cancelled.",
+    "problems": {
+      "empty": "{name} is empty.",
+      "tooLarge": "{name} is larger than {max}.",
+      "unsupportedUpload": "This video service's upload is not supported yet."
+    }
   }
 }
