@@ -31,6 +31,12 @@
 -- complete_asset_object_purge, record_asset_object_failure); no privilege on any content table. PUBLIC's EXECUTE on
 -- them is revoked by the migration.
 --
+-- L3.2a B2 video status synchronization: lp_worker has EXECUTE on two more SECURITY DEFINER functions only
+-- (content.claim_video_status_checks, content.record_video_status_check), and no privilege on content.videos,
+-- content.video_status_checks or audit.audit_logs: the record function applies the status and writes its audit row
+-- itself (owner decision A4). lp_worker never gets EXECUTE on content.record_video_status (the unaudited function the
+-- API uses): the record function calls it internally as its owner.
+--
 -- FAIL CLOSED. Before changing anything the script refuses (changing nothing) when it finds any of these; nothing is
 -- revoked or repaired automatically:
 --   * lp_worker or lp_schema_owner missing; lp_worker with a privileged attribute; any membership involving lp_worker;
@@ -41,12 +47,13 @@
 --     schema hangfire;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
---   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the twelve approved functions
---     (the eleven OB-61 object tracking functions and L3.1's content.record_video_status; PUBLIC can EXECUTE functions
---     by default); one of those twelve missing, not SECURITY DEFINER, not
+--   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the fourteen approved functions
+--     (the eleven OB-61 object tracking functions, L3.1's content.record_video_status and L3.2a B2's two video status
+--     check functions; PUBLIC can EXECUTE functions by default); one of those fourteen missing, not SECURITY DEFINER, not
 --     owned by lp_schema_owner, without the exact hardened setting search_path=pg_catalog, pg_temp, or executable by
 --     PUBLIC;
---   * any function privilege of lp_worker other than EXECUTE (not grantable) on its five OB-61 functions.
+--   * any function privilege of lp_worker other than EXECUTE (not grantable) on its five OB-61 functions and its two
+--     L3.2a B2 functions (so EXECUTE on content.record_video_status is refused).
 -- After granting it runs the same checks again and verifies that every privilege below is present.
 -- It is idempotent: a second run on a correct state changes nothing.
 --
@@ -138,7 +145,8 @@ LANGUAGE sql IMMUTABLE AS $expected$
         ('notification', 'outbox_messages', 'status_changed_at', 'UPDATE')
 $expected$;
 
--- OB-61: the only SECURITY DEFINER functions allowed (the same list in the API script), and the ones lp_worker executes.
+-- OB-61, L3.1 and L3.2a B2: the only SECURITY DEFINER functions allowed (the same list in the API script), and the ones
+-- lp_worker executes.
 CREATE FUNCTION pg_temp.lp_worker_definer_functions() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $definers$
     VALUES ('content.reserve_asset_object(text, interval)'),
            ('content.version_assets_attach_object()'),
@@ -151,8 +159,11 @@ CREATE FUNCTION pg_temp.lp_worker_definer_functions() RETURNS TABLE (signature t
            ('content.complete_asset_object_delete(text, uuid)'),
            ('content.complete_asset_object_purge(text, uuid)'),
            ('content.record_asset_object_failure(text, uuid, text)'),
-           -- L3.1: approved, but the Worker gets EXECUTE on it only with the L3.2 job that records provider status.
-           ('content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone)')
+           -- L3.1: the API's status function. Never executable by the Worker (L3.2a B2 calls it internally, A4).
+           ('content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone)'),
+           -- L3.2a B2: the Worker's video status checks (claim, then the audited and fenced record).
+           ('content.claim_video_status_checks(integer)'),
+           ('content.record_video_status_check(uuid, uuid, text, bigint, integer, text, timestamp with time zone, text, text)')
 $definers$;
 
 CREATE FUNCTION pg_temp.lp_worker_executes() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $executes$
@@ -160,7 +171,9 @@ CREATE FUNCTION pg_temp.lp_worker_executes() RETURNS TABLE (signature text) LANG
            ('content.claim_asset_objects(integer)'),
            ('content.complete_asset_object_delete(text, uuid)'),
            ('content.complete_asset_object_purge(text, uuid)'),
-           ('content.record_asset_object_failure(text, uuid, text)')
+           ('content.record_asset_object_failure(text, uuid, text)'),
+           ('content.claim_video_status_checks(integer)'),
+           ('content.record_video_status_check(uuid, uuid, text, bigint, integer, text, timestamp with time zone, text, text)')
 $executes$;
 
 -- Every deviation from the proposed model, one line each (empty when the state is correct). With complete = false the
@@ -265,7 +278,7 @@ CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF tex
                                                  WHERE e.schema_name = ca.nspname AND e.table_name = ca.relname
                                                    AND e.column_name = ca.attname AND e.privilege = ca.privilege_type)))
     UNION ALL
-    -- Functions: lp_worker only EXECUTE, never grantable, on its five OB-61 functions. Types, large objects and
+    -- Functions: lp_worker only EXECUTE, never grantable, on its five OB-61 and two L3.2a B2 functions. Types, large objects and
     -- foreign objects: no explicit privilege for lp_worker.
     SELECT format('function %s: lp_worker has %s%s', p.oid::regprocedure, x.privilege_type, CASE WHEN x.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
       FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) x
@@ -294,7 +307,7 @@ CREATE FUNCTION pg_temp.lp_worker_violations(complete boolean) RETURNS SETOF tex
      WHERE d.defaclrole = (SELECT oid FROM worker)
         OR (x.grantee = (SELECT oid FROM worker) AND coalesce(n.nspname, '') <> 'hangfire')
     UNION ALL
-    -- SECURITY DEFINER: only the twelve approved functions (PUBLIC may EXECUTE functions by default) ...
+    -- SECURITY DEFINER: only the fourteen approved functions (PUBLIC may EXECUTE functions by default) ...
     SELECT format('function %s is SECURITY DEFINER and not approved', p.oid::regprocedure)
       FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
      WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
@@ -362,6 +375,11 @@ GRANT USAGE ON SCHEMA platform, identity, notification, content TO lp_worker;
 GRANT EXECUTE ON FUNCTION content.quarantine_inconsistent_asset_objects(), content.claim_asset_objects(integer),
     content.complete_asset_object_delete(text, uuid), content.complete_asset_object_purge(text, uuid),
     content.record_asset_object_failure(text, uuid, text) TO lp_worker;
+
+-- L3.2a B2 video status synchronization: claim, then the audited and fenced record (no table privilege, no EXECUTE on
+-- content.record_video_status).
+GRANT EXECUTE ON FUNCTION content.claim_video_status_checks(integer),
+    content.record_video_status_check(uuid, uuid, text, bigint, integer, text, timestamp with time zone, text, text) TO lp_worker;
 
 GRANT SELECT (id, friendly_name, xml) ON platform.data_protection_keys TO lp_worker;
 GRANT SELECT (code, english_name, native_name, is_enabled, sort_order) ON platform.languages TO lp_worker;

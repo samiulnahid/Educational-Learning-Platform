@@ -144,6 +144,14 @@ public static class DependencyInjection
         services.AddSingleton(assetObjectCleanup);
         services.AddScoped<Content.Assets.Objects.CleanUpAssetObjectsHandler>();
 
+        // L3.2a B2: the video status synchronization run (the Worker's minute job, registered by the Worker only when
+        // the provider is Cloudflare Stream; its persistence and the provider come from Infrastructure). The limits are
+        // checked once at start-up.
+        var videoStatusSync = new Content.Videos.StatusSync.VideoStatusSyncSettings();
+        videoStatusSync.Validate();
+        services.AddSingleton(videoStatusSync);
+        services.AddScoped<Content.Videos.StatusSync.SyncVideoStatusesHandler>();
+
         // G1 Email Outbox, S1: the transactional outbox (no email flow uses it yet; moving the flows is slice S5).
         services.AddScoped<Notification.INotificationOutbox, Notification.NotificationOutbox>();
 

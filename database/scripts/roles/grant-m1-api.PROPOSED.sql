@@ -58,9 +58,10 @@
 --     other than the twenty-two DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
---   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the twelve approved functions
---     (the eleven OB-61 object tracking functions and L3.1's content.record_video_status; PUBLIC can EXECUTE functions
---     by default); one of those twelve missing, not SECURITY DEFINER, not
+--   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the fourteen approved functions
+--     (the eleven OB-61 object tracking functions, L3.1's content.record_video_status and L3.2a B2's two video status
+--     check functions, which only the Worker executes; PUBLIC can EXECUTE functions by default); one of those fourteen
+--     missing, not SECURITY DEFINER, not
 --     owned by lp_schema_owner, without the exact hardened setting search_path=pg_catalog, pg_temp, or executable by
 --     PUBLIC;
 --   * any function privilege of lp_api other than EXECUTE (not grantable) on its four OB-61 functions and content.record_video_status;
@@ -437,8 +438,8 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('identity', 'user_tokens', 'DELETE')             -- the two-factor secret removed
 $tables$;
 
--- OB-61 and L3.1: the only SECURITY DEFINER functions allowed (the same list in the Worker script), and the ones lp_api
--- executes.
+-- OB-61, L3.1 and L3.2a B2: the only SECURITY DEFINER functions allowed (the same list in the Worker script), and the
+-- ones lp_api executes (not the two L3.2a B2 functions: they are the Worker's).
 CREATE FUNCTION pg_temp.lp_api_definer_functions() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $definers$
     VALUES ('content.reserve_asset_object(text, interval)'),
            ('content.version_assets_attach_object()'),
@@ -451,7 +452,9 @@ CREATE FUNCTION pg_temp.lp_api_definer_functions() RETURNS TABLE (signature text
            ('content.complete_asset_object_delete(text, uuid)'),
            ('content.complete_asset_object_purge(text, uuid)'),
            ('content.record_asset_object_failure(text, uuid, text)'),
-           ('content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone)')
+           ('content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone)'),
+           ('content.claim_video_status_checks(integer)'),
+           ('content.record_video_status_check(uuid, uuid, text, bigint, integer, text, timestamp with time zone, text, text)')
 $definers$;
 
 CREATE FUNCTION pg_temp.lp_api_executes() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $executes$
@@ -613,7 +616,7 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
       CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) x
      WHERE d.defaclrole = (SELECT oid FROM api) OR x.grantee = (SELECT oid FROM api)
     UNION ALL
-    -- SECURITY DEFINER: only the twelve approved functions (PUBLIC may EXECUTE functions by default) ...
+    -- SECURITY DEFINER: only the fourteen approved functions (PUBLIC may EXECUTE functions by default) ...
     SELECT format('function %s is SECURITY DEFINER and not approved', p.oid::regprocedure)
       FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
      WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')

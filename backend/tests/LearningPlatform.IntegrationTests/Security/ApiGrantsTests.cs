@@ -826,6 +826,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "an approved function missing", "DROP TRIGGER trg_version_assets_track_object_delete ON content.version_assets; DROP FUNCTION content.version_assets_release_object()", null, "approved function content.version_assets_release_object() is missing" },
         { "the tracking table", "GRANT SELECT ON content.asset_objects TO lp_api", null, "content.asset_objects: lp_api has SELECT (table level)" },
         { "a Worker cleanup function for lp_api", "GRANT EXECUTE ON FUNCTION content.claim_asset_objects(integer) TO lp_api", null, "function content.claim_asset_objects(integer): lp_api has EXECUTE" },
+        { "a Worker video status function for lp_api", "GRANT EXECUTE ON FUNCTION content.claim_video_status_checks(integer) TO lp_api", null, "function content.claim_video_status_checks(integer): lp_api has EXECUTE" },
         { "a grantable EXECUTE", "GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval) TO lp_api WITH GRANT OPTION", null, "function content.reserve_asset_object(text,interval): lp_api has EXECUTE WITH GRANT OPTION" },
         { "PUBLIC EXECUTE revoked (D7)", "REVOKE EXECUTE ON FUNCTION content.anchor_class_id(text, uuid, uuid, uuid, uuid, uuid) FROM PUBLIC", null, "lp_api cannot EXECUTE content.anchor_class_id" },
         { "an object owned by lp_api", "CREATE TABLE platform.m1_owned (id int); ALTER TABLE platform.m1_owned OWNER TO lp_api", null, "lp_api owns relation platform.m1_owned" },

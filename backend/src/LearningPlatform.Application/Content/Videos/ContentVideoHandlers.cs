@@ -359,24 +359,32 @@ public sealed class ContentVideoHandlers(
     /// A video the provider does not know, or one still waiting for its upload, becomes Failed (Missing) only after its
     /// upload address expired plus <see cref="MissingGrace"/> (A11); before that nothing changes.
     /// </summary>
-    internal static VideoStatusChange? ChangeOf(ContentVideoRow video, VideoProviderStatus status, DateTimeOffset now) => status.State switch
+    internal static VideoStatusChange? ChangeOf(ContentVideoRow video, VideoProviderStatus status, DateTimeOffset now) =>
+        ChangeOf(video.Id, video.Status, video.UploadExpiresAt, status, now);
+
+    /// <summary>
+    /// <see cref="ChangeOf(ContentVideoRow, VideoProviderStatus, DateTimeOffset)"/> from the three fields it reads (the
+    /// Worker's claimed videos, L3.2a B2): the API and the Worker share one mapping and one grace.
+    /// </summary>
+    internal static VideoStatusChange? ChangeOf(
+        Guid videoId, VideoStatus current, DateTimeOffset? uploadExpiresAt, VideoProviderStatus status, DateTimeOffset now) => status.State switch
     {
-        VideoProviderState.AwaitingUpload when video.Status == VideoStatus.AwaitingUpload && PastGrace(video, now) =>
-            new VideoStatusChange(video.Id, VideoStatus.Failed, Failure: VideoFailure.Missing),
-        VideoProviderState.Processing when video.Status == VideoStatus.AwaitingUpload =>
-            new VideoStatusChange(video.Id, VideoStatus.Processing, SizeBytes: status.SizeBytes),
-        VideoProviderState.Ready when video.Status is VideoStatus.AwaitingUpload or VideoStatus.Processing =>
-            new VideoStatusChange(video.Id, VideoStatus.Ready, SizeBytes: status.SizeBytes, DurationSeconds: status.DurationSeconds),
-        VideoProviderState.Failed when video.Status is VideoStatus.AwaitingUpload or VideoStatus.Processing =>
-            new VideoStatusChange(video.Id, VideoStatus.Failed, Failure: VideoFailure.ProviderError),
-        VideoProviderState.Missing when video.Status is VideoStatus.AwaitingUpload or VideoStatus.Processing && PastGrace(video, now) =>
-            new VideoStatusChange(video.Id, VideoStatus.Failed, Failure: VideoFailure.Missing),
+        VideoProviderState.AwaitingUpload when current == VideoStatus.AwaitingUpload && PastGrace(uploadExpiresAt, now) =>
+            new VideoStatusChange(videoId, VideoStatus.Failed, Failure: VideoFailure.Missing),
+        VideoProviderState.Processing when current == VideoStatus.AwaitingUpload =>
+            new VideoStatusChange(videoId, VideoStatus.Processing, SizeBytes: status.SizeBytes),
+        VideoProviderState.Ready when current is VideoStatus.AwaitingUpload or VideoStatus.Processing =>
+            new VideoStatusChange(videoId, VideoStatus.Ready, SizeBytes: status.SizeBytes, DurationSeconds: status.DurationSeconds),
+        VideoProviderState.Failed when current is VideoStatus.AwaitingUpload or VideoStatus.Processing =>
+            new VideoStatusChange(videoId, VideoStatus.Failed, Failure: VideoFailure.ProviderError),
+        VideoProviderState.Missing when current is VideoStatus.AwaitingUpload or VideoStatus.Processing && PastGrace(uploadExpiresAt, now) =>
+            new VideoStatusChange(videoId, VideoStatus.Failed, Failure: VideoFailure.Missing),
         _ => null,
     };
 
     /// <summary>Whether the video's upload address expired more than <see cref="MissingGrace"/> before <paramref name="now"/>.</summary>
-    private static bool PastGrace(ContentVideoRow video, DateTimeOffset now) =>
-        video.UploadExpiresAt is not { } expires || now >= expires + MissingGrace;
+    private static bool PastGrace(DateTimeOffset? uploadExpiresAt, DateTimeOffset now) =>
+        uploadExpiresAt is not { } expires || now >= expires + MissingGrace;
 
     internal static ContentVideoResponse ToResponse(ContentVideoRow video) =>
         new(

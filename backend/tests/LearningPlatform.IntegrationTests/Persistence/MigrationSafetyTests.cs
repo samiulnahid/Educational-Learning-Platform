@@ -41,6 +41,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string CqGradingMigration = "20261215063011_Assessment_CqGrading";
     private const string LessonStructureMigration = "20261217172958_Content_LessonStructure";
     private const string VideosMigration = "20261218124144_Content_Videos";
+    private const string VideoStatusSyncMigration = "20261219104252_Content_VideoStatusSync";
 
     private const string HasPasswordIsGenerated =
         "SELECT 1 FROM pg_attribute WHERE attrelid = 'identity.users'::regclass AND attname = 'has_password' AND attgenerated = 's' AND attnotnull";
@@ -56,7 +57,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration, TestsMigration, CqQuestionsMigration, CqGradingMigration, LessonStructureMigration, VideosMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration, TestsMigration, CqQuestionsMigration, CqGradingMigration, LessonStructureMigration, VideosMigration, VideoStatusSyncMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -105,7 +106,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["22"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["23"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
         Assert.True(await ExistsAsync(HasPasswordIsGenerated, target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'notification' AND table_name = 'outbox_messages' AND column_name = 'claim_id' AND is_nullable = 'YES'",
@@ -123,7 +124,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
             "SELECT 1 FROM pg_constraint WHERE conname = 'fk_student_profiles_student_class_access_primary_class' AND condeferrable AND condeferred",
             target));
         Assert.Equal(["12"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility", target));
-        Assert.Equal(["15"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'", target)); // L3.1: + videos, version_videos
+        Assert.Equal(["16"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'", target)); // L3.1: + videos, version_videos; L3.2a B2: + video_status_checks
         Assert.Equal(["14"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'assessment'", target));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_trigger WHERE tgname = 'trg_versions_consistency' AND tgdeferrable AND tginitdeferred", target));
         Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'academic'", target));

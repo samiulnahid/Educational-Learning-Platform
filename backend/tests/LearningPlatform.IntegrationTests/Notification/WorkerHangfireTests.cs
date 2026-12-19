@@ -14,6 +14,7 @@ using LearningPlatform.Domain.Identity;
 using LearningPlatform.Domain.Notification;
 using LearningPlatform.Infrastructure.Hosting;
 using LearningPlatform.Infrastructure.Persistence;
+using LearningPlatform.Infrastructure.Video;
 using LearningPlatform.IntegrationTests.Infrastructure;
 using LearningPlatform.IntegrationTests.Platform;
 using Microsoft.EntityFrameworkCore;
@@ -184,6 +185,81 @@ public sealed class WorkerHangfireTests(WorkerHangfireApiFactory factory) : ICla
         // Counts only: the key is never logged by the job.
         Assert.Contains(logs.Entries, entry => entry.Text.Contains("Asset object cleanup ended", StringComparison.Ordinal) && entry.Text.Contains("failed 1", StringComparison.Ordinal));
         Assert.DoesNotContain(logs.Entries, entry => entry.Category.EndsWith("AssetObjectCleanupJob", StringComparison.Ordinal) && entry.Text.Contains(key, StringComparison.Ordinal));
+    }
+
+    // ------------------------------------------------------------------ L3.2a B2 (D1): the video status sync
+
+    [Fact]
+    public async Task TheVideoStatusSync_IsScheduledEveryMinute_OnlyWithCloudflareStream_AndIsRemovedOtherwise()
+    {
+        Reset();
+        var transport = new RefusingHandler();
+        var logs = new CapturingLogs();
+
+        // CloudflareStream configured with placeholders; the transport is a stub, so nothing can reach the network.
+        var settings = WorkerSettings(factory.WorkerConnectionString);
+        settings["Video:Provider"] = "CloudflareStream";
+        settings["Video:CloudflareStream:AccountId"] = new string('0', 32);
+        settings["Video:CloudflareStream:CustomerCode"] = "placeholder";
+        settings["Video:CloudflareStream:ApiToken"] = "placeholder-token-not-real";
+        using (var host = TestWorkerHost.Build(
+                   "Production", settings, services => services.AddSingleton(new CloudflareStreamTransport(transport)), logs))
+        {
+            await StartAsync(host);
+            try
+            {
+                var sync = Hash($"recurring-job:{WorkerHangfire.VideoStatusSyncJobId}");
+                Assert.Equal("* * * * *", sync["Cron"]);
+                Assert.Equal("UTC", sync["TimeZoneId"]);
+                Assert.Equal("default", sync["Queue"]);
+                Assert.Contains("VideoStatusSyncJob", sync["Job"], StringComparison.Ordinal);
+
+                // A triggered run as lp_worker: nothing is due in this database, so it claims nothing and calls nothing.
+                var jobId = ((IRecurringJobManagerV2)host.Services.GetRequiredService<IRecurringJobManager>()).TriggerJob(WorkerHangfire.VideoStatusSyncJobId)
+                    ?? throw new InvalidOperationException("The video status sync was not triggered.");
+                await Until(() => State(jobId) == "Succeeded");
+                Assert.Equal("[null]", _db.Single($"SELECT arguments::text FROM hangfire.job WHERE id = {jobId}")); // only the token
+            }
+            finally
+            {
+                await StopAsync(host);
+            }
+        }
+
+        Assert.Equal(0, transport.Calls);
+        Assert.Contains(logs.Entries, entry => entry.Text.Contains("Video status synchronization ended (Completed): claimed 0", StringComparison.Ordinal));
+        AssertNoSecret(HangfireText(), "placeholder-token-not-real");
+        Assert.All(logs.Entries, entry => AssertNoSecret(entry.Text, "placeholder-token-not-real"));
+
+        // The default configuration (no provider): the job is removed and nothing is ever polled.
+        using (var host = BuildWorker(_ => { }))
+        {
+            await StartAsync(host);
+            try
+            {
+                Assert.Equal(
+                    [$"recurring-job:{WorkerHangfire.AssetObjectCleanupJobId}", $"recurring-job:{WorkerHangfire.OutboxDispatchJobId}"],
+                    _db.Column("SELECT DISTINCT key FROM hangfire.hash WHERE key LIKE 'recurring-job:%' ORDER BY key"));
+            }
+            finally
+            {
+                await StopAsync(host);
+            }
+        }
+    }
+
+    /// <summary>A Cloudflare transport that refuses every request and counts it (nothing may reach the network).</summary>
+    private sealed class RefusingHandler : HttpMessageHandler
+    {
+        private int _calls;
+
+        public int Calls => Volatile.Read(ref _calls);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _calls);
+            throw new InvalidOperationException("No request may leave the test.");
+        }
     }
 
     // ------------------------------------------------------------------ failures: sanitized, not retried, kept

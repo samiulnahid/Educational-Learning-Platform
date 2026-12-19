@@ -143,11 +143,11 @@ internal sealed class VideoOptionsValidator(IHostEnvironment environment) : IVal
 internal sealed class UnavailableVideoProvider : IVideoProvider
 {
     public Task<VideoUploadTicket> CreateUploadAsync(Guid videoId, VideoUploadLimits limits, long sizeBytes, CancellationToken cancellationToken = default) =>
-        throw new VideoProviderUnavailableException();
+        throw new VideoProviderUnavailableException(VideoProviderFailure.NotConfigured);
 
     public Task<VideoProviderStatus> GetStatusAsync(string providerVideoId, CancellationToken cancellationToken = default) =>
-        throw new VideoProviderUnavailableException();
+        throw new VideoProviderUnavailableException(VideoProviderFailure.NotConfigured);
 
     public Task<VideoPreviewTicket> CreatePreviewAsync(string providerVideoId, TimeSpan lifetime, CancellationToken cancellationToken = default) =>
-        throw new VideoProviderUnavailableException();
+        throw new VideoProviderUnavailableException(VideoProviderFailure.NotConfigured);
 }

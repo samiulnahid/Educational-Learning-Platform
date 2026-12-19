@@ -121,6 +121,8 @@ public static class DependencyInjection
         // L3.1: video lessons; the provider and the upload limits (section Video; unconfigured means unavailable).
         services.AddScoped<Application.Content.Videos.IContentVideoRepository, Content.ContentVideoRepository>();
         Video.VideoOptions.Register(services, configuration);
+        // L3.2a B2: the Worker's video status checks (database functions only; only the Worker's job uses them).
+        services.AddScoped<Application.Content.Videos.StatusSync.IVideoStatusSyncStore, Content.VideoStatusSyncStore>();
 
         // G1 Email Outbox, S1: outbox persistence and the purpose-bound token payload protection (no flow uses it yet).
         // The recipient row lock is Identity's (module boundary): Notification never queries identity.users itself.

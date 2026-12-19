@@ -2,10 +2,12 @@ using System.Text.RegularExpressions;
 using LearningPlatform.Application.Common.Abstractions;
 using LearningPlatform.Application.Common.Email;
 using LearningPlatform.Application.Content.Assets.Objects;
+using LearningPlatform.Application.Content.Videos.StatusSync;
 using LearningPlatform.Application.Identity.Accounts;
 using LearningPlatform.Application.Identity.AccountTokens;
 using LearningPlatform.Application.Notification;
 using LearningPlatform.Application.Notification.Dispatch;
+using LearningPlatform.Domain.Content;
 using LearningPlatform.Domain.Identity;
 using LearningPlatform.Domain.Notification;
 using LearningPlatform.Infrastructure.Hosting;
@@ -262,7 +264,7 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             SELECT admin_option || '|' || set_option || '|' || inherit_option FROM pg_auth_members
              WHERE roleid = 'lp_schema_owner'::regrole AND member = 'lp_migrator'::regrole
             """));
-        // OB-61 and L3.1: exactly the twelve approved SECURITY DEFINER functions, owned by the schema owner, hardened, not PUBLIC.
+        // OB-61, L3.1 and L3.2a B2: exactly the fourteen approved SECURITY DEFINER functions, owned by the schema owner, hardened, not PUBLIC.
         Assert.Equal(
             ApprovedDefinerFunctions,
             _db.Column("""
@@ -274,12 +276,13 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
                 """));
     }
 
-    /// <summary>OB-61 and L3.1: the approved SECURITY DEFINER functions (signature, owner, settings; never PUBLIC).</summary>
+    /// <summary>OB-61, L3.1 and L3.2a B2: the approved SECURITY DEFINER functions (signature, owner, settings; never PUBLIC).</summary>
     internal static readonly string[] ApprovedDefinerFunctions =
     [
         .. new[]
         {
             "content.claim_asset_objects(integer)",
+            "content.claim_video_status_checks(integer)",
             "content.complete_asset_object_delete(text,uuid)",
             "content.complete_asset_object_purge(text,uuid)",
             "content.complete_asset_object_release(text)",
@@ -287,6 +290,7 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             "content.quarantine_inconsistent_asset_objects()",
             "content.record_asset_object_failure(text,uuid,text)",
             "content.record_video_status(uuid,text,text,timestamp with time zone,bigint,integer,text,timestamp with time zone)",
+            "content.record_video_status_check(uuid,uuid,text,bigint,integer,text,timestamp with time zone,text,text)",
             "content.reserve_asset_object(text,interval)",
             "content.retire_unwritten_asset_object(text)",
             "content.version_assets_attach_object()",
@@ -294,14 +298,19 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
         }.Select(signature => $"{signature} lp_schema_owner search_path=pg_catalog, pg_temp"),
     ];
 
-    /// <summary>OB-61: the Worker's function privileges (the five cleanup functions).</summary>
+    /// <summary>
+    /// OB-61 and L3.2a B2: the Worker's function privileges (the five cleanup functions and the two video status check
+    /// functions; never content.record_video_status).
+    /// </summary>
     private static readonly string[] WorkerFunctionPrivileges =
     [
         "content.claim_asset_objects(integer) EXECUTE",
+        "content.claim_video_status_checks(integer) EXECUTE",
         "content.complete_asset_object_delete(text,uuid) EXECUTE",
         "content.complete_asset_object_purge(text,uuid) EXECUTE",
         "content.quarantine_inconsistent_asset_objects() EXECUTE",
         "content.record_asset_object_failure(text,uuid,text) EXECUTE",
+        "content.record_video_status_check(uuid,uuid,text,bigint,integer,text,timestamp with time zone,text,text) EXECUTE",
     ];
 
     public static TheoryData<string> Ddl => new()
@@ -770,6 +779,15 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
         { "truncate hangfire jobs", "TRUNCATE hangfire.job" },
         { "read the migrations history", "SELECT * FROM public.__ef_migrations_history" },
         { "write the migrations history", "DELETE FROM public.__ef_migrations_history" },
+
+        // L3.2a B2: only the two status check functions; never the API's unaudited status function, a video, the check
+        // table or the audit log directly (decision A4).
+        { "call the API's unaudited status function", "SELECT * FROM content.record_video_status('00000000-0000-0000-0000-000000000001', 'Ready', NULL, NULL, 1, 1, NULL, now())" },
+        { "change a video", "UPDATE content.videos SET status = status" },
+        { "read the videos", "SELECT id FROM content.videos" },
+        { "read the status checks", "SELECT video_id FROM content.video_status_checks" },
+        { "change the status checks", "UPDATE content.video_status_checks SET next_check_at = now()" },
+        { "write an audit row", "INSERT INTO audit.audit_logs (id, occurred_at, action, outcome) VALUES (gen_random_uuid(), now(), 'x.y', 'Success')" },
     };
 
     [Theory]
@@ -857,6 +875,8 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
         { "an approved function of another owner", "ALTER FUNCTION content.quarantine_asset_object(text) OWNER TO lp_migrator", null, "approved function content.quarantine_asset_object(text) is not SECURITY DEFINER, not owned by lp_schema_owner" },
         { "an approved function missing", "DROP TRIGGER trg_version_assets_track_object_delete ON content.version_assets; DROP FUNCTION content.version_assets_release_object()", null, "approved function content.version_assets_release_object() is missing" },
         { "the tracking table", "GRANT SELECT ON content.asset_objects TO lp_worker", null, "content.asset_objects: lp_worker has SELECT (table level)" },
+        { "the status check table", "GRANT SELECT ON content.video_status_checks TO lp_worker", null, "content.video_status_checks: lp_worker has SELECT (table level)" },
+        { "the API's status function for lp_worker", "GRANT EXECUTE ON FUNCTION content.record_video_status(uuid, text, text, timestamptz, bigint, integer, text, timestamptz) TO lp_worker", null, "function content.record_video_status(uuid,text,text,timestamp with time zone,bigint,integer,text,timestamp with time zone): lp_worker has EXECUTE" },
         { "an API function for lp_worker", "GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval) TO lp_worker", null, "function content.reserve_asset_object(text,interval): lp_worker has EXECUTE" },
         { "an object owned by lp_worker", "CREATE TABLE platform.g16_owned (id int); ALTER TABLE platform.g16_owned OWNER TO lp_worker", null, "lp_worker owns relation platform.g16_owned" },
         { "a table of another owner", "ALTER TABLE platform.settings OWNER TO lp_api", null, "table platform.settings is owned by lp_api, not lp_schema_owner" },
@@ -1060,7 +1080,8 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
         "localization refresh", "key ring read", "token check and recipient lookup", "outbox backlog", "outbox expiry sweep",
         "outbox attempt limit", "outbox claim", "outbox mark sent", "outbox close", "outbox dead letter",
         "outbox release with retry time", "outbox release", "asset object consistency check", "asset object claim",
-        "asset object complete delete", "asset object complete purge", "asset object failure record",
+        "asset object complete delete", "asset object complete purge", "asset object failure record", "video status claim",
+        "video status record",
     ];
 
     /// <summary>
@@ -1142,6 +1163,15 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
         await Objects("asset object complete delete", store => store.CompleteDeleteAsync(unknownObject));
         await Objects("asset object complete purge", store => store.CompletePurgeAsync(unknownObject));
         await Objects("asset object failure record", store => store.RecordFailureAsync(unknownObject, "timeout"));
+
+        // L3.2a B2: the video status checks (nothing is due; the claim is unknown, so the record writes nothing).
+        var unknownCheck = new ClaimedVideoCheck(Guid.NewGuid(), Guid.NewGuid(), "unknown", VideoStatus.AwaitingUpload, null);
+        Task Checks<T>(string name, Func<IVideoStatusSyncStore, Task<T>> call) =>
+            Run(name, services => call(services.GetRequiredService<IVideoStatusSyncStore>()));
+        await Checks("video status claim", store => store.ClaimAsync(VideoStatusSyncSettings.MaxClaim));
+        await Checks("video status record", async store =>
+            await store.RecordAsync(new VideoCheckResult(unknownCheck, null, now, "g16probe", null)) == VideoCheckOutcome.LostClaim
+                ? 0 : throw new InvalidOperationException("An unknown claim recorded a check."));
         return results;
     }
 

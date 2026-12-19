@@ -58,17 +58,20 @@ SELECT concat_ws(E'\t', 'LPINV', 'column', n.nspname || '.' || c.relname || '.' 
  WHERE :lp_schemas AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND a.attnum > 0 AND NOT a.attisdropped
  ORDER BY 1;
 
--- Constraints and indexes: the SHA-256 of the definition exactly as PostgreSQL renders it, with ONE exception.
--- A CHECK expression or partial-index predicate comparing a varchar column with an IN list is stored by the source as
+-- Constraints, indexes and triggers: the SHA-256 of the definition exactly as PostgreSQL renders it, with ONE exception.
+-- A CHECK expression, partial-index predicate or trigger WHEN condition comparing a varchar column with an IN list is
+-- stored by the source as
 --     (ARRAY['a'::character varying, 'b'::character varying])::text[]
 -- and, after pg_dump re-parses that text on restore, as the equivalent
 --     ARRAY[('a'::character varying)::text, ('b'::character varying)::text]
--- (an array cast applied element by element; a second restore keeps that form). For CHECK constraints and partial
--- indexes only, the first form is rewritten into the second before hashing. Nothing else is changed: grouping,
+-- (an array cast applied element by element; a second restore keeps that form). For CHECK constraints, partial
+-- indexes and triggers with a WHEN condition only, the first form is rewritten into the second before hashing. Nothing else is changed: grouping,
 -- whitespace, operators, literals and every other cast are compared byte for byte, so any other difference fails.
 -- The rewrite applies only to arrays of plain string literals with simple type names (pattern "arr"; "elem" is one
 -- literal with its cast). Verified on 2026-12-10 against every definition of the migrated schema: the CHECK
--- constraints and partial indexes that change on restore change exactly this way, and nothing else changes.
+-- constraints and partial indexes that change on restore change exactly this way, and nothing else changes. Triggers
+-- were added on 2026-12-19: L3.1's content.versions.trg_versions_video_ready (WHEN ... NEW.state IN ('Submitted',
+-- 'Published')) re-renders on restore exactly this way (reproduced), which no earlier trigger condition did.
 WITH re(arr, elem) AS (
   VALUES ($re$\(ARRAY\[('(?:[^']|'')*'::[a-z][a-z ]*[a-z](?:, '(?:[^']|'')*'::[a-z][a-z ]*[a-z])*)\]\)::([a-z][a-z ]*[a-z])\[\]$re$,
           $re$('(?:[^']|'')*'::[a-z][a-z ]*[a-z])$re$)
@@ -87,6 +90,13 @@ WITH re(arr, elem) AS (
     JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid
     JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace
    WHERE :lp_schemas
+  UNION ALL
+  SELECT concat_ws(E'\t', 'LPINV', 'trigger', n.nspname || '.' || c.relname || '.' || t.tgname, t.tgenabled::text),
+         pg_catalog.pg_get_triggerdef(t.oid), t.tgqual IS NOT NULL
+    FROM pg_catalog.pg_trigger t
+    JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+   WHERE :lp_schemas AND NOT t.tgisinternal
 )
 SELECT d.head || E'\t' || encode(sha256(convert_to(CASE WHEN d.rewrite THEN r.def ELSE d.def END, 'UTF8')), 'hex')
   FROM defs d
@@ -97,14 +107,6 @@ SELECT d.head || E'\t' || encode(sha256(convert_to(CASE WHEN d.rewrite THEN r.de
                          '' ORDER BY p.i) AS def
          FROM pg_catalog.regexp_split_to_table(d.def, re.arr) WITH ORDINALITY AS p(piece, i)
          LEFT JOIN pg_catalog.regexp_matches(d.def, re.arr, 'g') WITH ORDINALITY AS m(g, i) ON m.i = p.i) r
- ORDER BY 1;
-
-SELECT concat_ws(E'\t', 'LPINV', 'trigger', n.nspname || '.' || c.relname || '.' || t.tgname, t.tgenabled::text,
-                 encode(sha256(convert_to(pg_catalog.pg_get_triggerdef(t.oid), 'UTF8')), 'hex'))
-  FROM pg_catalog.pg_trigger t
-  JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
-  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
- WHERE :lp_schemas AND NOT t.tgisinternal
  ORDER BY 1;
 
 SELECT concat_ws(E'\t', 'LPINV', 'function', n.nspname || '.' || p.proname || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')',

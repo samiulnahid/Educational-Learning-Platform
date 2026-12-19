@@ -25,7 +25,8 @@ namespace LearningPlatform.Infrastructure.Video;
 /// returns a signed token, used as <c>https://customer-{code}.cloudflarestream.com/{token}/iframe</c>.</item>
 /// </list>
 /// Every failure (an HTTP error, 429, a timeout, an unexpected answer) is a <see cref="VideoProviderUnavailableException"/>
-/// with a fixed message: no response body, address, token or credential ever reaches an exception or a log.
+/// with a fixed message and a detail-free <see cref="VideoProviderFailure"/> category (L3.2a B2, D3): no response body,
+/// address, token or credential ever reaches an exception or a log.
 /// </summary>
 public sealed partial class CloudflareStreamVideoProvider(
     CloudflareStreamOptions options, CloudflareStreamTransport transport, TimeProvider timeProvider) : IVideoProvider
@@ -48,14 +49,18 @@ public sealed partial class CloudflareStreamVideoProvider(
         request.Content = new ByteArrayContent([]);
 
         using var response = await SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode
-            || response.Headers.Location is not { IsAbsoluteUri: true } location
+        if (!response.IsSuccessStatusCode)
+        {
+            throw Unavailable(FailureOf(response.StatusCode));
+        }
+
+        if (response.Headers.Location is not { IsAbsoluteUri: true } location
             || location.Scheme != Uri.UriSchemeHttps
             || !response.Headers.TryGetValues("stream-media-id", out var ids)
             || ids.ToArray() is not [var providerVideoId]
             || !IsVideoId(providerVideoId))
         {
-            throw Unavailable();
+            throw Unavailable(VideoProviderFailure.MalformedResponse);
         }
 
         return new VideoUploadTicket(providerVideoId, location.AbsoluteUri, expiresAt);
@@ -89,7 +94,7 @@ public sealed partial class CloudflareStreamVideoProvider(
             || tokenElement.GetString() is not { } token
             || !TokenPattern().IsMatch(token))
         {
-            throw Unavailable();
+            throw Unavailable(VideoProviderFailure.MalformedResponse);
         }
 
         return new VideoPreviewTicket(Name, $"https://customer-{options.CustomerCode}.cloudflarestream.com/{token}/iframe", expiresAt);
@@ -104,7 +109,7 @@ public sealed partial class CloudflareStreamVideoProvider(
             || !status.TryGetProperty("state", out var stateElement)
             || stateElement.ValueKind != JsonValueKind.String)
         {
-            throw Unavailable();
+            throw Unavailable(VideoProviderFailure.MalformedResponse);
         }
 
         var size = video.TryGetProperty("size", out var sizeElement) && sizeElement.ValueKind == JsonValueKind.Number
@@ -126,7 +131,7 @@ public sealed partial class CloudflareStreamVideoProvider(
                 new VideoProviderStatus(VideoProviderState.Ready, size, duration),
             "ready" => new VideoProviderStatus(VideoProviderState.Processing, size),
             "error" => new VideoProviderStatus(VideoProviderState.Failed),
-            _ => throw Unavailable(),
+            _ => throw Unavailable(VideoProviderFailure.UnexpectedState),
         };
     }
 
@@ -156,12 +161,12 @@ public sealed partial class CloudflareStreamVideoProvider(
         }
         catch (HttpRequestException)
         {
-            throw Unavailable();
+            throw Unavailable(VideoProviderFailure.Network);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // HttpClient's own timeout.
-            throw Unavailable();
+            throw Unavailable(VideoProviderFailure.Timeout);
         }
     }
 
@@ -170,7 +175,7 @@ public sealed partial class CloudflareStreamVideoProvider(
     {
         if (!response.IsSuccessStatusCode)
         {
-            throw Unavailable();
+            throw Unavailable(FailureOf(response.StatusCode));
         }
 
         JsonDocument document;
@@ -181,7 +186,7 @@ public sealed partial class CloudflareStreamVideoProvider(
         }
         catch (Exception exception) when (exception is JsonException or IOException or HttpRequestException)
         {
-            throw Unavailable();
+            throw Unavailable(VideoProviderFailure.MalformedResponse);
         }
 
         if (document.RootElement.ValueKind != JsonValueKind.Object
@@ -191,18 +196,27 @@ public sealed partial class CloudflareStreamVideoProvider(
             || result.ValueKind != JsonValueKind.Object)
         {
             document.Dispose();
-            throw Unavailable();
+            throw Unavailable(VideoProviderFailure.MalformedResponse);
         }
 
         return document;
     }
 
     private static string RequireVideoId(string providerVideoId) =>
-        IsVideoId(providerVideoId) ? providerVideoId : throw Unavailable();
+        IsVideoId(providerVideoId) ? providerVideoId : throw Unavailable(VideoProviderFailure.InvalidVideoId);
 
     private static bool IsVideoId(string value) => VideoIdPattern().IsMatch(value);
 
-    private static VideoProviderUnavailableException Unavailable() => new("The video provider did not answer as expected.");
+    private static VideoProviderUnavailableException Unavailable(VideoProviderFailure failure) => new(failure);
+
+    /// <summary>The category of an unsuccessful HTTP status (never its body).</summary>
+    internal static VideoProviderFailure FailureOf(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => VideoProviderFailure.Unauthorized,
+        HttpStatusCode.TooManyRequests => VideoProviderFailure.RateLimited,
+        >= HttpStatusCode.InternalServerError => VideoProviderFailure.ServerError,
+        _ => VideoProviderFailure.UnexpectedStatus,
+    };
 
     /// <summary>The same rule as the database's <c>ck_videos_provider_video_id</c>.</summary>
     [GeneratedRegex("^[A-Za-z0-9_-]{1,100}$", RegexOptions.CultureInvariant)]
