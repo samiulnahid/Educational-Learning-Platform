@@ -24,6 +24,7 @@ import {
  * rendered by the only, safe renderer. The platform default language is required (it is needed to
  * submit); other languages are optional and left out when empty. Content text is not interface text:
  * it carries its own `lang`. L2.1: and the kind of the lesson (a new item is a Note unless chosen otherwise).
+ * L3.1: the `video` variant edits a video lesson's title and description (no lesson kind).
  */
 export function TextNoteEditor({
   idPrefix,
@@ -31,6 +32,7 @@ export function TextNoteEditor({
   defaultLanguage,
   initial,
   initialKind,
+  variant = "lesson",
   submitLabel,
   busy,
   onSubmit,
@@ -41,6 +43,7 @@ export function TextNoteEditor({
   defaultLanguage: string;
   initial?: readonly TranslationInput[];
   initialKind?: LessonKind;
+  variant?: "lesson" | "video";
   submitLabel: string;
   busy: boolean;
   onSubmit: (translations: TranslationInput[], kind: LessonKind) => Promise<void> | void;
@@ -74,27 +77,29 @@ export function TextNoteEditor({
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate className="grid gap-6">
-      <FormField
-        id={`${idPrefix}-kind`}
-        label={t("editor.kind")}
-        description={t("editor.kindHelp")}
-        required
-      >
-        {(control) => (
-          <select
-            {...control}
-            value={kind}
-            onChange={(event) => setKind(event.target.value as LessonKind)}
-            className="h-9 max-w-xs rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            {LESSON_KINDS.map((value) => (
-              <option key={value} value={value}>
-                {t(`kinds.${value}`)}
-              </option>
-            ))}
-          </select>
-        )}
-      </FormField>
+      {variant === "video" ? null : (
+        <FormField
+          id={`${idPrefix}-kind`}
+          label={t("editor.kind")}
+          description={t("editor.kindHelp")}
+          required
+        >
+          {(control) => (
+            <select
+              {...control}
+              value={kind}
+              onChange={(event) => setKind(event.target.value as LessonKind)}
+              className="h-9 max-w-xs rounded-md border bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              {LESSON_KINDS.map((value) => (
+                <option key={value} value={value}>
+                  {t(`kinds.${value}`)}
+                </option>
+              ))}
+            </select>
+          )}
+        </FormField>
+      )}
       {ordered.map((language) => {
         const errors = form.formState.errors.translations?.[language];
         const languageName = t(`languages.${language}`);
@@ -125,8 +130,8 @@ export function TextNoteEditor({
             <div className="grid gap-3 lg:grid-cols-2">
               <FormField
                 id={`${idPrefix}-${language}-body`}
-                label={t("editor.body")}
-                description={t("editor.bodyHelp")}
+                label={t(variant === "video" ? "editor.description" : "editor.body")}
+                description={t(variant === "video" ? "editor.descriptionHelp" : "editor.bodyHelp")}
                 required={required}
                 error={errors?.body?.message}
               >

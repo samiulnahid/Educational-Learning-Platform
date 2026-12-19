@@ -262,7 +262,7 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             SELECT admin_option || '|' || set_option || '|' || inherit_option FROM pg_auth_members
              WHERE roleid = 'lp_schema_owner'::regrole AND member = 'lp_migrator'::regrole
             """));
-        // OB-61: exactly the eleven approved SECURITY DEFINER functions, owned by the schema owner, hardened, not PUBLIC.
+        // OB-61 and L3.1: exactly the twelve approved SECURITY DEFINER functions, owned by the schema owner, hardened, not PUBLIC.
         Assert.Equal(
             ApprovedDefinerFunctions,
             _db.Column("""
@@ -274,7 +274,7 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
                 """));
     }
 
-    /// <summary>OB-61: the approved SECURITY DEFINER functions (signature, owner, settings; never PUBLIC).</summary>
+    /// <summary>OB-61 and L3.1: the approved SECURITY DEFINER functions (signature, owner, settings; never PUBLIC).</summary>
     internal static readonly string[] ApprovedDefinerFunctions =
     [
         .. new[]
@@ -286,6 +286,7 @@ public sealed class WorkerGrantsTests(WorkerGrantsApiFactory factory) : IClassFi
             "content.quarantine_asset_object(text)",
             "content.quarantine_inconsistent_asset_objects()",
             "content.record_asset_object_failure(text,uuid,text)",
+            "content.record_video_status(uuid,text,text,timestamp with time zone,bigint,integer,text,timestamp with time zone)",
             "content.reserve_asset_object(text,interval)",
             "content.retire_unwritten_asset_object(text)",
             "content.version_assets_attach_object()",

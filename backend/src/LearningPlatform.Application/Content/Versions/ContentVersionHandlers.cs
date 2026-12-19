@@ -6,6 +6,7 @@ using LearningPlatform.Application.Content.Assets;
 using LearningPlatform.Application.Content.Assets.Objects;
 using LearningPlatform.Application.Content.Items;
 using LearningPlatform.Application.Content.Questions;
+using LearningPlatform.Application.Content.Videos;
 using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Platform.Localization;
 using LearningPlatform.Contracts.Content;
@@ -33,7 +34,8 @@ public sealed class ContentVersionHandlers(
     IFileStore store,
     IContentAssetObjects objects,
     IQuestionRepository questions,
-    ICqQuestionRepository cqQuestions)
+    ICqQuestionRepository cqQuestions,
+    IContentVideoRepository videos)
 {
     /// <summary>
     /// A new Draft version copied from an earlier version of the same item (the item's token): its translations and,
@@ -274,6 +276,17 @@ public sealed class ContentVersionHandlers(
             await assets.InsertAsync(file, token);
         }
 
+        // L3.1: a video's new version links its source's video while that video can still be used (it is not copied:
+        // one provider video serves every version that links it).
+        Guid? videoId = null;
+        if (context.Item.ContentType == ContentType.Video
+            && (await videos.ForVersionsAsync([source.Id], token)).GetValueOrDefault(source.Id) is { } video
+            && video.Status is VideoStatus.AwaitingUpload or VideoStatus.Processing or VideoStatus.Ready)
+        {
+            await videos.LinkAsync(version.Id, video.Id, context.Now, token);
+            videoId = video.Id;
+        }
+
         var changes = new Dictionary<string, object?> { ["sourceVersionId"] = source.Id, ["languages"] = ContentAudit.Languages(texts) };
         if (version.Kind is { } kind)
         {
@@ -283,6 +296,11 @@ public sealed class ContentVersionHandlers(
         if (files.Count > 0)
         {
             changes["assetCount"] = files.Count;
+        }
+
+        if (videoId is not null)
+        {
+            changes["videoId"] = videoId;
         }
 
         auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionCreated, context.Item, version.Id, version.Number, access.Role, changes));
@@ -359,6 +377,12 @@ public sealed class ContentVersionHandlers(
                 return ContentErrors.CqQuestionIncomplete;
             }
 
+            // L3.1: a video is submitted with a video that finished processing; the database checks the same.
+            if (await VideoNotReadyAsync(context.Item, version.Id, token) is { } notReady)
+            {
+                return notReady;
+            }
+
             await items.SubmitAsync(version.Id, required, context.Now, token);
             auditLog.Record(ContentAudit.Version(ContentAuditEvents.VersionSubmitted, context.Item, version.Id, version.Number, access.Role,
                 new Dictionary<string, object?> { ["requiredLanguage"] = required, ["languages"] = version.LanguageCodes.ToArray() }));
@@ -424,6 +448,11 @@ public sealed class ContentVersionHandlers(
                 return refused;
             }
 
+            if (await VideoNotReadyAsync(context.Item, version.Id, token) is { } notReady)
+            {
+                return notReady;
+            }
+
             var decision = new NewContentDecision(Guid.CreateVersion7(), version.Id, version.AuthorId, access.UserId, ContentDecisionKind.Approved, null, context.Now);
             await items.InsertDecisionAsync(decision, token);
             await items.PublishAsync(context.Item.Id, version.Id, context.Item.PublishedVersionId, decision.Id, context.Now, token);
@@ -487,6 +516,11 @@ public sealed class ContentVersionHandlers(
             if (await PublishableAsync(context.Item, token) is { } refused)
             {
                 return refused;
+            }
+
+            if (await VideoNotReadyAsync(context.Item, version.Id, token) is { } notReady)
+            {
+                return notReady;
             }
 
             var decision = new NewContentDecision(Guid.CreateVersion7(), version.Id, version.AuthorId, access.UserId,
@@ -568,6 +602,16 @@ public sealed class ContentVersionHandlers(
 
     private bool CanSee(ContentVersionRow version) =>
         ContentWorkflowPolicy.CanSee(version.State, version.SubmittedAt is not null, version.AuthorId, access.Viewer);
+
+    /// <summary>
+    /// L3.1: a Video version is submitted, approved, published and restored only with a linked video that finished
+    /// processing (<c>422 content.video.not_ready</c>); the database refuses the same.
+    /// </summary>
+    private async Task<Error?> VideoNotReadyAsync(ContentItemRow item, Guid versionId, CancellationToken cancellationToken) =>
+        item.ContentType == ContentType.Video
+        && (await videos.ForVersionsAsync([versionId], cancellationToken)).GetValueOrDefault(versionId)?.Status != VideoStatus.Ready
+            ? ContentErrors.VideoNotReady
+            : null;
 
     private async Task<Error?> PublishableAsync(ContentItemRow item, CancellationToken cancellationToken) =>
         await anchors.CheckPublishableAsync(ContentWorkflowPolicy.NodeKindOf(item.AnchorKind), item.AnchorId, cancellationToken) switch

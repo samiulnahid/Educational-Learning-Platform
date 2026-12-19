@@ -32,6 +32,17 @@ public sealed record CreateTextNoteRequest(string AnchorKind, Guid AnchorId, IRe
 public sealed record SaveTextNoteDraftRequest(string Version, IReadOnlyList<TextNoteTranslationInput> Translations, string? Kind = null);
 
 /// <summary>
+/// L3.1: a Video item with its first Draft version, on a Topic or Subtopic only (owner decision D2). Each translation
+/// carries the title and a description (<c>Body</c>). The video itself is uploaded to the Draft afterwards.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record CreateVideoRequest(string AnchorKind, Guid AnchorId, IReadOnlyList<TextNoteTranslationInput> Translations);
+
+/// <summary>L3.1: replaces the title and description translations of a video Draft. <c>Version</c> is the version's.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SaveVideoDraftRequest(string Version, IReadOnlyList<TextNoteTranslationInput> Translations);
+
+/// <summary>
 /// L2.1: the new order of an anchor's lessons: every lesson the caller sees in <c>GET …/lessons</c>, each exactly once,
 /// first to last. <c>Version</c> is the order token of that list.
 /// </summary>
@@ -146,7 +157,38 @@ public sealed record ContentVersionResponse(
     IReadOnlyList<ContentAssetResponse> Assets,
     McqQuestionResponse? Question = null,
     CqQuestionResponse? CqQuestion = null,
-    string? Kind = null);
+    string? Kind = null,
+    ContentVideoResponse? Video = null);
+
+/// <summary>
+/// L3.1: the video of a version, for staff only: its processing status (<c>Reserved</c>, <c>AwaitingUpload</c>,
+/// <c>Processing</c>, <c>Ready</c>, <c>Failed</c>), why it failed, the limits it was reserved with, and the size and
+/// duration once known. Never the provider's id or any address.
+/// </summary>
+public sealed record ContentVideoResponse(
+    Guid Id,
+    string Status,
+    string? FailureCode,
+    long MaxBytes,
+    int MaxDurationSeconds,
+    long? SizeBytes,
+    int? DurationSeconds,
+    DateTimeOffset? UploadExpiresAt,
+    DateTimeOffset StatusChangedAt,
+    DateTimeOffset? ReadyAt);
+
+/// <summary>
+/// L3.1: a one-time upload address for the Draft's new video: send the file once, as <c>multipart/form-data</c> field
+/// <c>file</c> with <c>POST</c>, before <c>UploadExpiresAt</c>. The address is a credential: it is shown once and
+/// never stored. A relative address belongs to this API (the development fake provider) and needs the session.
+/// </summary>
+public sealed record ContentVideoUploadResponse(ContentVideoResponse Video, string UploadUrl, DateTimeOffset UploadExpiresAt);
+
+/// <summary>
+/// L3.1: a short-lived staff preview address of a ready video. <c>Provider</c> is <c>Fake</c> in development and tests
+/// (nothing to embed); a real provider's address is embedded by the admin interface. Never for Students.
+/// </summary>
+public sealed record ContentVideoPreviewResponse(string Provider, string Url, DateTimeOffset ExpiresAt);
 
 /// <summary>
 /// L2.1: the lessons (Active TextNote items) of one anchor that the caller may see, first to last, and the order token

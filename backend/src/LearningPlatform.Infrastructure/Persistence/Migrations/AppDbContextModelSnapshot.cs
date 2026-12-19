@@ -1899,11 +1899,13 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_items_archived", "(status = 'Active' AND archived_at IS NULL AND archived_by IS NULL) OR (status = 'Archived' AND archived_at IS NOT NULL AND archived_by IS NOT NULL AND published_version_id IS NULL)");
 
-                            t.HasCheckConstraint("ck_items_content_type", "content_type IN ('TextNote', 'McqQuestion', 'CqQuestion')");
+                            t.HasCheckConstraint("ck_items_content_type", "content_type IN ('TextNote', 'McqQuestion', 'CqQuestion', 'Video')");
 
                             t.HasCheckConstraint("ck_items_published_state", "published_state = 'Published'");
 
                             t.HasCheckConstraint("ck_items_status", "status IN ('Active', 'Archived')");
+
+                            t.HasCheckConstraint("ck_items_video_anchor", "content_type <> 'Video' OR anchor_kind IN ('Topic', 'Subtopic')");
                         });
                 });
 
@@ -2131,6 +2133,141 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_version_decisions_kind", "kind IN ('Approved', 'RevisionRequested', 'Restored')");
 
                             t.HasCheckConstraint("ck_version_decisions_text", "(kind = 'Approved' AND text IS NULL) OR (kind IN ('RevisionRequested', 'Restored') AND text IS NOT NULL AND text ~ '[^[:space:]]' AND char_length(text) <= 2000)");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentVersionVideo", b =>
+                {
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.Property<DateTimeOffset>("LinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("linked_at");
+
+                    b.Property<Guid>("VideoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("video_id");
+
+                    b.HasKey("VersionId")
+                        .HasName("pk_version_videos");
+
+                    b.HasIndex("VideoId")
+                        .HasDatabaseName("ix_version_videos_video_id");
+
+                    b.ToTable("version_videos", "content");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentVideo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_seconds");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("failure_code");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("item_id");
+
+                    b.Property<long>("MaxBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("max_bytes");
+
+                    b.Property<int>("MaxDurationSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_duration_seconds");
+
+                    b.Property<string>("ProviderVideoId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("provider_video_id");
+
+                    b.Property<DateTimeOffset?>("ReadyAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ready_at");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("StatusChangedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("status_changed_at");
+
+                    b.Property<DateTimeOffset?>("UploadExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("upload_expires_at");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("version_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_videos");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_videos_created_by");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_videos_item_id");
+
+                    b.HasIndex("ProviderVideoId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_videos_provider_video_id");
+
+                    b.HasIndex("VersionId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_videos_version_id_reserved")
+                        .HasFilter("status = 'Reserved'");
+
+                    b.HasIndex("ClassId", "Status")
+                        .HasDatabaseName("ix_videos_class_id_status");
+
+                    b.HasIndex("VersionId", "CreatedAt")
+                        .HasDatabaseName("ix_videos_version_id_created_at");
+
+                    b.ToTable("videos", "content", t =>
+                        {
+                            t.HasCheckConstraint("ck_videos_failure", "(status IN ('Failed', 'Abandoned')) = (failure_code IS NOT NULL) AND (status = 'Abandoned') = (failure_code IS NOT DISTINCT FROM 'NotAttached')");
+
+                            t.HasCheckConstraint("ck_videos_failure_code", "failure_code IS NULL OR failure_code IN ('ProviderError', 'TooLarge', 'TooLong', 'Missing', 'NotAttached')");
+
+                            t.HasCheckConstraint("ck_videos_limits", "max_bytes > 0 AND max_duration_seconds > 0");
+
+                            t.HasCheckConstraint("ck_videos_measures", "(size_bytes IS NULL OR size_bytes >= 0) AND (duration_seconds IS NULL OR duration_seconds >= 0)");
+
+                            t.HasCheckConstraint("ck_videos_provider_video_id", "(provider_video_id IS NULL OR provider_video_id ~ '^[A-Za-z0-9_-]{1,100}$') AND (status <> 'Reserved' OR provider_video_id IS NULL) AND (status NOT IN ('AwaitingUpload', 'Processing', 'Ready', 'Failed') OR provider_video_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_videos_ready", "(status = 'Ready') = (ready_at IS NOT NULL) AND (status <> 'Ready' OR (size_bytes IS NOT NULL AND size_bytes <= max_bytes AND duration_seconds IS NOT NULL AND duration_seconds <= max_duration_seconds))");
+
+                            t.HasCheckConstraint("ck_videos_status", "status IN ('Reserved', 'AwaitingUpload', 'Processing', 'Ready', 'Failed', 'Abandoned')");
                         });
                 });
 
@@ -4255,6 +4392,47 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_version_decisions_users_actor_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentVersionVideo", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_version_videos_versions_version_id");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVideo", null)
+                        .WithMany()
+                        .HasForeignKey("VideoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_version_videos_videos_video_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.Content.ContentVideo", b =>
+                {
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_videos_users_created_by");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_videos_items_item_id");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_videos_versions_version_id");
                 });
 
             modelBuilder.Entity("LearningPlatform.Domain.Content.CqPart", b =>

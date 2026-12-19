@@ -59,6 +59,34 @@ internal sealed class SaveTextNoteDraftRequestValidator : AbstractValidator<Save
     }
 }
 
+/// <summary>
+/// L3.1: a video's anchor kind must be a known name (the handler refuses any but Topic and Subtopic with
+/// <c>422 content.video.anchor_not_allowed</c>), and its translations follow the lesson rules (title and description).
+/// </summary>
+internal sealed class CreateVideoRequestValidator : AbstractValidator<CreateVideoRequest>
+{
+    public CreateVideoRequestValidator(ILocalizationSettingsReader settings)
+    {
+        RuleFor(request => request.AnchorKind).Must(kind => ContentWorkflowPolicy.TryParseAnchorKind(kind, out _));
+        RuleFor(request => request.AnchorId).NotEmpty();
+        RuleFor(request => request.Translations).Must(ContentRules.AreDistinct);
+        RuleForEach(request => request.Translations).SetValidator(new TextNoteTranslationInputValidator(settings))
+            .When(request => ContentRules.AreDistinct(request.Translations));
+    }
+}
+
+/// <summary>L3.1: a video Draft's title and description translations, with the version token.</summary>
+internal sealed class SaveVideoDraftRequestValidator : AbstractValidator<SaveVideoDraftRequest>
+{
+    public SaveVideoDraftRequestValidator(ILocalizationSettingsReader settings)
+    {
+        RuleFor(request => request.Version).Must(ContentVersionToken.IsValid);
+        RuleFor(request => request.Translations).Must(ContentRules.AreDistinct);
+        RuleForEach(request => request.Translations).SetValidator(new TextNoteTranslationInputValidator(settings))
+            .When(request => ContentRules.AreDistinct(request.Translations));
+    }
+}
+
 /// <summary>L2.1: 1–200 distinct, non-empty item ids and a well-formed order token.</summary>
 internal sealed class ReorderContentLessonsRequestValidator : AbstractValidator<ReorderContentLessonsRequest>
 {

@@ -9,6 +9,13 @@ import {
   createCqQuestion,
   createQuestion,
   createTextNote,
+  createVideo,
+  previewVideo,
+  refreshVideo,
+  removeVideo,
+  reserveVideoUpload,
+  saveVideoDraft,
+  uploadVideoFile,
   type CqQuestionInput,
   saveCqQuestionDraft,
   getQuestionDuplicates,
@@ -338,3 +345,72 @@ export function useDownloadAsset() {
     },
   });
 }
+
+// ---------------------------------------------------------------- video lessons (L3.1)
+
+export const useCreateVideo = () =>
+  useContentMutation(
+    (variables: { anchorKind: AnchorKind; anchorId: string; translations: TranslationInput[] }) =>
+      createVideo(apiClient, variables),
+  );
+
+/** As useSaveDraft: the saved item goes into the cache before the save resolves (C0 Defect A). */
+export const useSaveVideoDraft = () => {
+  const queryClient = useQueryClient();
+  return useContentMutation(
+    (variables: {
+      itemId: string;
+      versionId: string;
+      version: string;
+      translations: TranslationInput[];
+    }) => saveVideoDraft(apiClient, variables.itemId, variables.versionId, variables),
+    (detail) => queryClient.setQueryData(contentKeys.item(detail.item.id), detail),
+  );
+};
+
+/**
+ * Reserves an upload address and sends the file to it, reporting progress. The item is reloaded afterwards whatever
+ * the outcome (the reservation changed the Draft's token and video, even when the upload then failed).
+ */
+export const useUploadVideo = () =>
+  useItemMutation(
+    async (variables: {
+      itemId: string;
+      versionId: string;
+      version: string;
+      file: File;
+      onReserved?: () => void;
+      onProgress?: (progress: UploadProgress) => void;
+      signal?: AbortSignal;
+    }) => {
+      const reserved = await reserveVideoUpload(
+        apiClient,
+        variables.itemId,
+        variables.versionId,
+        variables.version,
+      );
+      variables.onReserved?.();
+      await uploadVideoFile(apiUploader, reserved.uploadUrl, variables.file, {
+        onProgress: variables.onProgress,
+        signal: variables.signal,
+      });
+      return reserved.video;
+    },
+  );
+
+export const useRefreshVideo = () =>
+  useItemMutation((variables: { itemId: string; versionId: string }) =>
+    refreshVideo(apiClient, variables.itemId, variables.versionId),
+  );
+
+export const useRemoveVideo = () =>
+  useItemMutation((variables: { itemId: string; versionId: string }) =>
+    removeVideo(apiClient, variables.itemId, variables.versionId),
+  );
+
+/** A preview changes nothing: nothing is reloaded. */
+export const usePreviewVideo = () =>
+  useMutation({
+    mutationFn: (variables: { itemId: string; versionId: string }) =>
+      previewVideo(apiClient, variables.itemId, variables.versionId),
+  });

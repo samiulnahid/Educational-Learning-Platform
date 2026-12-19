@@ -18,12 +18,17 @@ public enum ContentAnchorKind
 /// <see cref="CqQuestion"/> (L6.2): a creative question; its translations carry the admin label (title) and the stem
 /// (body), and its 1–10 sub-questions with marks, prompts, model answers and marking guides belong to the version
 /// (content.cq_* tables; difficulty and tags in content.question_details). Students never read it in L6.2.
+/// <see cref="Video"/> (L3.1, owner decisions D1 and D2, 2026-12-18): a video lesson on a Topic or Subtopic only; its
+/// translations carry the title and a description (body), and the version links one provider video
+/// (content.version_videos → content.videos) that must be <see cref="VideoStatus.Ready"/> before it is submitted or
+/// published. Students never play it in L3.1.
 /// </summary>
 public enum ContentType
 {
     TextNote,
     McqQuestion,
     CqQuestion,
+    Video,
 }
 
 /// <summary>

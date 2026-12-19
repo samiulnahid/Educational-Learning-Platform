@@ -27,10 +27,15 @@
 -- content.quarantine_asset_object, content.retire_unwritten_asset_object and content.complete_asset_object_release. Attaching and releasing happen in the
 -- SECURITY DEFINER triggers on content.version_assets, which need no privilege of the caller.
 --
+-- L3.1 video lessons: lp_api reads and inserts video reservations (content.videos) and version links
+-- (content.version_videos; a Draft's link is deleted and inserted again, never updated), and changes a video's status
+-- only through the SECURITY DEFINER function content.record_video_status (EXECUTE granted explicitly; PUBLIC's EXECUTE
+-- revoked by the migration). It has no UPDATE on either table.
+--
 -- Every privilege below is one the API's code was shown to use (backend-architecture.md section 8.1.15 names the code
 -- paths). Grants are COLUMN-LEVEL: SELECT for every column a statement reads (including WHERE, RETURNING, ON CONFLICT
 -- and SET expressions, EXCLUDED references included, and every column of an entity EF Core loads whole), INSERT and
--- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly twenty-one tables whose
+-- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly twenty-two tables whose
 -- rows the API really deletes. No TRUNCATE, REFERENCES, TRIGGER, CREATE, sequence privilege, ownership, grant option
 -- or default privilege anywhere: a new table or column is never reachable by the API until it is granted explicitly.
 --
@@ -50,14 +55,15 @@
 --     functions, types and large objects are checked only in the target database (the one the script runs in);
 --   * one of the seven schemas or the granted tables missing, or not owned by lp_schema_owner; a granted column missing;
 --   * any privilege of lp_api beyond the set below, in any schema including hangfire and public (table-level grants
---     other than the twenty-one DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
+--     other than the twenty-two DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
---   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the eleven approved OB-61 object
---     tracking functions (PUBLIC can EXECUTE functions by default); one of those eleven missing, not SECURITY DEFINER, not
+--   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the twelve approved functions
+--     (the eleven OB-61 object tracking functions and L3.1's content.record_video_status; PUBLIC can EXECUTE functions
+--     by default); one of those twelve missing, not SECURITY DEFINER, not
 --     owned by lp_schema_owner, without the exact hardened setting search_path=pg_catalog, pg_temp, or executable by
 --     PUBLIC;
---   * any function privilege of lp_api other than EXECUTE (not grantable) on its four OB-61 functions;
+--   * any function privilege of lp_api other than EXECUTE (not grantable) on its four OB-61 functions and content.record_video_status;
 --   * lp_api unable to EXECUTE content.anchor_class_id (see the known limits).
 -- After granting it runs the same checks again and verifies that every privilege below is present.
 -- It is idempotent: a second run on a correct state changes nothing.
@@ -305,6 +311,16 @@ LANGUAGE sql IMMUTABLE AS $expected$
         ('content', 'cq_part_prompts', 'INSERT', ARRAY['part_id', 'version_id', 'language_code', 'text']),
         ('content', 'cq_part_answers', 'SELECT', ARRAY['part_id', 'version_id', 'language_code', 'model_answer', 'marking_guide']),
         ('content', 'cq_part_answers', 'INSERT', ARRAY['part_id', 'version_id', 'language_code', 'model_answer', 'marking_guide']),
+        -- L3.1 video lessons: reservations are inserted (their status changes only through content.record_video_status)
+        -- and read with the versions; a Draft's link is deleted and inserted again (the triggers allow Drafts of Video
+        -- items only). The class and creator of a reservation are written, never read.
+        ('content', 'videos', 'SELECT', ARRAY['id', 'item_id', 'version_id', 'provider_video_id', 'status', 'failure_code',
+                                              'max_bytes', 'max_duration_seconds', 'size_bytes', 'duration_seconds',
+                                              'upload_expires_at', 'created_at', 'status_changed_at', 'ready_at']),
+        ('content', 'videos', 'INSERT', ARRAY['id', 'item_id', 'version_id', 'class_id', 'status', 'max_bytes',
+                                              'max_duration_seconds', 'created_by', 'created_at', 'status_changed_at']),
+        ('content', 'version_videos', 'SELECT', ARRAY['version_id', 'video_id']),
+        ('content', 'version_videos', 'INSERT', ARRAY['version_id', 'video_id', 'linked_at']),
 
         -- L5 practice quizzes: created, edited while Draft (texts and rules replaced: deleted and inserted again),
         -- published, unpublished, archived, designated as previews; never deleted. xmin is the concurrency token; the
@@ -393,7 +409,7 @@ LANGUAGE sql IMMUTABLE AS $expanded$
       FROM pg_temp.lp_api_expected_groups() g CROSS JOIN LATERAL unnest(g.columns) AS c(column_name)
 $expanded$;
 
--- The only table-level privileges: DELETE on the twenty-one tables whose rows the API really deletes.
+-- The only table-level privileges: DELETE on the twenty-two tables whose rows the API really deletes.
 CREATE FUNCTION pg_temp.lp_api_expected_tables() RETURNS TABLE (schema_name text, table_name text, privilege text)
 LANGUAGE sql IMMUTABLE AS $tables$
     VALUES
@@ -410,6 +426,7 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('content', 'cq_parts', 'DELETE'),                -- L6.2: a Draft CQ replaced whole (Drafts only)
         ('content', 'cq_part_prompts', 'DELETE'),
         ('content', 'cq_part_answers', 'DELETE'),
+        ('content', 'version_videos', 'DELETE'),          -- L3.1: a Draft's video link replaced or removed (Drafts only)
         ('assessment', 'quiz_translations', 'DELETE'),    -- L5: a Draft quiz's texts and rules replaced (Drafts only)
         ('assessment', 'quiz_rules', 'DELETE'),
         ('assessment', 'test_translations', 'DELETE'),    -- L6.1: a Draft test's texts and questions replaced (Drafts only)
@@ -420,7 +437,8 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('identity', 'user_tokens', 'DELETE')             -- the two-factor secret removed
 $tables$;
 
--- OB-61: the only SECURITY DEFINER functions allowed (the same list in the Worker script), and the ones lp_api executes.
+-- OB-61 and L3.1: the only SECURITY DEFINER functions allowed (the same list in the Worker script), and the ones lp_api
+-- executes.
 CREATE FUNCTION pg_temp.lp_api_definer_functions() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $definers$
     VALUES ('content.reserve_asset_object(text, interval)'),
            ('content.version_assets_attach_object()'),
@@ -432,14 +450,16 @@ CREATE FUNCTION pg_temp.lp_api_definer_functions() RETURNS TABLE (signature text
            ('content.claim_asset_objects(integer)'),
            ('content.complete_asset_object_delete(text, uuid)'),
            ('content.complete_asset_object_purge(text, uuid)'),
-           ('content.record_asset_object_failure(text, uuid, text)')
+           ('content.record_asset_object_failure(text, uuid, text)'),
+           ('content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone)')
 $definers$;
 
 CREATE FUNCTION pg_temp.lp_api_executes() RETURNS TABLE (signature text) LANGUAGE sql IMMUTABLE AS $executes$
     VALUES ('content.reserve_asset_object(text, interval)'),
            ('content.quarantine_asset_object(text)'),
            ('content.retire_unwritten_asset_object(text)'),
-           ('content.complete_asset_object_release(text)')
+           ('content.complete_asset_object_release(text)'),
+           ('content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone)')
 $executes$;
 
 -- Every deviation from the proposed model, one line each (empty when the state is correct). With complete = false the
@@ -562,7 +582,7 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
                                                  WHERE e.schema_name = ca.nspname AND e.table_name = ca.relname
                                                    AND e.column_name = ca.attname AND e.privilege = ca.privilege_type)))
     UNION ALL
-    -- Functions: lp_api only EXECUTE, never grantable, on its four OB-61 functions. Types, large objects, languages
+    -- Functions: lp_api only EXECUTE, never grantable, on its five approved functions. Types, large objects, languages
     -- and foreign objects: no explicit privilege for lp_api.
     SELECT format('function %s: lp_api has %s%s', p.oid::regprocedure, x.privilege_type, CASE WHEN x.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
       FROM pg_catalog.pg_proc p CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) x
@@ -593,7 +613,7 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
       CROSS JOIN LATERAL pg_catalog.aclexplode(d.defaclacl) x
      WHERE d.defaclrole = (SELECT oid FROM api) OR x.grantee = (SELECT oid FROM api)
     UNION ALL
-    -- SECURITY DEFINER: only the eleven approved OB-61 functions (PUBLIC may EXECUTE functions by default) ...
+    -- SECURITY DEFINER: only the twelve approved functions (PUBLIC may EXECUTE functions by default) ...
     SELECT format('function %s is SECURITY DEFINER and not approved', p.oid::regprocedure)
       FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
      WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog', 'information_schema')
@@ -677,6 +697,9 @@ GRANT USAGE ON SCHEMA platform, identity, audit, academic, content, notification
 -- OB-61 object tracking: the API's four SECURITY DEFINER functions (no privilege on content.asset_objects itself).
 GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval), content.quarantine_asset_object(text),
     content.retire_unwritten_asset_object(text), content.complete_asset_object_release(text) TO lp_api;
+
+-- L3.1 video lessons: the one way a video's status changes (no privilege to update content.videos itself).
+GRANT EXECUTE ON FUNCTION content.record_video_status(uuid, text, text, timestamp with time zone, bigint, integer, text, timestamp with time zone) TO lp_api;
 
 -- Column privileges, generated from the single list above (one GRANT per table and privilege; identifiers quoted).
 DO $columns$

@@ -15,6 +15,12 @@
 // permission reads; content.author reorders with the order token; 409 content.order.conflict when stale, 422
 // content.order.items_mismatch unless every listed lesson is named once). Students see kinds, the authors' order and,
 // with an entitlement (test-only `entitled` seed flag), the published version's files.
+// L3.1: video lessons (`contentType: "Video"`, Topic and Subtopic only; `video` on each version without the provider's
+// id). /api/v1/content/videos creates and saves; …/upload reserves a one-time fake upload address (the caller's own
+// Draft, with its token; the new video replaces the Draft's), the address takes one multipart file (counted, then
+// Processing), the first …/refresh after that makes it Ready (600 s), …/video removes it, …/preview answers the fake
+// provider's placeholder for a Ready video. Submit, approve and restore need a Ready video (422 content.video.not_ready);
+// a new version keeps a usable video. Never in a Student response.
 // Not production code.
 
 import { createHash, randomUUID } from "node:crypto";
@@ -25,6 +31,12 @@ const QUESTION_PATH =
   /^\/api\/v1\/content\/questions(?:\/([^/]+)\/(?:versions\/([^/]+)|(duplicates)))?$/;
 const CQ_PATH = /^\/api\/v1\/content\/cq-questions(?:\/([^/]+)\/versions\/([^/]+))?$/;
 const LESSONS_PATH = /^\/api\/v1\/content\/anchors\/([^/]+)\/([^/]+)\/lessons(\/order)?$/;
+const VIDEO_PATH =
+  /^\/api\/v1\/content\/videos(?:\/([^/]+)\/versions\/([^/]+)(?:\/(upload|refresh|preview|video))?)?$/;
+const VIDEO_UPLOAD_PATH = /^\/api\/v1\/content\/video-uploads\/fake\/([0-9a-f]{64})$/;
+const VIDEO_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+const VIDEO_MAX_SECONDS = 60 * 60;
+const VIDEO_USABLE = ["AwaitingUpload", "Processing", "Ready"];
 const LESSON_KINDS = [
   "Note",
   "Overview",
@@ -111,7 +123,9 @@ export function createContentStub({
     PATH.test(pathname) ||
     QUESTION_PATH.test(pathname) ||
     CQ_PATH.test(pathname) ||
-    LESSONS_PATH.test(pathname);
+    LESSONS_PATH.test(pathname) ||
+    VIDEO_PATH.test(pathname) ||
+    VIDEO_UPLOAD_PATH.test(pathname);
 
   const invalid = (res, field) =>
     send(res, 400, {
@@ -137,8 +151,16 @@ export function createContentStub({
    * A version as the API sends it: its languages always; its full text (`translations`) only when `withText` (in an
    * item response the open and the Published version; GET …/versions/{versionId} always), `null` otherwise.
    */
-  const versionResponse = ({ assets, question, cqQuestion, ...version }, withText) => ({
+  /** L3.1: the video as the API sends it: never the provider's id or the upload token. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the provider's details are dropped on purpose
+  const videoResponse = ({ providerId, uploadToken, uploaded, ...video }) => ({
+    ...video,
+    uploadExpiresAt: video.status === "AwaitingUpload" ? video.uploadExpiresAt : null,
+  });
+
+  const versionResponse = ({ assets, question, cqQuestion, video, ...version }, withText) => ({
     ...version,
+    video: video ? videoResponse(video) : null,
     question: withText && question ? questionResponse(question) : null,
     cqQuestion: withText && cqQuestion ? cqResponse(cqQuestion) : null,
     languages: version.translations
@@ -381,6 +403,10 @@ export function createContentStub({
     };
     const content = state(user.world);
     const now = new Date().toISOString();
+    const videoUpload = VIDEO_UPLOAD_PATH.exec(url.pathname);
+    if (videoUpload) return fakeVideoUpload(req, res, cookies, { videoUpload, content, has, now });
+    const videoPath = VIDEO_PATH.exec(url.pathname);
+    if (videoPath) return videos(req, res, cookies, { videoPath, content, viewer, has, user, now });
     const lessonsPath = LESSONS_PATH.exec(url.pathname);
     if (lessonsPath) return lessons(req, res, cookies, { lessonsPath, content, has, viewer });
     const cqPath = CQ_PATH.exec(url.pathname);
@@ -540,6 +566,7 @@ export function createContentStub({
       copy.kind = source.kind ?? null;
       copy.question = copyQuestion(source.question);
       copy.cqQuestion = copyCq(source.cqQuestion);
+      if (source.video && VIDEO_USABLE.includes(source.video.status)) copy.video = source.video;
       copy.assets = source.assets.map((asset) => ({
         ...asset,
         id: randomUUID(),
@@ -618,6 +645,8 @@ export function createContentStub({
           )
         )
           return problem(res, 422, "content.cq_question.incomplete");
+        if (item.contentType === "Video" && version.video?.status !== "Ready")
+          return problem(res, 422, "content.video.not_ready");
         Object.assign(version, {
           state: "Submitted",
           submittedAt: now,
@@ -640,6 +669,8 @@ export function createContentStub({
         break;
       case "approve-and-publish": {
         if (version.state !== "Submitted") return refuse();
+        if (item.contentType === "Video" && version.video?.status !== "Ready")
+          return problem(res, 422, "content.video.not_ready");
         const current = item.versions.find((candidate) => candidate.id === item.publishedVersionId);
         if (current)
           Object.assign(current, { state: "Superseded", supersededAt: now, token: token() });
@@ -669,6 +700,8 @@ export function createContentStub({
           return problem(res, 422, "content.restore.published_version_exists");
         if (version.state !== "Superseded")
           return problem(res, 422, "content.restore.target_not_restorable");
+        if (item.contentType === "Video" && version.video?.status !== "Ready")
+          return problem(res, 422, "content.video.not_ready");
         decide("Restored", text(body.reason));
         Object.assign(version, { state: "Published", publishedAt: now });
         item.publishedVersionId = version.id;
@@ -814,6 +847,142 @@ export function createContentStub({
     version.cqQuestion = cq;
     version.token = token();
     return send(res, 200, detail(item, viewer));
+  }
+
+  /** L3.1: create and save a video lesson; reserve, refresh, remove and preview its video. */
+  async function videos(req, res, cookies, { videoPath, content, viewer, has, user, now }) {
+    const [, itemId, versionId, action] = videoPath;
+    if (!verifyStateChange(req, res, cookies)) return;
+    const body = req.method === "DELETE" ? undefined : await readJson(req);
+    const reads = action === "refresh" || action === "preview";
+    if (reads ? ![AUTHOR, REVIEW, WITHDRAW, PREVIEW].some(has) : !has(AUTHOR))
+      return problem(res, 403, "auth.forbidden");
+    if (!itemId) {
+      if (req.method !== "POST") return problem(res, 404, "stub.not_found");
+      const translations = translationsOf(body);
+      if (!KINDS.includes(body?.anchorKind) || !body?.anchorId || !translations)
+        return invalid(res, "translations");
+      if (body.anchorKind !== "Topic" && body.anchorKind !== "Subtopic")
+        return problem(res, 422, "content.video.anchor_not_allowed");
+      const item = {
+        id: randomUUID(),
+        contentType: "Video",
+        anchorKind: body.anchorKind,
+        anchorId: body.anchorId,
+        classId: "00000000-0000-7000-8000-000000001006",
+        status: "Active",
+        publishedVersionId: null,
+        isPreview: false,
+        createdAt: now,
+        token: token(),
+        versions: [],
+        sortOrder: nextSortOrder(content, body.anchorKind, body.anchorId),
+      };
+      newVersion(item, user.id, translations);
+      content.items.set(item.id, item);
+      return send(res, 201, detail(item, viewer));
+    }
+    const item = content.items.get(itemId);
+    if (!item || !item.versions.some((version) => visible(version, viewer)))
+      return problem(res, 404, "content.item.not_found");
+    const version = item.versions.find(
+      (candidate) => candidate.id === versionId && visible(candidate, viewer),
+    );
+    if (!version) return problem(res, 404, "content.version.not_found");
+
+    if (reads) {
+      if (req.method !== "POST") return problem(res, 404, "stub.not_found");
+      const video = version.video;
+      if (!video) return problem(res, 404, "content.video.not_found");
+      if (action === "refresh") {
+        if (video.status === "Processing" && video.uploaded) {
+          Object.assign(video, {
+            status: "Ready",
+            durationSeconds: 600,
+            statusChangedAt: now,
+            readyAt: now,
+          });
+        }
+        return send(res, 200, videoResponse(video));
+      }
+      if (video.status !== "Ready") return problem(res, 422, "content.video.not_ready");
+      return send(res, 200, {
+        provider: "Fake",
+        url: `fake://preview/${randomUUID()}`,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      });
+    }
+
+    // Writes: the caller's own Draft of a Video item.
+    if (version.authorId !== user.id) return problem(res, 403, "content.version.author_only");
+    if (action !== "video" && body?.version !== version.token)
+      return problem(res, 409, "content.version.version_conflict");
+    if (item.contentType !== "Video") return problem(res, 422, "content.item.wrong_content_type");
+    if (version.state !== "Draft") return problem(res, 422, "content.version.not_editable");
+
+    if (!action) {
+      if (req.method !== "PUT") return problem(res, 404, "stub.not_found");
+      const translations = translationsOf(body);
+      if (!translations) return invalid(res, "translations");
+      version.translations = translations;
+      version.token = token();
+      return send(res, 200, detail(item, viewer));
+    }
+    if (action === "video") {
+      if (req.method !== "DELETE") return problem(res, 404, "stub.not_found");
+      if (!version.video) return problem(res, 404, "content.video.not_found");
+      version.video = undefined;
+      version.token = token();
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
+    if (req.method !== "POST") return problem(res, 404, "stub.not_found");
+    const uploadToken = createHash("sha256").update(randomUUID()).digest("hex");
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    version.video = {
+      id: randomUUID(),
+      status: "AwaitingUpload",
+      failureCode: null,
+      maxBytes: VIDEO_MAX_BYTES,
+      maxDurationSeconds: VIDEO_MAX_SECONDS,
+      sizeBytes: null,
+      durationSeconds: null,
+      uploadExpiresAt: expiresAt,
+      statusChangedAt: now,
+      readyAt: null,
+      providerId: `fake-${randomUUID()}`,
+      uploadToken,
+    };
+    version.token = token();
+    return send(res, 200, {
+      video: videoResponse(version.video),
+      uploadUrl: `/api/v1/content/video-uploads/fake/${uploadToken}`,
+      uploadExpiresAt: expiresAt,
+    });
+  }
+
+  /** L3.1: the fake provider's one-time upload address (an authenticated author with the CSRF token, like the API). */
+  async function fakeVideoUpload(req, res, cookies, { videoUpload, content, has, now }) {
+    if (req.method !== "POST") return problem(res, 404, "stub.not_found");
+    if (!verifyStateChange(req, res, cookies)) return;
+    if (!has(AUTHOR)) return problem(res, 403, "auth.forbidden");
+    const video = [...content.items.values()]
+      .flatMap((item) => item.versions)
+      .map((version) => version.video)
+      .find((candidate) => candidate?.uploadToken === videoUpload[1]);
+    if (!video || video.status !== "AwaitingUpload")
+      return problem(res, 404, "content.video.not_found");
+    const part = filePart(req.headers["content-type"], await readBytes(req));
+    if (!part || part.bytes.length === 0) return problem(res, 400, "content.asset.invalid_upload");
+    Object.assign(video, {
+      status: "Processing",
+      sizeBytes: part.bytes.length,
+      statusChangedAt: now,
+      uploadToken: undefined,
+      uploaded: true,
+    });
+    res.writeHead(204, { "Cache-Control": "no-store" });
+    return res.end();
   }
 
   /** OB-61: upload (own Draft, 20 at most), download (anyone who may see the version), delete (own Draft). */

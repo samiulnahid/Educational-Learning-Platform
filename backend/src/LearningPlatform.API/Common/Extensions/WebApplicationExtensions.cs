@@ -16,6 +16,11 @@ public static class WebApplicationExtensions
     /// </summary>
     public static WebApplication UseApiPipeline(this WebApplication app)
     {
+        // Before anything that logs or returns the request path: secrets in an address (route values marked
+        // [SensitiveRouteValue], such as the fake video provider's one-time upload token) become placeholders. Routing has
+        // already run (WebApplication adds UseRouting at the start), so the endpoint still receives the real value.
+        app.UseMiddleware<SensitiveRouteValueMiddleware>();
+
         // First, so every response carries the security headers (S1.8, S2.7), errors and redirects included.
         // Swagger UI gets its own CSP only in Development with Swagger enabled (D6); elsewhere the strict API policy.
         app.UseMiddleware<SecurityHeadersMiddleware>(new SecurityHeadersOptions(

@@ -523,6 +523,36 @@
   <data name="content.cq_question.incomplete.detail" xml:space="preserve">
     <value>সৃজনশীল প্রশ্নটিতে এক থেকে দশটি উপপ্রশ্ন থাকতে হবে, প্রতিটিতে ১ থেকে ২০ নম্বর এবং প্ল্যাটফর্মের ডিফল্ট ভাষায় একটি প্রশ্ন ও একটি নমুনা উত্তর থাকতে হবে।</value>
   </data>
+  <data name="content.video.anchor_not_allowed.title" xml:space="preserve">
+    <value>এখানে ভিডিও যোগ করা যাবে না</value>
+  </data>
+  <data name="content.video.anchor_not_allowed.detail" xml:space="preserve">
+    <value>ভিডিও শুধু কোনো টপিক বা সাবটপিকে যোগ করা যায়।</value>
+  </data>
+  <data name="content.video.not_found.title" xml:space="preserve">
+    <value>ভিডিও পাওয়া যায়নি</value>
+  </data>
+  <data name="content.video.not_found.detail" xml:space="preserve">
+    <value>এই সংস্করণে কোনো ভিডিও নেই।</value>
+  </data>
+  <data name="content.video.not_ready.title" xml:space="preserve">
+    <value>ভিডিও প্রস্তুত নয়</value>
+  </data>
+  <data name="content.video.not_ready.detail" xml:space="preserve">
+    <value>জমা, অনুমোদন বা প্রকাশের আগে এই সংস্করণের ভিডিওর প্রসেসিং শেষ হতে হবে।</value>
+  </data>
+  <data name="content.video.upload_in_progress.title" xml:space="preserve">
+    <value>আপলোড প্রস্তুত হচ্ছে</value>
+  </data>
+  <data name="content.video.upload_in_progress.detail" xml:space="preserve">
+    <value>এই সংস্করণের জন্য আরেকটি আপলোড প্রস্তুত হচ্ছে। একটু পরে আবার চেষ্টা করুন।</value>
+  </data>
+  <data name="content.video.provider_unavailable.title" xml:space="preserve">
+    <value>ভিডিও সেবা পাওয়া যাচ্ছে না</value>
+  </data>
+  <data name="content.video.provider_unavailable.detail" xml:space="preserve">
+    <value>ভিডিও সেবাটি এখন পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করুন।</value>
+  </data>
   <data name="content.preview.not_supported.title" xml:space="preserve">
     <value>প্রিভিউ সম্ভব নয়</value>
   </data>

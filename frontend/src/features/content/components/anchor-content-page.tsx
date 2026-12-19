@@ -11,7 +11,12 @@ import { LoadingSkeleton } from "@/components/shared/loading-skeleton";
 import { PageHeader } from "@/components/shared/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { type AnchorKind, type LessonKind, LESSON_KINDS } from "@/features/content/api";
+import {
+  allowsVideo,
+  type AnchorKind,
+  type LessonKind,
+  LESSON_KINDS,
+} from "@/features/content/api";
 import {
   ItemStatusBadge,
   LessonKindBadge,
@@ -31,6 +36,7 @@ import {
   useCreateCqQuestion,
   useCreateQuestion,
   useCreateTextNote,
+  useCreateVideo,
 } from "@/features/content/queries";
 import { Badge } from "@/components/ui/badge";
 import type { Locale } from "@/i18n/locales";
@@ -44,6 +50,7 @@ import { isApiError } from "@/lib/api/errors";
  * outside the scope is answered as not found), and — with `content.author` — forms for a new TextNote, MCQ or CQ.
  * L5: the anchor's practice quizzes, for holders of `quiz.manage` or `content.preview`. L6.1: its timed tests, for holders
  * of `exam.manage` or `content.preview`. L2.1: the kind of each lesson, a kind filter, and the lesson order Students see.
+ * L3.1: on a Topic or Subtopic only, a form for a new video lesson (its video is uploaded on the item page).
  */
 export function AnchorContentPage(props: {
   anchorKind: AnchorKind;
@@ -96,13 +103,15 @@ function AnchorItems({
   const locale = useLocale() as Locale;
   const router = useRouter();
   const [page, setPage] = useState(1);
-  const [creating, setCreating] = useState<"note" | "question" | "cq">();
+  const [creating, setCreating] = useState<"note" | "question" | "cq" | "video">();
   const [error, setError] = useState<string>();
   const [kind, setKind] = useState<LessonKind>();
   const items = useContentItems(anchorKind, anchorId, page, kind);
   const create = useCreateTextNote();
   const createQuestion = useCreateQuestion();
   const createCq = useCreateCqQuestion();
+  const createVideo = useCreateVideo();
+  const videoAllowed = allowsVideo(anchorKind);
   const ordered = [
     defaultLanguage,
     ...languages.filter((language) => language !== defaultLanguage),
@@ -154,6 +163,16 @@ function AnchorItems({
               >
                 {t("anchor.newCq")}
               </Button>
+              {videoAllowed ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setCreating("video")}
+                  className="focus-visible:ring-ring"
+                >
+                  {t("anchor.newVideo")}
+                </Button>
+              ) : null}
             </div>
           ) : null
         }
@@ -220,6 +239,44 @@ function AnchorItems({
               setError(undefined);
               try {
                 const created = await createCq.mutateAsync({ anchorKind, anchorId, ...input });
+                router.push(localizeHref(itemHref(created.item.id), locale));
+              } catch (failure) {
+                setError(contentErrorMessage(failure, t, (key) => tApi(key)));
+              }
+            }}
+          />
+          {error ? (
+            <Alert variant="destructive" role="alert">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          ) : null}
+        </section>
+      ) : null}
+      {creating === "video" && videoAllowed ? (
+        <section
+          aria-labelledby="new-video-heading"
+          className="grid gap-4 rounded-xl border bg-card p-4 sm:p-6"
+        >
+          <h2 id="new-video-heading" className="text-lg font-semibold">
+            {t("anchor.newVideoTitle")}
+          </h2>
+          <p className="text-sm text-muted-foreground">{t("anchor.newVideoHelp")}</p>
+          <TextNoteEditor
+            idPrefix="new-video"
+            variant="video"
+            languages={languages}
+            defaultLanguage={defaultLanguage}
+            submitLabel={t("anchor.createDraft")}
+            busy={createVideo.isPending}
+            onCancel={() => setCreating(undefined)}
+            onSubmit={async (translations) => {
+              setError(undefined);
+              try {
+                const created = await createVideo.mutateAsync({
+                  anchorKind,
+                  anchorId,
+                  translations,
+                });
                 router.push(localizeHref(itemHref(created.item.id), locale));
               } catch (failure) {
                 setError(contentErrorMessage(failure, t, (key) => tApi(key)));
