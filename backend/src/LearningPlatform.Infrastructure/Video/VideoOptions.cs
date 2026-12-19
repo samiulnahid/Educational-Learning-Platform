@@ -18,7 +18,10 @@ namespace LearningPlatform.Infrastructure.Video;
 /// </list>
 /// <c>MaxUploadBytes</c> and <c>MaxDurationSeconds</c> are owner decision D3's limits (defaults 2 GB and 60 minutes;
 /// ranges in <see cref="VideoUploadLimits"/>). No secrets belong in configuration files: the API token comes from an
-/// environment variable (<c>Video__CloudflareStream__ApiToken</c>) or user-secrets.
+/// environment variable (<c>Video__CloudflareStream__ApiToken</c>) or user-secrets. A token supplied by an
+/// <c>appsettings*.json</c> file stops the host, whatever the provider and even when a later source (an environment
+/// variable, empty or not, or user-secrets) overrides it, so switching to Cloudflare Stream can never leave the API's or
+/// the Worker's token in a committed file.
 /// </summary>
 public sealed class VideoOptions
 {
@@ -40,6 +43,9 @@ public sealed class VideoOptions
     {
         services.AddOptions<VideoOptions>()
             .Bind(configuration.GetSection(SectionName), binder => binder.ErrorOnUnknownConfiguration = true)
+            .Validate(
+                _ => !TokenFromAppSettings(configuration),
+                $"{SectionName}:CloudflareStream:ApiToken must come from an environment variable or user-secrets, never from an appsettings file.")
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<VideoOptions>, VideoOptionsValidator>();
         services.AddSingleton(provider =>
@@ -60,6 +66,26 @@ public sealed class VideoOptions
                 _ => new UnavailableVideoProvider(),
             };
         });
+    }
+
+    /// <summary>
+    /// Whether any loaded appsettings file holds a non-empty Cloudflare Stream API token, whichever source wins: a token
+    /// written in such a file is refused even when an environment variable (empty or not) or user-secrets overrides it.
+    /// An empty value in a file (a placeholder) is not a token. Other sources are not inspected.
+    /// </summary>
+    internal static bool TokenFromAppSettings(IConfiguration configuration)
+    {
+        if (configuration is not IConfigurationRoot root)
+        {
+            return false;
+        }
+
+        var key = $"{SectionName}:{nameof(CloudflareStream)}:{nameof(CloudflareStreamOptions.ApiToken)}";
+        return root.Providers.Any(source =>
+            source is FileConfigurationProvider { Source.Path: { } path }
+            && Path.GetFileName(path).StartsWith("appsettings", StringComparison.OrdinalIgnoreCase)
+            && source.TryGet(key, out var value)
+            && !string.IsNullOrEmpty(value));
     }
 }
 
