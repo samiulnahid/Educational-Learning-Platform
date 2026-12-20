@@ -290,29 +290,8 @@ public sealed class StudentQuizHandlers(
     {
         var languages = await LanguagesAsync(cancellationToken);
         var quiz = await quizzes.GetAsync(attempt.QuizId, cancellationToken);
-        var versionIds = attempt.Questions.Select(question => question.VersionId).ToArray();
-        var stems = (await content.GetTranslationsAsync(versionIds, cancellationToken)).ToLookup(text => text.VersionId, text => text.Text);
-        var keyed = await questions.GetAsync(versionIds, cancellationToken);
         var submitted = attempt.Status == QuizAttemptStatus.Submitted;
-
-        var items = attempt.Questions.OrderBy(question => question.Position).Select(question =>
-        {
-            var data = keyed[question.VersionId];
-            var stem = StudentContentHandlers.Choose(stems[question.VersionId].Select(text => (text.LanguageCode, text.Body)).ToArray(), languages);
-            var options = data.Options.ToDictionary(option => option.Id);
-            return new StudentQuizQuestionResponse(
-                question.Position,
-                stem.Text,
-                stem.Language,
-                stem.Language != languages.Interface,
-                QuizSelection.SelectsMultiple(data),
-                question.OptionOrder.Select(id => new StudentQuizOptionResponse(id, Text(options[id].Texts, stem.Language, languages) ?? string.Empty)).ToArray(),
-                // Before submission: nothing about the answer key, the grade or the explanation.
-                submitted ? question.SelectedOptionIds?.ToArray() ?? [] : null,
-                submitted ? question.IsCorrect : null,
-                submitted ? question.OptionOrder.Where(id => options[id].IsCorrect).ToArray() : null,
-                submitted ? Text(data.Explanations, stem.Language, languages) : null);
-        }).ToArray();
+        var items = await AttemptQuestionView.BuildAsync(attempt.Questions, submitted, content, questions, languages, cancellationToken);
 
         var title = quiz is null ? string.Empty
             : StudentContentHandlers.Choose(quiz.Texts.Select(text => (text.LanguageCode, text.Title)).ToArray(), languages).Text;
@@ -320,13 +299,6 @@ public sealed class StudentQuizHandlers(
             attempt.Id, attempt.QuizId, title, attempt.Status.ToString(), attempt.StartedAt, attempt.SubmittedAt, attempt.QuestionCount,
             submitted ? attempt.CorrectCount : null, items);
     }
-
-    /// <summary>The text in the stem's language, else the interface language, else the platform default, else the first.</summary>
-    private static string? Text(IReadOnlyList<QuestionText> texts, string preferred, (string Interface, string Default) languages) =>
-        (texts.FirstOrDefault(text => text.LanguageCode == preferred)
-            ?? texts.FirstOrDefault(text => text.LanguageCode == languages.Interface)
-            ?? texts.FirstOrDefault(text => text.LanguageCode == languages.Default)
-            ?? texts.OrderBy(text => text.LanguageCode, StringComparer.Ordinal).FirstOrDefault())?.Text;
 
     private static StudentQuizResponse ToResponse(QuizRow quiz, string access, (string Interface, string Default) languages, StudentQuizState? state)
     {

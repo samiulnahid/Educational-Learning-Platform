@@ -58,6 +58,13 @@ public static class AssessmentErrorCodes
     public const string TestReleaseWindowOpen = "assessment.test.release_window_open";
     public const string TestReleaseUngraded = "assessment.test.release_ungraded";
     public const string TestAlreadyReleased = "assessment.test.already_released";
+
+    // L8a revision practice.
+    public const string RevisionNoQuestions = "assessment.revision.no_questions";
+    public const string RevisionNotFound = "assessment.revision.not_found";
+    public const string RevisionAlreadySubmitted = "assessment.revision.already_submitted";
+    public const string RevisionInvalidAnswer = "assessment.revision.invalid_answer";
+    public const string RevisionQuestionsChanged = "assessment.revision.questions_changed";
 }
 
 /// <summary>The expected failures of the assessment module; the messages are English fallbacks of the localized texts.</summary>
@@ -113,6 +120,13 @@ public static class AssessmentErrors
     public static readonly Error TestReleaseWindowOpen = Error.BusinessRule(AssessmentErrorCodes.TestReleaseWindowOpen, "The results can be released only after the test's window has closed.");
     public static readonly Error TestReleaseUngraded = Error.BusinessRule(AssessmentErrorCodes.TestReleaseUngraded, "Every CQ answer must be graded before the results are released.");
     public static readonly Error TestAlreadyReleased = Error.Conflict(AssessmentErrorCodes.TestAlreadyReleased, "The test's results are already released.");
+
+    // L8a revision practice.
+    public static readonly Error RevisionNoQuestions = Error.BusinessRule(AssessmentErrorCodes.RevisionNoQuestions, "There are no open mistakes to practise in this class now.");
+    public static readonly Error RevisionNotFound = Error.NotFound(AssessmentErrorCodes.RevisionNotFound, "The revision attempt was not found.");
+    public static readonly Error RevisionAlreadySubmitted = Error.Conflict(AssessmentErrorCodes.RevisionAlreadySubmitted, "This revision attempt has already been submitted.");
+    public static readonly Error RevisionInvalidAnswer = Error.Validation(AssessmentErrorCodes.RevisionInvalidAnswer, "An answer names a question or an option that is not part of this revision attempt.");
+    public static readonly Error RevisionQuestionsChanged = Error.Conflict(AssessmentErrorCodes.RevisionQuestionsChanged, "A question changed while the revision was starting. Try again.");
 }
 
 /// <summary>The audit actions and entity types of the assessment module (one event per admin change, same transaction).</summary>

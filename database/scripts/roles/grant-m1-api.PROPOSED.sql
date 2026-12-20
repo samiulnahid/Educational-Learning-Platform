@@ -394,6 +394,18 @@ LANGUAGE sql IMMUTABLE AS $expected$
         ('assessment', 'test_attempt_graders', 'UPDATE', ARRAY['grader_id', 'changed_at']),
         ('assessment', 'test_result_releases', 'SELECT', ARRAY['test_id', 'released_by', 'released_at']),
         ('assessment', 'test_result_releases', 'INSERT', ARRAY['test_id', 'released_by', 'released_at']),
+        -- L8a revision practice: started (INSERT ... ON CONFLICT (student_id, class_id) WHERE status = 'InProgress' DO
+        -- NOTHING), locked FOR UPDATE and submitted once; each question answered once; never deleted (triggers refuse).
+        ('assessment', 'revision_attempts', 'SELECT', ARRAY['id', 'student_id', 'class_id', 'status', 'question_count',
+            'correct_count', 'started_at', 'submitted_at']),
+        ('assessment', 'revision_attempts', 'INSERT', ARRAY['id', 'student_id', 'class_id', 'status', 'question_count',
+            'started_at']),
+        ('assessment', 'revision_attempts', 'UPDATE', ARRAY['status', 'correct_count', 'submitted_at']),
+        ('assessment', 'revision_attempt_questions', 'SELECT', ARRAY['attempt_id', 'position', 'item_id', 'version_id',
+            'option_order', 'selected_option_ids', 'is_correct']),
+        ('assessment', 'revision_attempt_questions', 'INSERT', ARRAY['attempt_id', 'position', 'item_id', 'version_id',
+            'option_order']),
+        ('assessment', 'revision_attempt_questions', 'UPDATE', ARRAY['selected_option_ids', 'is_correct']),
 
         -- The outbox: the API enqueues account-token emails and cancels superseded ones. It never reads a payload or the
         -- delivery columns (the Worker delivers); SELECT covers only what the cancel statement reads.

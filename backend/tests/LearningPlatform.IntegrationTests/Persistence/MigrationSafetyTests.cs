@@ -42,6 +42,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string LessonStructureMigration = "20261217172958_Content_LessonStructure";
     private const string VideosMigration = "20261218124144_Content_Videos";
     private const string VideoStatusSyncMigration = "20261219104252_Content_VideoStatusSync";
+    private const string RevisionMigration = "20261220130718_Assessment_Revision";
 
     private const string HasPasswordIsGenerated =
         "SELECT 1 FROM pg_attribute WHERE attrelid = 'identity.users'::regclass AND attname = 'has_password' AND attgenerated = 's' AND attnotnull";
@@ -57,7 +58,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration, TestsMigration, CqQuestionsMigration, CqGradingMigration, LessonStructureMigration, VideosMigration, VideoStatusSyncMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration, TestsMigration, CqQuestionsMigration, CqGradingMigration, LessonStructureMigration, VideosMigration, VideoStatusSyncMigration, RevisionMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -106,7 +107,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["23"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["24"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
         Assert.True(await ExistsAsync(HasPasswordIsGenerated, target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'notification' AND table_name = 'outbox_messages' AND column_name = 'claim_id' AND is_nullable = 'YES'",
@@ -125,7 +126,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
             target));
         Assert.Equal(["12"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility", target));
         Assert.Equal(["16"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'", target)); // L3.1: + videos, version_videos; L3.2a B2: + video_status_checks
-        Assert.Equal(["14"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'assessment'", target));
+        Assert.Equal(["16"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'assessment'", target));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_trigger WHERE tgname = 'trg_versions_consistency' AND tgdeferrable AND tginitdeferred", target));
         Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'academic'", target));
         Assert.Equal(["8|1"], await ListAsync("SELECT (SELECT count(*) FROM academic.classes) || '|' || (SELECT count(*) FROM academic.curriculum_editions)", target));
@@ -298,6 +299,29 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.True(await ExistsAsync(modelAnswers));
         Assert.True(await ExistsAsync(cqInTests));
         Assert.True(await ExistsAsync(emptyOrder));
+    }
+
+    [Fact]
+    public async Task Revision_RollsBackWithoutItsTablesOrTriggers_AndCanBeReapplied()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
+        const string tables =
+            "SELECT 1 WHERE to_regclass('assessment.revision_attempts') IS NOT NULL AND to_regclass('assessment.revision_attempt_questions') IS NOT NULL";
+        const string anyTable =
+            "SELECT 1 WHERE to_regclass('assessment.revision_attempts') IS NOT NULL OR to_regclass('assessment.revision_attempt_questions') IS NOT NULL";
+        const string functions = "SELECT 1 FROM pg_proc WHERE proname LIKE 'revision_attempt%'";
+
+        await migrator.MigrateAsync(VideoStatusSyncMigration);
+
+        Assert.False(await ExistsAsync(anyTable));
+        Assert.False(await ExistsAsync(functions));
+        Assert.True(await ExistsAsync("SELECT 1 FROM pg_proc WHERE proname = 'attempt_questions_before_insert'"));
+
+        await migrator.MigrateAsync();
+
+        Assert.True(await ExistsAsync(tables));
+        Assert.True(await ExistsAsync(functions));
     }
 
     private async Task<bool> ExistsAsync(string sql, string? connectionString = null) =>

@@ -895,4 +895,34 @@
   <data name="content.order.items_mismatch.detail" xml:space="preserve">
     <value>The new order must list every lesson of this academic item exactly once, and nothing else.</value>
   </data>
+  <data name="assessment.revision.no_questions.title" xml:space="preserve">
+    <value>Nothing to practise</value>
+  </data>
+  <data name="assessment.revision.no_questions.detail" xml:space="preserve">
+    <value>There are no open mistakes to practise in this class now.</value>
+  </data>
+  <data name="assessment.revision.not_found.title" xml:space="preserve">
+    <value>Revision not found</value>
+  </data>
+  <data name="assessment.revision.not_found.detail" xml:space="preserve">
+    <value>The revision attempt was not found.</value>
+  </data>
+  <data name="assessment.revision.already_submitted.title" xml:space="preserve">
+    <value>Already submitted</value>
+  </data>
+  <data name="assessment.revision.already_submitted.detail" xml:space="preserve">
+    <value>This revision attempt has already been submitted.</value>
+  </data>
+  <data name="assessment.revision.invalid_answer.title" xml:space="preserve">
+    <value>Invalid answer</value>
+  </data>
+  <data name="assessment.revision.invalid_answer.detail" xml:space="preserve">
+    <value>An answer names a question or an option that is not part of this revision attempt.</value>
+  </data>
+  <data name="assessment.revision.questions_changed.title" xml:space="preserve">
+    <value>Questions changed</value>
+  </data>
+  <data name="assessment.revision.questions_changed.detail" xml:space="preserve">
+    <value>A question changed while the revision was starting. Try again.</value>
+  </data>
 </root>

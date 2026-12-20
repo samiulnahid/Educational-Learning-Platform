@@ -1157,7 +1157,7 @@ L3.2a's approved design for the first four is in §15.
   refuses an address after its `exp`; signing keys and an embedded player (with its CSP) only if the owner decides so;
   OB-43 and OB-44 stay open.
 
-## 17. L7a Student Results and Progress (implemented 2026-12-20; on `feature/l7a-student-progress`; not committed)
+## 17. L7a Student Results and Progress (implemented 2026-12-20; merged into `main` by PR #24 at `2cfb516`)
 
 The first slice of L7 (module roadmap §1). The owner approved it on 2026-12-20 with decisions D1–D6:
 - **D1:** practice quizzes and tests only. There is no lesson-reading or video-watching tracking.
@@ -1260,7 +1260,7 @@ The first slice of L7 (module roadmap §1). The owner approved it on 2026-12-20 
 
 ### 17.4 Interpretations to confirm and remaining work
 
-- **Interpretations (reported to the owner):**
+- **Interpretations (confirmed by the owner, 2026-12-20):**
   - "Available" includes quizzes and tests the Student can see but cannot take yet without a subscription. They are
     listed as locked, like the existing lists.
   - A test counts as available once its window opens.
@@ -1270,3 +1270,117 @@ The first slice of L7 (module roadmap §1). The owner approved it on 2026-12-20 
   - mistakes and revision (L8);
   - the L9 dashboard aggregations (continue watching, upcoming tests);
   - analytics (G5).
+
+## 18. L8a My Mistakes and Revision Practice (implemented 2026-12-20; on `feature/l8a-mistakes-revision`; not committed)
+
+The first slice of L8 (module roadmap §1). The owner approved it on 2026-12-20 with decisions 1–9:
+1. A mistake is created when a Student answers an MCQ incorrectly in any eligible submitted attempt.
+2. Mistakes are tracked per question edition (version).
+3. A mistake is resolved by a correct answer to that same version in a later eligible attempt. Repeated wrong answers
+   update the existing mistake; there are never duplicate unresolved records.
+4. Test mistakes stay hidden until the test's results are released.
+5. Questions reserved for tests never appear in revision practice.
+6. Revision follows the practice-quiz access rules: approved class, entitlement, and the free-preview exception.
+7. Both the mistake log and revision practice are in this milestone.
+8. No spaced-revision scheduling.
+9. MCQ only; no CQ.
+
+### 18.1 Rules as implemented
+
+- **Derived, not stored:** mistakes are computed on every read from the immutable graded answers (quiz
+  `attempt_questions`, test `test_attempt_answers`, `revision_attempt_questions`). There is no mistake table, so:
+  - there is one record per (version, class) by construction (decision 3), with `wrongCount` the number of wrong
+    answers;
+  - the release rule applies automatically (decision 4): a test's answers are read only when the attempt is finished
+    and the test is released (explicit release row, or closed with no CQ question), the same rule as
+    `TestSchedule.ResultsReleased`;
+  - nothing needs a backfill, and existing attempts count from the start.
+- **Eligible answers:** MCQ answers with a grade, in a submitted quiz attempt, a finished (submitted or expired) and
+  released test attempt, or a submitted revision. An unanswered question graded incorrect counts as wrong. CQ answers
+  (empty option order, no grade) never count.
+- **Open or resolved:** open when the latest eligible answer of the version is wrong. Answers at the same instant count
+  as wrong first (a tie never resolves a mistake). `resolvedAt` is the first correct answer after the latest wrong one.
+- **Revision availability** (open mistakes only; the summary's `revisable` counts `Available`):
+  - `Unavailable`: the item is not in the class's practice pool (the L5 pool: Published McqQuestion of an Active item on a
+    visible anchor, never reserved for tests; decision 5);
+  - `Updated`: the pool holds a newer version of the item (decision 2: the old version cannot be practised);
+  - `Locked`: no active entitlement for the class and the Student did not meet the version in a quiz or test that is a
+    free preview now (decision 6);
+  - `Available` otherwise.
+- **Revision attempts:**
+  - one InProgress revision per Student and class (a partial unique index; starting again resumes it, and a concurrent
+    start loses and resumes the winner's);
+  - `questionCount` 1–50: a random selection of the `Available` mistakes (fewer if fewer exist), options shuffled, versions
+    pinned and locked `FOR SHARE` while starting (`409 assessment.revision.questions_changed` if one changed);
+  - nothing available: `403 content.subscription_required` when some are `Locked`, else
+    `422 assessment.revision.no_questions`;
+  - graded on submission under a row lock with the practice-quiz rules (`QuizSelection.IsCorrect`), once; the key and
+    explanations only once submitted; the answers then feed the mistakes.
+- **Access:**
+  - the log and the summary need only the approved class (the Student's own results, like L7a D5);
+  - starting a revision, and reading or submitting one in progress, also need the entitlement, or every question
+    preview-sourced (the free-preview exception);
+  - a submitted revision needs only the approved class; a revoked class's revisions are `404`.
+- **Never in the log:** options, keys, explanations or the Student's answers. Every response is `no-store`.
+
+### 18.2 Implementation
+
+- **Domain:** `Assessment/RevisionEntities.cs` (`RevisionAttempt`, `RevisionAttemptQuestion`, `RevisionRules`).
+- **Database:** migration `20261220130718_Assessment_Revision` (schema `assessment`):
+  - `revision_attempts` (status, `question_count` 1–50, status fields, a unique InProgress index per Student and class);
+  - `revision_attempt_questions` (one row per position, unique item per attempt, composite FK to `content.versions`);
+  - triggers: no delete or truncate; an attempt starts InProgress and is submitted once with every answer and a matching
+    correct count; each question is answered once while InProgress; a new question must be a Published McqQuestion of
+    an Active item of the attempt's class, not reserved, previously answered wrongly by the Student in an eligible
+    attempt, with a permutation of the version's options;
+  - the Down migration refuses while revision attempts exist.
+  - `grant-m1-api.PROPOSED.sql`: SELECT, INSERT and UPDATE column grants for the two tables, no DELETE (PROPOSED, not
+    deployed).
+- **Application:** `Assessment/Mistakes/` (`IStudentMistakeReadQueries`, `IRevisionAttemptRepository`,
+  `IRevisionAttemptReadQueries`, `MistakeAvailability`, `StudentMistakeHandlers`, `StudentRevisionHandlers`,
+  validators). `Assessment/Attempts/AttemptQuestionView.cs` is the question view shared with practice quizzes
+  (extracted from `StudentQuizHandlers`, unchanged behaviour).
+- **Infrastructure:** `Assessment/StudentMistakePersistence.cs`: one SQL statement for the mistakes (`UNION ALL` of the
+  three answer sources, then per-version totals, latest answer and latest wrong answer); the revision repository and
+  reads mirror the practice-quiz ones.
+- **API:** `StudentMistakesController` (`docs/api/README.md`, "Student mistakes and revision practice (L8a)"); Bangla
+  and English problem texts for the five revision error codes.
+- **Frontend:**
+  - `features/student-mistakes/` (api, schemas, queries, labels, components);
+  - `/student/mistakes`: class chooser (kept in `?class=`), open, resolved and revisable counts, a revision starter (or
+    resume), and the mistake log with Open, Resolved and All filters and paging; each mistake links to the attempt
+    where it was last made and says why it cannot be practised;
+  - `/student/revision-attempts/[attemptId]`: answering and the graded result, reusing the practice-quiz form and
+    result (`AttemptAnswerForm`, `GradedAttempt`, extracted with identical markup);
+  - navigation has "My mistakes"; messages in `messages/{en,bn}/studentMistakes.json`.
+
+### 18.3 Tests
+
+- **Integration** (`StudentMistakesApiTests`, disposable database):
+  - one mistake per version across repeated wrong answers, `wrongCount`, newest first, stems only;
+  - revision start, resume, no key before submission, submit once (409 after); a correct answer resolves, a wrong one
+    keeps it open with the revision as its latest source; a later correct quiz resolves, a later wrong quiz reopens;
+  - a corrected question is `Updated` and a reserved one `Unavailable`; then `422`;
+  - an MCQ-only test is hidden until it closes; a test with a CQ is hidden after the close and the grading until the
+    explicit release; a CQ is never a mistake; reserved test questions are `Unavailable`;
+  - the free-preview exception lets an unsubscribed Student revise; when the preview ends the log stays and the revision
+    needs a subscription (403) until an entitlement is granted;
+  - another Student sees nothing; outside and revoked classes are 404; Staff 403; anonymous 401; validation 400;
+  - the database refuses a reserved question, a version never answered wrongly, deletes, a second submission and
+    rewriting an answer.
+  - `MigrationSafetyTests`: the migration rolls back without its tables or functions and is reapplied; `ApiGrantsTests`:
+    the two tables' column grants and no DELETE.
+- **Unit:** `MistakeRulesTests` (availability and validators); frontend `tests/unit/student-mistakes.spec.ts`.
+- **E2E:** the mocked spec `tests/e2e/student-mistakes.spec.ts` (both languages, desktop and mobile). The stub's mistakes
+  are seeded, not derived.
+
+### 18.4 Confirmed interpretations and remaining work
+
+- **Interpretations (reported to the owner):**
+  - an unanswered question graded incorrect counts as a mistake;
+  - a mistake belongs to the class of the attempt in which it was made;
+  - the log needs only the approved class, like L7a; revision needs an active entitlement or the applicable
+    free-preview exception (the practice access rules);
+  - an `Updated` mistake stays open (the Student cannot practise that version again); answering the new version
+    correctly does not resolve it.
+- **Not in L8a:** spaced-revision scheduling (decision 8); CQ mistakes (decision 9); mistakes by subject or chapter.

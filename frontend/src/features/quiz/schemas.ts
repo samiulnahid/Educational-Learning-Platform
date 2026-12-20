@@ -78,7 +78,7 @@ const studentQuizSchema = z.object({
     .optional(),
 });
 
-const attemptQuestionSchema = z.object({
+export const attemptQuestionSchema = z.object({
   position: z.number().int().min(1),
   stem: z.string(),
   language: z.string().min(1),

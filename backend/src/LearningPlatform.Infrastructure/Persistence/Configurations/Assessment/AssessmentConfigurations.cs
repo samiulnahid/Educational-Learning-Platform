@@ -452,3 +452,69 @@ internal sealed class TestResultReleaseConfiguration : IEntityTypeConfiguration<
         builder.HasIndex(release => release.ReleasedBy).HasDatabaseName("ix_test_result_releases_released_by");
     }
 }
+
+// ---- L8a revision practice ----
+
+internal sealed class RevisionAttemptConfiguration : IEntityTypeConfiguration<RevisionAttempt>
+{
+    public void Configure(EntityTypeBuilder<RevisionAttempt> builder)
+    {
+        builder.ToTable("revision_attempts", AssessmentMapping.Schema, table =>
+        {
+            table.HasCheckConstraint("ck_revision_attempts_status", $"status IN ({ContentMapping.In<QuizAttemptStatus>()})");
+            table.HasCheckConstraint("ck_revision_attempts_question_count", $"question_count BETWEEN 1 AND {RevisionRules.MaxQuestions}");
+            table.HasCheckConstraint("ck_revision_attempts_status_fields",
+                "(status = 'InProgress' AND correct_count IS NULL AND submitted_at IS NULL)"
+                + " OR (status = 'Submitted' AND correct_count BETWEEN 0 AND question_count AND submitted_at IS NOT NULL)");
+        });
+
+        builder.HasKey(attempt => attempt.Id).HasName("pk_revision_attempts");
+        builder.Property(attempt => attempt.Id).ValueGeneratedNever();
+        builder.Property(attempt => attempt.Status).HasConversion<string>().HasMaxLength(ContentMapping.EnumMaxLength);
+        builder.HasOne<ApplicationUser>().WithMany().HasForeignKey(attempt => attempt.StudentId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_revision_attempts_users_student_id");
+        builder.HasOne<Class>().WithMany().HasForeignKey(attempt => attempt.ClassId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_revision_attempts_classes_class_id");
+
+        // One InProgress revision per Student and class (a concurrent start loses with ON CONFLICT DO NOTHING).
+        builder.HasIndex(attempt => new { attempt.StudentId, attempt.ClassId }, "ux_revision_attempts_student_id_class_id_in_progress")
+            .IsUnique().HasFilter("status = 'InProgress'").HasDatabaseName("ux_revision_attempts_student_id_class_id_in_progress");
+        builder.HasIndex(attempt => new { attempt.StudentId, attempt.ClassId, attempt.SubmittedAt }, "ix_revision_attempts_student_id_class_id_submitted_at")
+            .HasDatabaseName("ix_revision_attempts_student_id_class_id_submitted_at");
+        builder.HasIndex(attempt => attempt.ClassId).HasDatabaseName("ix_revision_attempts_class_id");
+    }
+}
+
+internal sealed class RevisionAttemptQuestionConfiguration : IEntityTypeConfiguration<RevisionAttemptQuestion>
+{
+    public void Configure(EntityTypeBuilder<RevisionAttemptQuestion> builder)
+    {
+        builder.ToTable("revision_attempt_questions", AssessmentMapping.Schema, table =>
+        {
+            table.HasCheckConstraint("ck_revision_attempt_questions_position", $"position BETWEEN 1 AND {RevisionRules.MaxQuestions}");
+            // Written as PostgreSQL deparses it (see attempt_questions), so a dump restores the identical definition.
+            table.HasCheckConstraint("ck_revision_attempt_questions_option_order",
+                $"cardinality(option_order) >= {QuestionRules.MinOptions} AND cardinality(option_order) <= {QuestionRules.MaxOptions}"
+                + " AND array_position(option_order, NULL::uuid) IS NULL");
+            table.HasCheckConstraint("ck_revision_attempt_questions_answer",
+                "(selected_option_ids IS NULL AND is_correct IS NULL)"
+                + " OR (selected_option_ids IS NOT NULL AND is_correct IS NOT NULL AND selected_option_ids <@ option_order"
+                + $" AND cardinality(selected_option_ids) <= {QuestionRules.MaxOptions})");
+        });
+
+        builder.HasKey(question => new { question.AttemptId, question.Position }).HasName("pk_revision_attempt_questions");
+        builder.Property(question => question.OptionOrder).HasColumnType("uuid[]");
+        builder.Property(question => question.SelectedOptionIds).HasColumnType("uuid[]");
+        builder.HasOne<RevisionAttempt>().WithMany().HasForeignKey(question => question.AttemptId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_revision_attempt_questions_revision_attempts_attempt_id");
+        builder.HasOne<ContentItem>().WithMany().HasForeignKey(question => question.ItemId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_revision_attempt_questions_items_item_id");
+        builder.HasOne<ContentVersion>().WithMany().HasForeignKey(question => question.VersionId)
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_revision_attempt_questions_versions_version_id");
+
+        // A question appears at most once in a revision attempt.
+        builder.HasIndex(question => new { question.AttemptId, question.ItemId }).IsUnique().HasDatabaseName("ux_revision_attempt_questions_attempt_id_item_id");
+        builder.HasIndex(question => question.ItemId).HasDatabaseName("ix_revision_attempt_questions_item_id");
+        builder.HasIndex(question => question.VersionId).HasDatabaseName("ix_revision_attempt_questions_version_id");
+    }
+}
