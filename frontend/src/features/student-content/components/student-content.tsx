@@ -1,7 +1,14 @@
 "use client";
 
 import { useId, useState } from "react";
-import { ChevronDownIcon, DownloadIcon, FileTextIcon, LockIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  FileTextIcon,
+  LockIcon,
+  PlayCircleIcon,
+} from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { ErrorState } from "@/components/shared/error-state";
@@ -24,11 +31,17 @@ import {
 import { myClassesHref } from "@/features/student-academic/labels";
 import { useMyClasses } from "@/features/student-academic/queries";
 import type { MyContentFile, MyContentItem } from "@/features/student-content/api";
-import { isSubscriptionRequired, myContentItemHref } from "@/features/student-content/labels";
+import {
+  isOpenablePlayback,
+  isSubscriptionRequired,
+  myContentItemHref,
+  playbackProblem,
+} from "@/features/student-content/labels";
 import {
   useDownloadMyContentFile,
   useMyContent,
   useMyContentItem,
+  usePlayMyVideo,
 } from "@/features/student-content/queries";
 import type { Locale } from "@/i18n/locales";
 import { Link } from "@/i18n/link";
@@ -39,20 +52,28 @@ import { formatDate } from "@/lib/format";
  * The API decides every answer (approved class access first, then a subscription for anything that is not a free
  * preview); a locked lesson shows its title and a lock, never its text. Nothing here is authorization.
  * L2.1: lessons come in their authors' order, grouped by kind; a lesson opened through a subscription lists its files.
+ * L3.2b-1: video lessons are their own group; one opened through a subscription (never a free preview) shows its
+ * description and plays in a new tab through a short-lived address the API gives on request.
  */
 
-type LessonGroup = { kind: MyContentItem["kind"]; lessons: MyContentItem[] };
+/** A lesson's group: its kind, or `Video` for every video lesson (a video has no kind). */
+type LessonGroupKey = MyContentItem["kind"] | "Video";
+type LessonGroup = { kind: LessonGroupKey; lessons: MyContentItem[] };
+
+const groupKeyOf = (lesson: Pick<MyContentItem, "contentType" | "kind">): LessonGroupKey =>
+  lesson.contentType === "Video" ? "Video" : lesson.kind;
 
 /**
- * The lessons of a page grouped by kind: one group per kind, in the order each kind first appears, each group keeping
- * the authors' order of its lessons.
+ * The lessons of a page grouped by kind: one group per kind (videos are one group), in the order each first appears,
+ * each group keeping the authors' order of its lessons.
  */
 export function groupLessonsByKind(lessons: readonly MyContentItem[]): LessonGroup[] {
   const groups: LessonGroup[] = [];
   for (const lesson of lessons) {
-    const group = groups.find((candidate) => candidate.kind === lesson.kind);
+    const key = groupKeyOf(lesson);
+    const group = groups.find((candidate) => candidate.kind === key);
     if (group) group.lessons.push(lesson);
-    else groups.push({ kind: lesson.kind, lessons: [lesson] });
+    else groups.push({ kind: key, lessons: [lesson] });
   }
   return groups;
 }
@@ -195,7 +216,11 @@ function LessonEntry({ lesson }: { lesson: MyContentItem }) {
         </>
       ) : (
         <>
-          <FileTextIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+          {lesson.contentType === "Video" ? (
+            <PlayCircleIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+          ) : (
+            <FileTextIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+          )}
           <Link href={myContentItemHref(lesson.id)} className={linkClass}>
             {title}
           </Link>
@@ -238,6 +263,8 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
   if (!item.data) return <LoadingSkeleton variant="page" label={t("states.loading")} />;
 
   const lesson = item.data;
+  const isVideo = lesson.contentType === "Video";
+  const kindKey = groupKeyOf(lesson);
   const schoolClass = classes.data?.items.find((candidate) => candidate.id === lesson.classId);
   return (
     <div className="grid gap-6">
@@ -260,9 +287,9 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge
           variant="outline"
-          aria-label={`${t("content.kindLabel")}: ${t(`content.kinds.${lesson.kind}`)}`}
+          aria-label={`${t("content.kindLabel")}: ${t(`content.kinds.${kindKey}`)}`}
         >
-          {t(`content.kinds.${lesson.kind}`)}
+          {t(`content.kinds.${kindKey}`)}
         </Badge>
         {lesson.access === "Preview" ? (
           <Badge variant="success">{t("content.access.Preview")}</Badge>
@@ -272,9 +299,25 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
       {lesson.access === "Preview" ? (
         <p className="text-sm text-muted-foreground">{t("content.previewNote")}</p>
       ) : null}
-      <article className="rounded-xl border bg-card p-4" aria-label={t("content.textLabel")}>
-        <MarkdownPreview markdown={lesson.body} lang={lesson.language} />
-      </article>
+      {isVideo ? (
+        <>
+          {lesson.body.trim() ? (
+            <section
+              className="rounded-xl border bg-card p-4"
+              aria-label={t("content.descriptionLabel")}
+            >
+              <p className="text-sm whitespace-pre-line" lang={lesson.language}>
+                {lesson.body}
+              </p>
+            </section>
+          ) : null}
+          {lesson.access === "Subscribed" ? <VideoPlayback itemId={lesson.id} /> : null}
+        </>
+      ) : (
+        <article className="rounded-xl border bg-card p-4" aria-label={t("content.textLabel")}>
+          <MarkdownPreview markdown={lesson.body} lang={lesson.language} />
+        </article>
+      )}
       {lesson.access === "Subscribed" && lesson.files.length > 0 ? (
         <LessonFiles itemId={lesson.id} files={lesson.files} />
       ) : null}
@@ -284,6 +327,68 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * L3.2b-1: plays a video lesson. "Play video" asks the API for a short-lived address (checked and limited by the API);
+ * a real provider's address is then a link that opens the player in a new tab (P3: no embedded player), the
+ * development fake's a placeholder. The address lives in this component's memory only. A refusal shows why.
+ */
+function VideoPlayback({ itemId }: { itemId: string }) {
+  const t = useTranslations("studentAcademic.content");
+  const locale = useLocale() as Locale;
+  const play = usePlayMyVideo();
+  const playback = play.data;
+  return (
+    <section
+      aria-labelledby="lesson-video-heading"
+      className="grid gap-3"
+      data-testid="student-video"
+    >
+      <h2 id="lesson-video-heading" className="text-lg font-semibold">
+        {t("videoHeading")}
+      </h2>
+      <p className="text-sm text-muted-foreground">{t("playHelp")}</p>
+      <div>
+        <Button
+          type="button"
+          disabled={play.isPending}
+          aria-busy={play.isPending}
+          onClick={() => play.mutate(itemId)}
+        >
+          <PlayCircleIcon aria-hidden="true" className="size-4" />
+          {play.isPending ? t("playPending") : t("play")}
+        </Button>
+      </div>
+      {playback && !play.isPending ? (
+        <div className="grid gap-1 rounded-lg border bg-card p-3 text-sm" role="status">
+          {isOpenablePlayback(playback) ? (
+            <a
+              href={playback.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+            >
+              <ExternalLinkIcon aria-hidden="true" className="size-4" />
+              {t("playOpen")}
+            </a>
+          ) : (
+            <p>{t("playPlaceholder")}</p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {t("playExpires", {
+              date: `${formatDate(playback.expiresAt, locale, "long")} ${formatDate(playback.expiresAt, locale, "time")}`,
+            })}
+          </p>
+        </div>
+      ) : null}
+      {play.isError ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{t(`playErrors.${playbackProblem(play.error)}`)}</AlertDescription>
+        </Alert>
+      ) : null}
+    </section>
   );
 }
 

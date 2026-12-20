@@ -541,6 +541,12 @@
   <data name="content.video.not_ready.detail" xml:space="preserve">
     <value>জমা, অনুমোদন বা প্রকাশের আগে এই সংস্করণের ভিডিওর প্রসেসিং শেষ হতে হবে।</value>
   </data>
+  <data name="content.video.playback_not_ready.title" xml:space="preserve">
+    <value>ভিডিওটি চালানো যাচ্ছে না</value>
+  </data>
+  <data name="content.video.playback_not_ready.detail" xml:space="preserve">
+    <value>এই ভিডিওটি এখনো চালানোর জন্য প্রস্তুত নয়। পরে আবার চেষ্টা করুন।</value>
+  </data>
   <data name="content.video.upload_in_progress.title" xml:space="preserve">
     <value>আপলোড প্রস্তুত হচ্ছে</value>
   </data>

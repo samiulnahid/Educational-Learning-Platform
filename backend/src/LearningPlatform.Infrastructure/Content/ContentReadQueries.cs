@@ -162,8 +162,10 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
         var published = await (
             from item in db.Set<ContentItem>().AsNoTracking()
             join version in db.Set<ContentVersion>().AsNoTracking() on item.PublishedVersionId equals version.Id
-            // L4: only lessons; a question is never read on its own by a Student (its key is part of it).
-            where item.Id == itemId && item.Status == ContentItemStatus.Active && item.ContentType == ContentType.TextNote
+            // L4: only lessons; a question is never read on its own by a Student (its key is part of it). L3.2b-1: a video
+            // lesson too (its title and description; the caller never treats it as a preview).
+            where item.Id == itemId && item.Status == ContentItemStatus.Active
+                && (item.ContentType == ContentType.TextNote || item.ContentType == ContentType.Video)
                 && version.ItemId == item.Id && version.State == ContentVersionState.Published
             select new
             {
@@ -207,7 +209,8 @@ internal sealed class ContentReadQueries(AppDbContext db, IAcademicAnchors ancho
         var published =
             from item in Anchored(db.Set<ContentItem>().AsNoTracking(), anchorKind, anchorId)
             join version in db.Set<ContentVersion>().AsNoTracking() on item.PublishedVersionId equals version.Id
-            where item.Status == ContentItemStatus.Active && item.ContentType == ContentType.TextNote
+            where item.Status == ContentItemStatus.Active
+                && (item.ContentType == ContentType.TextNote || item.ContentType == ContentType.Video)
                 && version.ItemId == item.Id && version.State == ContentVersionState.Published
             select new { item.Id, item.ClassId, item.ContentType, item.IsPreview, item.SortOrder, item.CreatedAt, VersionId = version.Id, version.Kind };
 

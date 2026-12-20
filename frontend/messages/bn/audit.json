@@ -151,6 +151,8 @@
     "content_version_retracted": "কনটেন্ট জমা প্রত্যাহার করা হয়েছে",
     "content_version_submitted": "কনটেন্ট পর্যালোচনার জন্য জমা দেওয়া হয়েছে",
     "content_version_withdrawn": "প্রকাশিত কনটেন্ট প্রত্যাহার করা হয়েছে",
+    "content_video_playback_issued": "শিক্ষার্থীকে ভিডিও চালানোর লিংক দেওয়া হয়েছে",
+    "content_video_playback_rate_limited": "ভিডিও চালানোর অনুরোধ সীমা ছাড়িয়েছে",
     "content_video_removed": "কনটেন্ট খসড়া থেকে ভিডিও সরানো হয়েছে",
     "content_video_status_changed": "ভিডিও প্রসেসিংয়ের অবস্থা বদলেছে",
     "content_video_upload_reserved": "কনটেন্ট খসড়ার জন্য ভিডিও আপলোড প্রস্তুত করা হয়েছে",

@@ -10,6 +10,7 @@ using LearningPlatform.Infrastructure;
 using LearningPlatform.Infrastructure.Hosting;
 using LearningPlatform.Infrastructure.Notification;
 using LearningPlatform.Infrastructure.Persistence;
+using LearningPlatform.Infrastructure.Video;
 using LearningPlatform.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -36,11 +37,16 @@ internal static class TestWorkerHost
 {
     private static readonly Lazy<string> WorkerProjectDirectory = new(FindWorkerProjectDirectory);
 
+    /// <param name="appSettingsFile">
+    /// An extra <c>appsettings*.json</c> file (outside the repository), loaded after the Worker's own files and before the
+    /// test settings, as a deployed appsettings file would be (PR #22 review, Low 1: the video token guard).
+    /// </param>
     public static IHost Build(
         string environment,
         IReadOnlyDictionary<string, string?> settings,
         Action<IServiceCollection>? configure = null,
-        ILoggerProvider? logs = null)
+        ILoggerProvider? logs = null,
+        string? appSettingsFile = null)
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
         {
@@ -59,6 +65,11 @@ internal static class TestWorkerHost
         foreach (var (key, value) in settings)
         {
             values[key] = value;
+        }
+
+        if (appSettingsFile is not null)
+        {
+            builder.Configuration.AddJsonFile(appSettingsFile, optional: false, reloadOnChange: false);
         }
 
         builder.Configuration.AddInMemoryCollection(values);
@@ -222,6 +233,85 @@ public sealed class WorkerHostCompositionTests
         var exception = await Assert.ThrowsAnyAsync<Exception>(() => host.StartAsync(timeout.Token));
 
         Assert.Contains(expected, exception.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// PR #22 review, Low 1: the Cloudflare Stream token guard runs on the real Worker composition (the configuration
+    /// object <c>Host.CreateApplicationBuilder</c> gives <c>AddInfrastructure</c>). A non-empty token in an appsettings file
+    /// stops the Worker at startup, whatever the provider, even when a later source (an environment variable, empty or
+    /// not) overrides it; the refusal never names the token.
+    /// </summary>
+    [Theory]
+    [InlineData("Development", "Fake", null)]
+    [InlineData("Production", "", null)]
+    [InlineData("Production", "CloudflareStream", null)]
+    [InlineData("Production", "CloudflareStream", "")]
+    [InlineData("Production", "CloudflareStream", "OVERRIDE_token-0123456789abcdefghij")]
+    public async Task AVideoTokenInAnAppSettingsFile_StopsTheWorkerAtStartup_EvenWhenOverridden(string environment, string provider, string? overrideToken)
+    {
+        const string fileToken = "FILE_token-0123456789abcdefghijklmn";
+        var directory = Directory.CreateTempSubdirectory("lp-worker-video-token-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, $"appsettings.{environment}.json");
+            File.WriteAllText(file, $$"""{ "Video": { "CloudflareStream": { "ApiToken": "{{fileToken}}" } } }""");
+            var settings = VideoSettings(provider);
+            if (overrideToken is not null)
+            {
+                settings["Video:CloudflareStream:ApiToken"] = overrideToken;
+            }
+
+            using var host = TestWorkerHost.Build(environment, settings, appSettingsFile: file);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+
+            var exception = await Assert.ThrowsAnyAsync<Exception>(() => host.StartAsync(timeout.Token));
+
+            var text = exception.ToString();
+            Assert.Contains("never from an appsettings file", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(fileToken, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("OVERRIDE_token", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>The same composition with only an empty placeholder in the file and the token from another source starts.</summary>
+    [Fact]
+    public void AVideoTokenFromAnotherSource_PassesTheWorkersStartupValidation()
+    {
+        var directory = Directory.CreateTempSubdirectory("lp-worker-video-token-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "appsettings.Production.json");
+            File.WriteAllText(file, """{ "Video": { "CloudflareStream": { "ApiToken": "" } } }""");
+            var settings = VideoSettings("CloudflareStream");
+            settings["Video:CloudflareStream:ApiToken"] = "ENV_token-0123456789abcdefghijklmno";
+
+            using var host = TestWorkerHost.Build("Production", settings, appSettingsFile: file);
+
+            host.Services.GetRequiredService<IStartupValidator>().Validate();
+            Assert.Equal("ENV_token-0123456789abcdefghijklmno", host.Services.GetRequiredService<IOptions<VideoOptions>>().Value.CloudflareStream.ApiToken);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>A well-formed Cloudflare Stream configuration without its token (the test adds it, or not).</summary>
+    private static Dictionary<string, string?> VideoSettings(string? provider)
+    {
+        var settings = new Dictionary<string, string?>();
+        if (!string.IsNullOrEmpty(provider))
+        {
+            settings["Video:Provider"] = provider;
+            settings["Video:CloudflareStream:AccountId"] = "0123456789abcdef0123456789abcdef";
+            settings["Video:CloudflareStream:CustomerCode"] = "abc123";
+        }
+
+        return settings;
     }
 
     [Fact]

@@ -330,6 +330,11 @@ export const seedContentItem = (
     files?: { fileName: string; kind?: "Pdf" | "Png" | "Jpeg" | "Webp"; content?: string }[];
     /** L2.1, TEST-ONLY: stands for an active subscription entitlement (milestone D does not exist yet). */
     entitled?: boolean;
+    /**
+     * L3.2b-1: makes it a published video lesson (Topic or Subtopic) with its video (Ready by default). `provider` is
+     * TEST-ONLY: whose address the playback answers (the development fake's placeholder by default).
+     */
+    video?: { status?: "Ready" | "Processing"; provider?: "Fake" | "CloudflareStream" };
     /** L6.3: makes it a published CQ (no author in the world, so anyone may grade it). */
     cqQuestion?: {
       difficulty?: "Easy" | "Medium" | "Hard";

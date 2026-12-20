@@ -114,8 +114,8 @@ is audited with the item and version ids, the actor and the reason, in the same 
   and enable detection and response.
 - **Implementation:** L3.1 (§14) added the provider-independent video workflow. The Cloudflare Stream integration design
   for L3.2a (upload, status synchronization, signed access for staff preview, cleanup in dry-run) is approved and
-  recorded in §15; Student playback, signing keys, watermarking (OB-43) and concurrent playback limits (OB-44) remain
-  L3.2b or later.
+  recorded in §15. Student playback (short-lived address in a new tab, both checks, rate limits, audit) is L3.2b-1 (§16);
+  signing keys, an embedded player, watermarking (OB-43) and concurrent playback limits (OB-44) remain later.
 
 ## 6. Open decisions (owner approval required)
 
@@ -744,7 +744,7 @@ webhooks; the Worker status job and its EXECUTE grant; deleting abandoned or rep
 embedded player; Student playback, signed playback tokens, watch progress, watermarking and concurrent playback limits.
 L3.2a's approved design for the first four is in §15.
 
-## 15. L3.2a Cloudflare Stream Integration (design approved 2026-12-19; batch B1 merged by PR #20 at `f29ad44`; batch B2 implemented 2026-12-19, not committed; B3 not implemented)
+## 15. L3.2a Cloudflare Stream Integration (design approved 2026-12-19; batch B1 merged by PR #20 at `f29ad44`; batch B2 merged by PR #21 at `90822e5`; Cloudflare use deferred, §15.12; B3 not implemented)
 
 ### 15.1 Status and scope
 
@@ -1074,3 +1074,85 @@ L3.2a's approved design for the first four is in §15.
   5. the manual deletion of test videos in the Cloudflare dashboard (deletion waits for O1);
   6. the O3 checks of §15.10 "Unresolved" and the readiness checklist (expired uploads, preview token permission,
      upload host, end-to-end).
+
+## 16. L3.2b-1 Student Video Playback (implemented 2026-12-19; on `feature/l3-2b-1-student-video-playback`; not committed)
+
+### 16.1 Status and scope
+
+- Worktree `Educational-Learning-Platform-l3-2b1`, branch `feature/l3-2b-1-student-video-playback`, from `main` at
+  `35bb93a` (PR #22 merged). **Not committed, pushed, merged or deployed.** No migration, no grant change, no Cloudflare
+  call, nothing purchased. Development and tests use the fake provider (§15.12).
+- In scope: Students see published video lessons in their approved classes and, with an active entitlement, get a
+  short-lived address to watch the published version's video. Out of scope: signing keys, an embedded player and its
+  CSP (`frame-src`), the R2 guard, OB-3/OB-17, OB-43 (watermarking), OB-44 (concurrent playback limits), watch progress.
+
+### 16.2 Owner decisions (2026-12-19)
+
+- **P1:** playback reuses the provider interface (`IVideoProvider.CreatePreviewAsync`) and, at Cloudflare, the token
+  endpoint already used for the staff preview; no signing keys. The fake provider serves development and tests.
+- **P2:** an address lives **10 minutes**, passed to the provider as the token lifetime (Cloudflare: the token's
+  `exp`). It is a constant (`StudentVideoPlaybackHandlers.PlaybackLifetime`), like the staff preview's
+  `PreviewLifetime`: a setting would have needed a new Application options type and its validation for one value, so
+  it was not added (P2 allowed this).
+- **P3:** the browser opens the address in a **new tab** (`target="_blank" rel="noopener noreferrer"`); no iframe, no
+  `frame-src` change.
+- **P4:** OB-7 (b) is preserved: a video is **never** a free preview. The designation (`content.items.is_preview`)
+  never unlocks a video, in the list, the reader or playback, even if it were stored; `ISubscriptionEntitlements`
+  (`NoSubscriptionEntitlements` until milestone D) is unchanged, so no Student plays a video before D.
+- **P5:** 5 requests per Student per video and 20 per Student per minute, through the existing keyed fixed-window
+  limiter (`HashedKeyRateLimiter`; settings `RateLimiting:VideoPlaybackPerVideo` / `VideoPlaybackPerStudent`); `429
+  rate_limit.exceeded` with `Retry-After`; each issued address audited with metadata only; violations recorded as
+  security events; `Cache-Control: no-store`; the address, token and secrets never stored or logged.
+
+### 16.3 Rules as implemented
+
+- **Listing and reading:** `GET /api/v1/me/content` and `GET /api/v1/me/content/items/{itemId}` include published
+  video lessons (`contentType` `Video`; the text is the title and description; `kind` is `Note`; `files` empty). Access
+  is `Subscribed` or `Locked`, never `Preview`; a locked video is `403 content.subscription_required` with nothing of
+  its text. The video's ids and status are never sent to a Student.
+- **`POST /api/v1/me/content/items/{itemId}/video-playback`** (`StudentOnly`, CSRF; `docs/api/README.md`), checked
+  in this order, the C.2 chain first:
+  1. approved class access and a visible, published **video** lesson (`404 content.item.not_found`: random id, draft,
+     withdrawn, archived, hidden anchor, other class, a text note, a Student without approved classes);
+  2. an active entitlement for the lesson's class (`403 content.subscription_required`; a preview designation changes
+     nothing);
+  3. the **published** version's video is `Ready` with a provider id (`422 content.video.playback_not_ready`); a newer
+     draft version's video is never played;
+  4. the provider, within the staff preview's timeout (`503 content.video.provider_unavailable`; also with no
+     provider configured).
+  Only then is the success audited and the address returned.
+- **Rate limits:** checked in the endpoint, after authentication and CSRF (the rate-limiting middleware runs before
+  authentication). The per-Student limit is taken first, so every request counts against it; then the per-lesson
+  limit. A refused request runs nothing else.
+- **Audit:** `content.video_playback_issued` (Success; actor the Student, entity the content item, time; no metadata
+  beyond the audit writer's `traceId`, no changes). `content.video_playback_rate_limited` (Failure; metadata `rule` =
+  `per_student` or `per_video`), written at most once per Student, rule and window, so a burst does not flood the log.
+  A refused request (404/403/422/503) is not audited. The address is in no audit row, log, metric or table.
+- **Frontend:** in a topic's lessons, videos form their own group (play icon); a locked video shows only its title. The
+  video lesson page shows the description and a "Play video" button with loading, locked (the C.2 needs-a-subscription
+  page), not ready, too many requests, service unavailable and error states, in Bangla and English. A real provider's
+  address is a link that opens a new tab, with its expiry time, only when it is `https:` on a Cloudflare Stream
+  customer host (`customer-<code>.cloudflarestream.com`, default port, no credentials; defense in depth); the fake provider's address is a placeholder ("the
+  development video service has nothing to play"), never a link.
+
+### 16.4 Tests
+
+- Integration (`VideoContentApiTests`, disposable Testcontainers): the list and reader show a video only as
+  `Subscribed`/`Locked` (preview designation stored by SQL is ignored); a fresh 10-minute address per request, audited
+  with metadata only, the address absent from audit rows and captured logs; `no-store`; the 404 cases above, Staff
+  `403`, anonymous `401`; the published version's Ready video only (a draft v2 with a pending video still plays v1;
+  `Processing` and a removed link are `422`); provider unavailable `503` and nothing audited; 5 per lesson and 20 per
+  Student, `429` with `Retry-After`, each violation recorded once; CSRF refused before anything runs.
+- Host startup (PR #22 review Low 1, `WorkerHostTests`): a Cloudflare token in an appsettings file stops the Worker at
+  `StartAsync`, also when another source overrides it; a token from another source passes the startup validation.
+- Frontend: unit tests (video parsing, the POST route, the error mapping, the openable-address rule, the Video group,
+  messages in both languages); mocked E2E `student-video.spec.ts` (both languages, desktop and mobile: list, locked,
+  placeholder, new-tab link with no iframe, not ready, 429, 503, the locked reader, no console errors).
+
+### 16.5 Limits and what remains
+
+- The limiter is in memory, per API instance (as every existing limit); several instances would each allow the limits.
+- No Student plays a video until milestone D supplies entitlements; with the fake provider nothing plays at all.
+- Before real use: O3 (or production, O2) approval and Stream storage (§15.12); an O3 check that Cloudflare
+  refuses an address after its `exp`; signing keys and an embedded player (with its CSP) only if the owner decides so;
+  OB-43 and OB-44 stay open.

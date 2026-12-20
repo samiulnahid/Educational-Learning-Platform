@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
 using LearningPlatform.API.Common.ErrorHandling;
+using LearningPlatform.Application.Content.Student;
 using LearningPlatform.Contracts.Common;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -70,11 +71,17 @@ public sealed class RateLimitingOptions
     /// </summary>
     public FixedWindowLimit TestAnswerSave { get; set; } = new() { PermitLimit = 120, WindowSeconds = 60 };
 
+    /// <summary>Video playback requests per signed-in Student and video lesson: 5 per minute (L3.2b-1, owner decision P5).</summary>
+    public FixedWindowLimit VideoPlaybackPerVideo { get; set; } = new() { PermitLimit = 5, WindowSeconds = 60 };
+
+    /// <summary>Video playback requests per signed-in Student over all video lessons: 20 per minute (L3.2b-1, P5).</summary>
+    public FixedWindowLimit VideoPlaybackPerStudent { get; set; } = new() { PermitLimit = 20, WindowSeconds = 60 };
+
     internal IEnumerable<FixedWindowLimit> All() =>
     [
         Login, LoginEmail, Csrf, Refresh, Logout, Language,
         ForgotPassword, ForgotPasswordEmail, ResetPassword, AcceptInvitation, InvitationCreate, InvitationResend, PasswordChange,
-        TwoFactor, TestAnswerSave,
+        TwoFactor, TestAnswerSave, VideoPlaybackPerVideo, VideoPlaybackPerStudent,
     ];
 
     public sealed class FixedWindowLimit
@@ -125,6 +132,7 @@ public static class RateLimitingSetup
         services.AddSingleton<InvitationResendRateLimiter>();
         services.AddSingleton<PasswordChangeRateLimiter>();
         services.AddSingleton<TestAnswerSaveRateLimiter>();
+        services.AddSingleton<VideoPlaybackRateLimiter>();
 
         services.AddRateLimiter(options =>
         {
@@ -270,3 +278,64 @@ public sealed class TestAnswerSaveRateLimiter(IOptions<RateLimitingOptions> opti
     public bool TryAcquire(Guid userId, out TimeSpan? retryAfter) =>
         TryAcquireCanonical("test-answer-save:" + userId.ToString("N"), out retryAfter);
 }
+
+/// <summary>
+/// L3.2b-1 (owner decision P5): the two limits of a Student's video playback requests, per instance, keyed by the
+/// session's user id (hashed, never personal data): <see cref="RateLimitingOptions.VideoPlaybackPerStudent"/> over all
+/// video lessons, checked first, so every request counts toward it, then
+/// <see cref="RateLimitingOptions.VideoPlaybackPerVideo"/> for the requested lesson. Every request counts, whatever its
+/// answer (a refused or unknown lesson too), so probing is throttled as well. Checked in the endpoint because the
+/// rate-limiting middleware runs before authentication. <see cref="ShouldRecord"/> lets the endpoint record a violation
+/// as a security event at most once per Student, rule and window, so a flood cannot flood the audit log.
+/// </summary>
+public sealed class VideoPlaybackRateLimiter : IDisposable
+{
+    private readonly KeyedLimiter _perStudent;
+    private readonly KeyedLimiter _perVideo;
+    private readonly KeyedLimiter _perStudentNotice;
+    private readonly KeyedLimiter _perVideoNotice;
+
+    public VideoPlaybackRateLimiter(IOptions<RateLimitingOptions> options)
+    {
+        var settings = options.Value;
+        _perStudent = new KeyedLimiter(settings.VideoPlaybackPerStudent);
+        _perVideo = new KeyedLimiter(settings.VideoPlaybackPerVideo);
+        _perStudentNotice = new KeyedLimiter(new() { PermitLimit = 1, WindowSeconds = settings.VideoPlaybackPerStudent.WindowSeconds });
+        _perVideoNotice = new KeyedLimiter(new() { PermitLimit = 1, WindowSeconds = settings.VideoPlaybackPerVideo.WindowSeconds });
+    }
+
+    /// <returns><c>null</c> when the request may proceed; otherwise the limit it went over and how long to wait, if known.</returns>
+    public VideoPlaybackRejection? TryAcquire(Guid userId, Guid itemId)
+    {
+        var student = userId.ToString("N");
+        if (!_perStudent.TryAcquire("video-playback:" + student, out var wait))
+        {
+            return new VideoPlaybackRejection(StudentVideoPlaybackHandlers.RulePerStudent, wait);
+        }
+
+        return _perVideo.TryAcquire("video-playback:" + student + ":" + itemId.ToString("N"), out wait)
+            ? null
+            : new VideoPlaybackRejection(StudentVideoPlaybackHandlers.RulePerVideo, wait);
+    }
+
+    /// <summary>Whether this is the Student's first violation of <paramref name="rule"/> in its window (record it then).</summary>
+    public bool ShouldRecord(Guid userId, string rule) =>
+        (rule == StudentVideoPlaybackHandlers.RulePerStudent ? _perStudentNotice : _perVideoNotice)
+            .TryAcquire("video-playback-notice:" + userId.ToString("N"), out _);
+
+    public void Dispose()
+    {
+        _perStudent.Dispose();
+        _perVideo.Dispose();
+        _perStudentNotice.Dispose();
+        _perVideoNotice.Dispose();
+    }
+
+    private sealed class KeyedLimiter(RateLimitingOptions.FixedWindowLimit limit) : HashedKeyRateLimiter(limit)
+    {
+        public bool TryAcquire(string key, out TimeSpan? retryAfter) => TryAcquireCanonical(key, out retryAfter);
+    }
+}
+
+/// <summary>A refused playback request: the limit it went over (<c>per_student</c> or <c>per_video</c>) and the wait.</summary>
+public sealed record VideoPlaybackRejection(string Rule, TimeSpan? RetryAfter);

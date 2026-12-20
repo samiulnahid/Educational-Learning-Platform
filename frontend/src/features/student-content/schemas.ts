@@ -2,7 +2,11 @@ import { z } from "@/lib/zod";
 
 import { pageOf, parseOrThrow } from "@/features/academic/schemas";
 import type { Page } from "@/features/academic/api";
-import type { MyContentItem, MyContentItemDetail } from "@/features/student-content/api";
+import type {
+  MyContentItem,
+  MyContentItemDetail,
+  MyVideoPlayback,
+} from "@/features/student-content/api";
 
 /**
  * Runtime checks of the Student content answers (C.2), mirroring Contracts/Content/StudentContentContracts.cs: a
@@ -11,6 +15,8 @@ import type { MyContentItem, MyContentItemDetail } from "@/features/student-cont
  */
 
 const anchorKind = z.enum(["Class", "Subject", "Chapter", "Topic", "Subtopic"]);
+// L3.2b-1: a lesson is a text lesson or a video lesson (its text is the video's title and description).
+const contentType = z.enum(["TextNote", "Video"]);
 const access = z.enum(["Preview", "Subscribed", "Locked"]);
 // L2.1: the kind of a lesson.
 const kind = z.enum([
@@ -37,7 +43,7 @@ const fileSchema = z.object({
 
 const itemSchema = z.object({
   id: z.string().min(1),
-  contentType: z.literal("TextNote"),
+  contentType,
   anchorKind,
   anchorId: z.string().min(1),
   access,
@@ -51,7 +57,7 @@ const itemSchema = z.object({
 
 const detailSchema = z.object({
   id: z.string().min(1),
-  contentType: z.literal("TextNote"),
+  contentType,
   anchorKind,
   anchorId: z.string().min(1),
   classId: z.string().min(1),
@@ -69,3 +75,13 @@ export const parseMyContentPage = (data: unknown) =>
   parseOrThrow(pageOf(itemSchema), data) as Page<MyContentItem>;
 export const parseMyContentItem = (data: unknown) =>
   parseOrThrow(detailSchema, data) as MyContentItemDetail;
+
+/** L3.2b-1: a playback address (a short-lived credential: kept in memory only, never stored or logged). */
+const playbackSchema = z.object({
+  provider: z.string().min(1),
+  url: z.string().min(1),
+  expiresAt: z.string().min(1),
+});
+
+export const parseMyVideoPlayback = (data: unknown) =>
+  parseOrThrow(playbackSchema, data) as MyVideoPlayback;

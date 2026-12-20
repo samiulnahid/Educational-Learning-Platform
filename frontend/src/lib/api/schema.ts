@@ -7651,6 +7651,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/content/items/{itemId}/video-playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * L3.2b-1: a short-lived address to watch the published video of a video lesson, opened by the browser in a new tab
+         *     (decision P3). `404 content.item.not_found` for anything that is not a visible published video lesson of an
+         *     approved class; `403 content.subscription_required` without an active entitlement (a free preview never
+         *     unlocks a video, P4); `422 content.video.playback_not_ready` when its video is not Ready;
+         *     `503 content.video.provider_unavailable` when the provider is not configured or does not answer;
+         *     `429 rate_limit.exceeded` over 20 requests per Student or 5 per Student and lesson in a minute (P5; every
+         *     request counts, and a violation is recorded as a security event). Never cached. The address is never logged.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Content.StudentVideoPlaybackResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Service Unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/quizzes": {
         parameters: {
             query?: never;
@@ -12903,6 +13003,18 @@ export interface components {
             title: string;
             language: string;
             isFallback: boolean;
+        };
+        /**
+         * @description L3.2b-1: a short-lived address to watch a video lesson, for a Student with `Subscribed` access. `Provider`
+         *     names the video provider (`Fake` in development and tests, whose address plays nothing); the address is a
+         *     credential, opened by the browser in a new tab and never stored, logged or audited. `ExpiresAt` is when it stops
+         *     working (UTC).
+         */
+        "LearningPlatform.Contracts.Content.StudentVideoPlaybackResponse": {
+            provider: string;
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         /** @description One TextNote translation: a title and a Markdown body in one enabled content language. */
         "LearningPlatform.Contracts.Content.TextNoteTranslationInput": {

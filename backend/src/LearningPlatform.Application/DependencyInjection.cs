@@ -124,6 +124,7 @@ public static class DependencyInjection
         services.AddScoped<Content.Assets.ContentAssetHandlers>();
         // C.2: Student reads of published content (approved class access; previews or an entitlement).
         services.AddScoped<Content.Student.StudentContentHandlers>();
+        services.AddScoped<Content.Student.StudentVideoPlaybackHandlers>();
         // L4/L5: the question bank (governed content), practice quizzes (admin) and Student attempts.
         services.AddScoped<Content.Questions.QuestionHandlers>();
         services.AddScoped<Content.Questions.CqQuestionHandlers>();

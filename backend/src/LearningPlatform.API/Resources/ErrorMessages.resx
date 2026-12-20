@@ -541,6 +541,12 @@
   <data name="content.video.not_ready.detail" xml:space="preserve">
     <value>The version needs a video that has finished processing before it can be submitted, approved or published.</value>
   </data>
+  <data name="content.video.playback_not_ready.title" xml:space="preserve">
+    <value>Video not available to play</value>
+  </data>
+  <data name="content.video.playback_not_ready.detail" xml:space="preserve">
+    <value>This video is not ready to play. Try again later.</value>
+  </data>
   <data name="content.video.upload_in_progress.title" xml:space="preserve">
     <value>Upload already being prepared</value>
   </data>
