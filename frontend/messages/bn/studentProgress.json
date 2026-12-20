@@ -1,0 +1,68 @@
+{
+  "percent": "{value}%",
+  "states": {
+    "loading": "আপনার অগ্রগতি লোড হচ্ছে…"
+  },
+  "dashboard": {
+    "title": "আমার অগ্রগতি",
+    "openProgress": "বিস্তারিত ও ইতিহাস দেখুন",
+    "emptyTitle": "এখনো দেখানোর মতো অগ্রগতি নেই",
+    "emptyDescription": "আপনার অ্যাকাউন্টের জন্য কোনো ক্লাস অনুমোদিত হলে অনুশীলন ও পরীক্ষার ফলাফল এখানে দেখা যাবে।"
+  },
+  "page": {
+    "metaTitle": "আমার অগ্রগতি",
+    "title": "আমার অগ্রগতি",
+    "description": "বিষয়, অধ্যায় ও টপিক অনুযায়ী আপনার অনুশীলন কুইজ ও পরীক্ষার ফলাফল। প্রতিটি কুইজ বা পরীক্ষার শুধু সর্বশেষ ফলাফল গণনা করা হয়।",
+    "chooseClass": "একটি ক্লাস বেছে নিন"
+  },
+  "totals": {
+    "practiceTitle": "অনুশীলন কুইজ",
+    "testsTitle": "পরীক্ষা",
+    "coverage": "কভারেজ",
+    "accuracy": "নির্ভুলতা",
+    "mcqAccuracy": "এমসিকিউ নির্ভুলতা",
+    "cqMarks": "সৃজনশীল প্রশ্নের নম্বর",
+    "awaitingResults": "ফলাফলের অপেক্ষায়",
+    "quizzesAttempted": "{available}টি কুইজের মধ্যে {attempted}টি দেওয়া হয়েছে",
+    "testsAttempted": "{available}টি পরীক্ষার মধ্যে {attempted}টি দেওয়া হয়েছে",
+    "correctOf": "{total}টির মধ্যে {correct}টি সঠিক",
+    "marksOf": "{max} নম্বরের মধ্যে {marks}",
+    "testsAwaiting": "{shown}টির ফলাফল এখনো প্রকাশিত হয়নি",
+    "noQuizzes": "এখনো কোনো অনুশীলন কুইজ নেই।",
+    "noTests": "এখনো কোনো খোলা পরীক্ষা নেই।",
+    "noResultsYet": "এখনো কোনো ফলাফল নেই।",
+    "noReleasedResults": "এখনো কোনো প্রকাশিত ফলাফল নেই।"
+  },
+  "tree": {
+    "subjectsLabel": "বিষয়সমূহ",
+    "chaptersLabel": "অধ্যায়সমূহ",
+    "topicsLabel": "টপিকসমূহ",
+    "noChapters": "এখনো কোনো অধ্যায় নেই।",
+    "emptyTitle": "এখনো কোনো বিষয় নেই",
+    "emptyDescription": "এই ক্লাসের জন্য বিষয় প্রকাশিত হলে এখানে দেখা যাবে।"
+  },
+  "history": {
+    "title": "চেষ্টার ইতিহাস",
+    "listLabel": "আপনার চেষ্টাগুলো",
+    "filterLabel": "দেখাও",
+    "filters": {
+      "all": "সব",
+      "quizzes": "কুইজ",
+      "tests": "পরীক্ষা"
+    },
+    "kinds": {
+      "Quiz": "কুইজ",
+      "Test": "পরীক্ষা"
+    },
+    "attemptNumber": "চেষ্টা {number}",
+    "startedAt": "শুরু {date}",
+    "finishedAt": "শেষ {date}",
+    "inProgress": "চলমান",
+    "awaitingRelease": "ফলাফল এখনো প্রকাশিত হয়নি",
+    "expired": "সময় শেষ হয়ে গেছে",
+    "mcqResult": "এমসিকিউ: {total}টির মধ্যে {correct}টি সঠিক",
+    "cqResult": "সৃজনশীল: {max} নম্বরের মধ্যে {marks}",
+    "emptyTitle": "এখনো কোনো চেষ্টা নেই",
+    "emptyDescription": "এই ক্লাসে আপনার কুইজ ও পরীক্ষার চেষ্টাগুলো এখানে দেখা যাবে।"
+  }
+}

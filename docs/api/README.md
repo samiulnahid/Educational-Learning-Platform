@@ -372,6 +372,48 @@ Audit actions (no answer or comment text):
 - `assessment.cq_part_graded`;
 - `assessment.test_results_released`.
 
+### Student results and progress (L7a)
+
+Owner decisions D1–D6 of 2026-12-20 (`docs/modules/content-governance.md` §17). Read-only, `StudentOnly`, always
+`Cache-Control: no-store`. The Student is the session's user, and every read covers only the Student's **current**
+approved classes, resolved on every request. A class outside them is `404 academic.class.not_found`, and a revoked
+class's progress and history disappear. No subscription entitlement is needed (D5); the attempt pages keep their own
+checks.
+
+- **Scope (D1):** practice quizzes and tests only. There is no lesson-reading or video-watching tracking.
+- **Latest attempt (D2):** the latest submitted quiz attempt and the latest finished (submitted or expired) test attempt
+  count. Every attempt stays in the history. Attempts past their deadline are finished (audited) before the read.
+- **Release gating:** a test's numbers appear only once its results are released. An MCQ-only test is released when its
+  window closes; a test with CQs only by the explicit release.
+- **MCQ and CQ apart (D3):** `mcqCorrectCount`/`mcqQuestionCount` and `cqMarks`/`cqMaxMarks` are separate. There is no
+  combined score.
+- **Raw counts (D4):** no percentages, labels or thresholds; the frontend computes coverage and accuracy.
+- **Coverage:** only Published items on a visible anchor count. Visible means Published, an Active edition and a
+  translation in the Student's chain, for the anchor and each ancestor. A test counts once its window has opened.
+  Totals roll up subtopic → topic → chapter → subject → class; class-anchored items count for the class only.
+- **Never included:** question text, options, answer keys, explanations, model answers, grader comments or the
+  Student's answers.
+
+`StudentProgressTotals` = `practice` { `available`, `attempted`, `correctCount`, `questionCount` } and `tests`
+{ `available`, `attempted`, `awaitingResults`, `mcqCorrectCount`, `mcqQuestionCount`, `cqMarks`, `cqMaxMarks` }.
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/me/progress` | `StudentOnly` | `StudentProgressSummaryResponse` | `classes`: each approved class (`classId`, `grade`, `totals`) in grade order; none: an empty list |
+| GET | `/api/v1/me/progress/classes/{classId}` | `StudentOnly` | `StudentClassProgressResponse` | An approved class's `totals` and its visible `subjects` → `chapters` → `topics` in display order, each with `text` (fallback-aware) and `totals` |
+| GET | `/api/v1/me/attempts` | `StudentOnly` | `PagedResponse<StudentAttemptHistoryItemResponse>` | The Student's attempts, newest first (fixed order, no `sort`). Filters: `kind` (`Quiz` or `Test`, exact), `classId` (an approved class) |
+
+A history item has:
+- `kind`, `attemptId`, `activityId` and `classId`;
+- `title`, `language` and `isFallback`;
+- `status` (`InProgress`, `Submitted` or `Expired`), `attemptNumber` (tests only) and `questionCount`;
+- `startedAt` and `finishedAt`;
+- `resultsAvailable`. Only when it is true do `correctCount` and `mcqQuestionCount` have values. For a test with CQs,
+  `cqMarks` and `cqMaxMarks` have values too.
+
+Validation (`400 validation.failed`): `kind` other than `Quiz`/`Test`, `classId` empty, `page` outside 1–100,000,
+`pageSize` outside 1–100.
+
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 
 Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, every unusable reset or invitation link: unknown, expired, used, superseded, other purpose, or an account that can no longer use it), `auth.email_unavailable` (503, email delivery is not configured; returned for every request), `identity.account.email_taken` (409), `identity.invitation.type_forbidden` (403), `identity.invitation.not_found` (404). Sessions and password (S1.6): `auth.session_not_found` (404), `auth.password_incorrect` (400; the same answer for a wrong password and a locked-out account). User management (S1.5): `identity.user.not_found` (404), `identity.user.self_change_forbidden` (422), `identity.user.last_superadmin` (422), `identity.user.superadmin_protected` (422), `identity.user.unblock_forbidden` (403). A password rejected by the policy is `400 validation.failed` with the message on `newPassword` / `password`. Full behavior: [security-zone.md §5.8](../modules/security-zone.md#58-as-implemented-in-s14cs14e-account-tokens-email-password-reset-invitations).

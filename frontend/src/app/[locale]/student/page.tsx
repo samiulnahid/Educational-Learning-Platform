@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { BookOpenIcon } from "lucide-react";
 
-import { EmptyState } from "@/components/shared/empty-state";
 import { PageHeader } from "@/components/shared/page-header";
+import { DashboardProgress } from "@/features/student-progress/components/student-progress";
 import { enableStaticLocale } from "@/i18n/server";
 
 export async function generateMetadata({
@@ -27,7 +26,7 @@ export default async function StudentDashboardPage({
   return (
     <div className="grid gap-8">
       <PageHeader title={tNav("dashboard")} description={t("description")} />
-      <EmptyState icon={BookOpenIcon} title={t("emptyTitle")} description={t("emptyDescription")} />
+      <DashboardProgress />
     </div>
   );
 }

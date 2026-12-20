@@ -9,6 +9,7 @@ import {
   ScrollTextIcon,
   ShieldCheckIcon,
   ShieldUserIcon,
+  TrendingUpIcon,
   type LucideIcon,
 } from "lucide-react";
 
@@ -90,6 +91,11 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
             href: "/student/classes",
             icon: BookOpenIcon,
             matches: ["/student/subjects"],
+          },
+          {
+            labelKey: "panels.myProgress",
+            href: "/student/progress",
+            icon: TrendingUpIcon,
           },
           { labelKey: "panels.security", href: "/student/security", icon: KeyRoundIcon },
         ],

@@ -7751,6 +7751,202 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The totals of each approved class in grade order (an empty list without an approved class). */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentProgressSummaryResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/progress/classes/{classId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** An approved class: its totals and those of its visible subjects, chapters and topics in display order. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    classId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentClassProgressResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Student's quiz and test attempts, newest first; `kind` (`Quiz` or `Test`) and `classId` filter. */
+        get: {
+            parameters: {
+                query?: {
+                    Kind?: string;
+                    ClassId?: string;
+                    Page?: number;
+                    PageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentAttemptHistoryItemResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/quizzes": {
         parameters: {
             query?: never;
@@ -11796,6 +11992,95 @@ export interface components {
             preview: boolean;
             version: string;
         };
+        /**
+         * @description One attempt of the Student. `Kind`: `Quiz` or `Test`; `ActivityId`: the quiz or test;
+         *     `Title` in `Language` (a fallback when it is not the interface language); `Status`: `InProgress`,
+         *     `Submitted` or (a test at its deadline) `Expired`; `AttemptNumber` for a test. `ResultsAvailable`:
+         *     a submitted quiz, or a finished test whose results are released; only then `CorrectCount` of
+         *     `McqQuestionCount` and, for a test with CQs, `CqMarks` of `CqMaxMarks` (separately).
+         */
+        "LearningPlatform.Contracts.Assessment.StudentAttemptHistoryItemResponse": {
+            kind: string;
+            /** Format: uuid */
+            attemptId: string;
+            /** Format: uuid */
+            activityId: string;
+            /** Format: uuid */
+            classId: string;
+            title: string;
+            language: string;
+            isFallback: boolean;
+            status: string;
+            /** Format: int32 */
+            attemptNumber?: number | null;
+            /** Format: int32 */
+            questionCount: number;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            resultsAvailable: boolean;
+            /** Format: int32 */
+            correctCount?: number | null;
+            /** Format: int32 */
+            mcqQuestionCount?: number | null;
+            /** Format: int32 */
+            cqMarks?: number | null;
+            /** Format: int32 */
+            cqMaxMarks?: number | null;
+        };
+        /** @description A visible chapter, its totals and its visible topics in display order. */
+        "LearningPlatform.Contracts.Assessment.StudentChapterProgressResponse": {
+            /** Format: uuid */
+            id: string;
+            text: components["schemas"]["LearningPlatform.Contracts.Academic.StudentAcademicTextResponse"];
+            totals: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentProgressTotals"];
+            topics: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTopicProgressResponse"][];
+        };
+        /**
+         * @description `GET /me/progress/classes/{classId}`: an approved class, its totals (quizzes and tests anchored to the class
+         *                 itself included) and its visible subjects in display order.
+         */
+        "LearningPlatform.Contracts.Assessment.StudentClassProgressResponse": {
+            /** Format: uuid */
+            classId: string;
+            /** Format: int32 */
+            grade: number;
+            totals: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentProgressTotals"];
+            subjects: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentSubjectProgressResponse"][];
+        };
+        /** @description One approved class on the dashboard: its grade and its totals. */
+        "LearningPlatform.Contracts.Assessment.StudentClassProgressSummaryResponse": {
+            /** Format: uuid */
+            classId: string;
+            /** Format: int32 */
+            grade: number;
+            totals: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentProgressTotals"];
+        };
+        /**
+         * @description Practice-quiz progress of one scope. `Available`: the published quizzes the Student can see now; `Attempted`:
+         *     those with at least one submitted attempt; `CorrectCount` of `QuestionCount`: summed over the latest submitted
+         *     attempt of each attempted quiz (D2).
+         */
+        "LearningPlatform.Contracts.Assessment.StudentPracticeProgress": {
+            /** Format: int32 */
+            available: number;
+            /** Format: int32 */
+            attempted: number;
+            /** Format: int32 */
+            correctCount: number;
+            /** Format: int32 */
+            questionCount: number;
+        };
+        /** @description `GET /me/progress`: every approved class of the Student in grade order (none: an empty list). */
+        "LearningPlatform.Contracts.Assessment.StudentProgressSummaryResponse": {
+            classes: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentClassProgressSummaryResponse"][];
+        };
+        /** @description Practice and test progress of one scope, kept apart. */
+        "LearningPlatform.Contracts.Assessment.StudentProgressTotals": {
+            practice: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentPracticeProgress"];
+            tests: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTestProgress"];
+        };
         "LearningPlatform.Contracts.Assessment.StudentQuizAttemptResponse": {
             /** Format: uuid */
             id: string;
@@ -11867,6 +12152,14 @@ export interface components {
             /** Format: date-time */
             submittedAt: string;
         };
+        /** @description A visible subject, its totals and its visible chapters in display order. */
+        "LearningPlatform.Contracts.Assessment.StudentSubjectProgressResponse": {
+            /** Format: uuid */
+            id: string;
+            text: components["schemas"]["LearningPlatform.Contracts.Academic.StudentAcademicTextResponse"];
+            totals: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentProgressTotals"];
+            chapters: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentChapterProgressResponse"][];
+        };
         /**
          * @description One of the Student's attempts. InProgress: the questions and saved selections, never the key. Finished before the
          *     window closes: no questions and no score (`ResultsReleased` false, released at `ResultsAvailableAt`). After:
@@ -11924,6 +12217,28 @@ export interface components {
             marks?: number | null;
             comment?: string | null;
             modelAnswer?: string | null;
+        };
+        /**
+         * @description Test progress of one scope. `Available`: the published tests the Student can see whose window has opened;
+         *     `Attempted`: those with at least one finished attempt; `AwaitingResults`: attempted, results not released yet.
+         *     Over the latest finished attempt of each test whose results are released (D2): `McqCorrectCount` of
+         *     `McqQuestionCount` and, separately (D3), `CqMarks` of `CqMaxMarks`.
+         */
+        "LearningPlatform.Contracts.Assessment.StudentTestProgress": {
+            /** Format: int32 */
+            available: number;
+            /** Format: int32 */
+            attempted: number;
+            /** Format: int32 */
+            awaitingResults: number;
+            /** Format: int32 */
+            mcqCorrectCount: number;
+            /** Format: int32 */
+            mcqQuestionCount: number;
+            /** Format: int32 */
+            cqMarks: number;
+            /** Format: int32 */
+            cqMaxMarks: number;
         };
         /**
          * @description One question of an attempt in its shown language, options in this attempt's order. While InProgress the saved
@@ -12007,6 +12322,13 @@ export interface components {
             cqMarks?: number | null;
             /** Format: int32 */
             cqMaxMarks?: number | null;
+        };
+        /** @description A visible topic and its totals (its subtopics' quizzes and tests included). */
+        "LearningPlatform.Contracts.Assessment.StudentTopicProgressResponse": {
+            /** Format: uuid */
+            id: string;
+            text: components["schemas"]["LearningPlatform.Contracts.Academic.StudentAcademicTextResponse"];
+            totals: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentProgressTotals"];
         };
         /** @description Submits every answer at once; the attempt is graded and final. */
         "LearningPlatform.Contracts.Assessment.SubmitQuizAttemptRequest": {
@@ -12392,6 +12714,31 @@ export interface components {
         "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.QuizResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             /** @description Items on the current page. */
             items: components["schemas"]["LearningPlatform.Contracts.Assessment.QuizResponse"][];
+            /**
+             * Format: int32
+             * @description 1-based page number.
+             */
+            page: number;
+            /**
+             * Format: int32
+             * @description Requested page size.
+             */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Total number of items across all pages.
+             */
+            totalCount: number;
+            /**
+             * Format: int32
+             * @description Total number of pages.
+             */
+            readonly totalPages: number;
+        };
+        /** @description Standard envelope for paginated list responses. */
+        "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentAttemptHistoryItemResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            /** @description Items on the current page. */
+            items: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentAttemptHistoryItemResponse"][];
             /**
              * Format: int32
              * @description 1-based page number.

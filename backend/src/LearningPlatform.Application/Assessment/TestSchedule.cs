@@ -49,8 +49,12 @@ public static class TestSchedule
     public static bool ResultsReleased(TestRow test, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(test);
-        return test.HasCqQuestions ? test.ResultsReleasedAt is not null : ResultsReleased(test.Settings, now);
+        return ResultsReleased(test.HasCqQuestions, test.ResultsReleasedAt, test.Settings.ClosesAt, now);
     }
+
+    /// <summary>The same rule from the bare facts (L7a progress reads project only these, not the whole test).</summary>
+    public static bool ResultsReleased(bool hasCqQuestions, DateTimeOffset? resultsReleasedAt, DateTimeOffset closesAt, DateTimeOffset now) =>
+        hasCqQuestions ? resultsReleasedAt is not null : now >= closesAt;
 
     /// <summary>The positions 1…count in a random order: the Student's question order (each test question once).</summary>
     public static int[] ShuffledPositions(int count)

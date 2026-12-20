@@ -11,8 +11,88 @@ namespace LearningPlatform.Infrastructure.Academic;
 /// academic nodes applies in every subquery), an Active edition and a translation in the Student fallback chain, for
 /// the item and each ancestor. Lists are paged in SQL; subtopics are capped per topic and in total.
 /// </summary>
-internal sealed class AcademicTreeReader(AppDbContext db) : IAcademicTreeReader
+internal sealed class AcademicTreeReader(AppDbContext db) : IAcademicTreeReader, IVisibleClassTreeReader
 {
+    public async Task<IReadOnlyList<VisibleTreeSubject>> GetVisibleTreeAsync(
+        Guid classId, IReadOnlyCollection<Guid> approvedClassIds, IReadOnlyCollection<string> languages,
+        CancellationToken cancellationToken = default)
+    {
+        var requested = Languages(languages);
+        var subjects = await ProjectSubjects(
+                VisibleSubjects(approvedClassIds, requested).Where(subject => subject.ClassId == classId)
+                    .OrderBy(subject => subject.DisplayOrder).ThenBy(subject => subject.Id), requested)
+            .ToListAsync(cancellationToken);
+        if (subjects.Count == 0)
+        {
+            return [];
+        }
+
+        // One read per level. A node's texts are filtered to its subject's chain (requested + edition primary language)
+        // in memory: a node without a translation in that chain is not visible, and neither is anything below it.
+        var subjectIds = subjects.Select(subject => subject.Id).ToArray();
+        var anyWanted = subjects.SelectMany(subject => Wanted(requested, subject.EditionPrimaryLanguage)).Distinct(StringComparer.Ordinal).ToArray();
+        var chapters = await db.Set<Chapter>().AsNoTracking()
+            .Where(chapter => subjectIds.Contains(chapter.SubjectId) && chapter.Status == NodeStatus.Published)
+            .OrderBy(chapter => chapter.DisplayOrder).ThenBy(chapter => chapter.Id)
+            .Select(chapter => new TreeNode(chapter.Id, chapter.SubjectId, chapter.Translations
+                .Where(translation => anyWanted.Contains(translation.LanguageCode))
+                .Select(translation => new VisibleText(translation.LanguageCode, translation.Name, translation.Description)).ToList()))
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        var chapterIds = chapters.Select(chapter => chapter.Id).ToArray();
+        var topics = await db.Set<Topic>().AsNoTracking()
+            .Where(topic => chapterIds.Contains(topic.ChapterId) && topic.Status == NodeStatus.Published)
+            .OrderBy(topic => topic.DisplayOrder).ThenBy(topic => topic.Id)
+            .Select(topic => new TreeNode(topic.Id, topic.ChapterId, topic.Translations
+                .Where(translation => anyWanted.Contains(translation.LanguageCode))
+                .Select(translation => new VisibleText(translation.LanguageCode, translation.Name, translation.Description)).ToList()))
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        var topicIds = topics.Select(topic => topic.Id).ToArray();
+        var subtopics = await db.Set<Subtopic>().AsNoTracking()
+            .Where(subtopic => topicIds.Contains(subtopic.TopicId) && subtopic.Status == NodeStatus.Published)
+            .OrderBy(subtopic => subtopic.DisplayOrder).ThenBy(subtopic => subtopic.Id)
+            .Select(subtopic => new
+            {
+                subtopic.Id,
+                subtopic.TopicId,
+                Languages = subtopic.Translations.Where(translation => anyWanted.Contains(translation.LanguageCode)).Select(translation => translation.LanguageCode).ToList(),
+            })
+            .ToListAsync(cancellationToken);
+
+        var chaptersBySubject = chapters.ToLookup(chapter => chapter.ParentId);
+        var topicsByChapter = topics.ToLookup(topic => topic.ParentId);
+        var subtopicsByTopic = subtopics.ToLookup(subtopic => subtopic.TopicId);
+        return subjects.Select(subject =>
+        {
+            var wanted = Wanted(requested, subject.EditionPrimaryLanguage);
+            IReadOnlyList<VisibleText> Shown(IReadOnlyList<VisibleText> texts) =>
+                texts.Where(text => wanted.Contains(text.LanguageCode, StringComparer.Ordinal)).ToArray();
+            return new VisibleTreeSubject(
+                subject.Id,
+                subject.EditionPrimaryLanguage,
+                subject.Texts,
+                chaptersBySubject[subject.Id]
+                    .Select(chapter => (Node: chapter, Texts: Shown(chapter.Texts)))
+                    .Where(chapter => chapter.Texts.Count > 0)
+                    .Select(chapter => new VisibleTreeChapter(
+                        chapter.Node.Id,
+                        chapter.Texts,
+                        topicsByChapter[chapter.Node.Id]
+                            .Select(topic => (Node: topic, Texts: Shown(topic.Texts)))
+                            .Where(topic => topic.Texts.Count > 0)
+                            .Select(topic => new VisibleTreeTopic(
+                                topic.Node.Id,
+                                topic.Texts,
+                                subtopicsByTopic[topic.Node.Id]
+                                    .Where(subtopic => subtopic.Languages.Any(language => wanted.Contains(language, StringComparer.Ordinal)))
+                                    .Select(subtopic => subtopic.Id)
+                                    .ToArray()))
+                            .ToArray()))
+                    .ToArray());
+        }).ToArray();
+    }
+
     public async Task<(IReadOnlyList<VisibleSubjectRow> Items, int TotalCount)> ListVisibleSubjectsAsync(
         Guid classId, IReadOnlyCollection<Guid> approvedClassIds, IReadOnlyCollection<string> languages, int page, int pageSize,
         CancellationToken cancellationToken = default)
@@ -141,6 +221,9 @@ internal sealed class AcademicTreeReader(AppDbContext db) : IAcademicTreeReader
                 byTopic[topic.Id].Take(IAcademicTreeReader.MaxSubtopicsPerTopic).Select(subtopic => new VisibleNodeRow(subtopic.Id, subtopic.Texts)).ToArray()))
             .ToArray(), total);
     }
+
+    /// <summary>A chapter or topic of the tree read: its parent and its texts in any subject's chain.</summary>
+    private sealed record TreeNode(Guid Id, Guid ParentId, List<VisibleText> Texts);
 
     private static string[] Languages(IReadOnlyCollection<string> languages)
     {
