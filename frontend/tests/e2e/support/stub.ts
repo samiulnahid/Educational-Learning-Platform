@@ -392,6 +392,76 @@ export const seedTest = (
   },
 ) => call<{ id: string }>("POST", `/worlds/${encodeURIComponent(world)}/tests`, test);
 
+type ProgressCounts = {
+  practice: { available: number; attempted: number; correctCount: number; questionCount: number };
+  tests: {
+    available: number;
+    attempted: number;
+    awaitingResults: number;
+    mcqCorrectCount: number;
+    mcqQuestionCount: number;
+    cqMarks: number;
+    cqMaxMarks: number;
+  };
+};
+
+type ProgressText = {
+  name: string;
+  description?: string | null;
+  language: string;
+  isFallback: boolean;
+};
+
+/**
+ * L7a: a Student's progress and attempt history, like direct SQL. The numbers are seeded, not computed (the real
+ * aggregation is integration-tested); the stub still applies the approved classes, the filters and the paging.
+ */
+export const seedProgress = (
+  world: string,
+  userId: string,
+  progress: {
+    classes: {
+      classId: string;
+      totals?: ProgressCounts;
+      subjects?: {
+        id: string;
+        text: ProgressText;
+        totals: ProgressCounts;
+        chapters: {
+          id: string;
+          text: ProgressText;
+          totals: ProgressCounts;
+          topics: { id: string; text: ProgressText; totals: ProgressCounts }[];
+        }[];
+      }[];
+    }[];
+    attempts: {
+      kind: "Quiz" | "Test";
+      attemptId: string;
+      activityId: string;
+      classId: string;
+      title: string;
+      language: string;
+      isFallback: boolean;
+      status: "InProgress" | "Submitted" | "Expired";
+      attemptNumber: number | null;
+      questionCount: number;
+      startedAt: string;
+      finishedAt: string | null;
+      resultsAvailable: boolean;
+      correctCount: number | null;
+      mcqQuestionCount: number | null;
+      cqMarks: number | null;
+      cqMaxMarks: number | null;
+    }[];
+  },
+) =>
+  call<void>(
+    "POST",
+    `/worlds/${encodeURIComponent(world)}/progress/${encodeURIComponent(userId)}`,
+    progress,
+  );
+
 /** L6.1: the passage of time — the test's window closes now (attempts in progress end), so results are released. */
 export const closeTestWindow = (world: string, testId: string) =>
   call<void>(

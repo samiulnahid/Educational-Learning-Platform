@@ -1,0 +1,68 @@
+{
+  "percent": "{value}%",
+  "states": {
+    "loading": "Loading your progress…"
+  },
+  "dashboard": {
+    "title": "My progress",
+    "openProgress": "View details and history",
+    "emptyTitle": "No progress to show yet",
+    "emptyDescription": "Your practice and test results will appear here once a class is approved for your account."
+  },
+  "page": {
+    "metaTitle": "My progress",
+    "title": "My progress",
+    "description": "Your practice quiz and test results by subject, chapter and topic. Only your latest result for each quiz or test counts.",
+    "chooseClass": "Choose a class"
+  },
+  "totals": {
+    "practiceTitle": "Practice quizzes",
+    "testsTitle": "Tests",
+    "coverage": "Coverage",
+    "accuracy": "Accuracy",
+    "mcqAccuracy": "MCQ accuracy",
+    "cqMarks": "CQ marks",
+    "awaitingResults": "Awaiting results",
+    "quizzesAttempted": "{attempted} of {available} quizzes attempted",
+    "testsAttempted": "{attempted} of {available} tests attempted",
+    "correctOf": "{correct} of {total} correct",
+    "marksOf": "{marks} of {max} marks",
+    "testsAwaiting": "{shown} not released yet",
+    "noQuizzes": "No practice quizzes yet.",
+    "noTests": "No open tests yet.",
+    "noResultsYet": "No results yet.",
+    "noReleasedResults": "No released results yet."
+  },
+  "tree": {
+    "subjectsLabel": "Subjects",
+    "chaptersLabel": "Chapters",
+    "topicsLabel": "Topics",
+    "noChapters": "No chapters yet.",
+    "emptyTitle": "No subjects yet",
+    "emptyDescription": "Subjects will appear here once they are published for this class."
+  },
+  "history": {
+    "title": "Attempt history",
+    "listLabel": "Your attempts",
+    "filterLabel": "Show",
+    "filters": {
+      "all": "All",
+      "quizzes": "Quizzes",
+      "tests": "Tests"
+    },
+    "kinds": {
+      "Quiz": "Quiz",
+      "Test": "Test"
+    },
+    "attemptNumber": "Attempt {number}",
+    "startedAt": "Started {date}",
+    "finishedAt": "finished {date}",
+    "inProgress": "In progress",
+    "awaitingRelease": "Results not released yet",
+    "expired": "time ran out",
+    "mcqResult": "MCQ: {correct} of {total} correct",
+    "cqResult": "CQ: {marks} of {max} marks",
+    "emptyTitle": "No attempts yet",
+    "emptyDescription": "Your quiz and test attempts in this class will be listed here."
+  }
+}

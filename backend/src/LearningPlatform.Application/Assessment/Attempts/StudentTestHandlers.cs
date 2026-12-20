@@ -446,8 +446,11 @@ public sealed class StudentTestHandlers(
         return await attemptReads.GetAsync(attempt.Id, StudentId, cancellationToken);
     }
 
-    /// <summary>Finishes every InProgress attempt of the Student whose deadline has passed, on any test, each in its own transaction.</summary>
-    private async Task FinishExpiredAttemptsAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Finishes every InProgress attempt of the Student whose deadline has passed, on any test, each in its own transaction.
+    /// Also called by the L7a progress reads, so an expired attempt counts as finished there too.
+    /// </summary>
+    internal async Task FinishExpiredAttemptsAsync(CancellationToken cancellationToken)
     {
         foreach (var attemptId in await attemptReads.GetExpiredInProgressAsync(StudentId, timeProvider.GetUtcNow(), cancellationToken))
         {

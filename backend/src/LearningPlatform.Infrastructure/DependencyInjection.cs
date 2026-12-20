@@ -99,6 +99,7 @@ public static class DependencyInjection
         services.AddScoped<Application.Assessment.IQuizReadQueries, Assessment.QuizReadQueries>();
         services.AddScoped<Application.Assessment.IQuizAttemptRepository, Assessment.QuizAttemptRepository>();
         services.AddScoped<Application.Assessment.IQuizAttemptReadQueries, Assessment.QuizAttemptReadQueries>();
+        services.AddScoped<Application.Assessment.Progress.IStudentProgressReadQueries, Assessment.StudentProgressReadQueries>();
         services.AddScoped<Application.Assessment.ITestRepository, Assessment.TestRepository>();
         services.AddScoped<Application.Assessment.ITestReadQueries, Assessment.TestReadQueries>();
         services.AddScoped<Application.Assessment.ITestAttemptRepository, Assessment.TestAttemptRepository>();
@@ -157,6 +158,9 @@ public static class DependencyInjection
         {
             services.AddScoped<IAcademicTreeReader, AcademicTreeReader>();
         }
+
+        // L7a: the whole visible tree of one class (Student progress), uncached, with the same visibility rules.
+        services.AddScoped<IVisibleClassTreeReader, AcademicTreeReader>();
 
         // S4.2: the reads of the real class scope (ClassAccessService, registered by AddApplication). The development
         // implementation that gave every signed-in session every class is removed (constraint 10).

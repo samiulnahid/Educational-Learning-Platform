@@ -1156,3 +1156,110 @@ L3.2a's approved design for the first four is in §15.
 - Before real use: O3 (or production, O2) approval and Stream storage (§15.12); an O3 check that Cloudflare
   refuses an address after its `exp`; signing keys and an embedded player (with its CSP) only if the owner decides so;
   OB-43 and OB-44 stay open.
+
+## 17. L7a Student Results and Progress (implemented 2026-12-20; on `feature/l7a-student-progress`; not committed)
+
+The first slice of L7 (module roadmap §1). The owner approved it on 2026-12-20 with decisions D1–D6:
+- **D1:** practice quizzes and tests only. There is no lesson-reading or video-watching tracking.
+- **D2:** the latest counted attempt sets the progress. The full attempt history stays available.
+- **D3:** MCQ and CQ scores stay separate.
+- **D4:** coverage and accuracy only. There are no invented mastery labels or thresholds.
+- **D5:** Students see their own results with approved class access, without a subscription. The attempt-detail
+  endpoints keep their entitlement checks.
+- **D6:** reads use EF Core `AsNoTracking` projections, with no Dapper and no new package. This replaces the roadmap's
+  "Dapper read models" for this slice.
+
+### 17.1 Rules as implemented
+
+- **Who and where:**
+  - The Student is the session's user.
+  - The classes are the Student's current approved classes, resolved on every request (`StudentClassScope`) and
+    applied to every read.
+  - A class outside them is `404 academic.class.not_found`.
+  - When a class is revoked, its progress and history disappear immediately; nothing is deleted.
+- **What counts:**
+  - A practice quiz counts as attempted when it has a submitted attempt; a test, when it has a finished attempt
+    (submitted or expired).
+  - The latest one counts: by submission time for quizzes, by finish time for tests. It is the latest, not the best.
+  - Attempts past their deadline are finished first, through the existing audited path (`StudentTestHandlers`).
+- **Release:**
+  - A test adds its numbers only once its results are released (`TestSchedule.ResultsReleased`). Until then it counts
+    as `awaitingResults`.
+  - An MCQ-only test is released when its window closes. A test with CQs is released only by the explicit release,
+    which needs every CQ graded.
+  - Ungraded or unreleased CQ marks are never shown.
+- **Separate scores:** MCQ correct counts and CQ marks are separate fields, summed separately.
+- **Coverage:**
+  - Only Published quizzes and tests whose anchor is visible count. Visible means the C.1a rules (Published, not
+    deleted, an Active edition, a translation in the Student's chain), for the anchor and every ancestor.
+  - A test counts once its window has opened.
+  - An archived item, or one below a hidden node, leaves the coverage. Its attempts stay in the history.
+- **Roll-up:**
+  - Each item counts for its anchor and every ancestor: subtopic → topic → chapter → subject → class.
+  - Subtopics are not separate rows; their items count for their topic.
+  - Class-anchored items count for the class only.
+- **Output:** raw counts only, never a percentage. The frontend computes coverage (attempted ÷ available) and accuracy
+  (correct ÷ questions). It never shows a value without a denominator.
+- **Never sent:** question text, options, keys, explanations, model answers, grader comments or the Student's answers.
+  Every response is `no-store`.
+
+### 17.2 Implementation
+
+- **Application:**
+  - `Assessment/Progress/` holds:
+    - `IStudentProgressReadQueries` (published quizzes and tests of the classes; the history page);
+    - `StudentProgressCalculator`, the pure aggregation (`PracticeTally`, `TestTally`);
+    - `StudentProgressHandlers`;
+    - `StudentAttemptListRequestValidator`.
+  - `Academic/IAcademicTreeReader.cs` adds `IVisibleClassTreeReader`: the whole visible tree of one class in one read,
+    uncached.
+  - `StudentTestHandlers.FinishExpiredAttemptsAsync` is now `internal`, so the progress reads reuse it.
+- **Infrastructure:**
+  - `AcademicTreeReader` implements `IVisibleClassTreeReader` with its existing private visibility predicates: four
+    queries, one per level.
+  - `Assessment/StudentProgressPersistence.cs`: the history pages both attempt kinds together in SQL (`UNION ALL` of
+    keys ordered by start time, then id). It then loads only that page's rows, MCQ counts, CQ totals and titles.
+  - The latest results reuse `IQuizAttemptReadQueries.GetStatesAsync` and `ITestAttemptReadQueries.GetStatesAsync`.
+  - No migration: the existing indexes on the Student and class ids are used.
+- **API:** `StudentProgressController` serves `GET /api/v1/me/progress`, `GET /api/v1/me/progress/classes/{classId}`
+  and `GET /api/v1/me/attempts` (`docs/api/README.md`, "Student results and progress").
+- **Frontend:**
+  - `features/student-progress/` (api, schemas, queries, labels, components).
+  - The Student dashboard shows one card per approved class, replacing the empty state.
+  - `/student/progress` has a class chooser, the subject → chapter → topic breakdown and the attempt history. The
+    history has kind filters and paging, and each attempt links to its existing attempt page.
+  - Navigation has "My progress". Messages live in `messages/{en,bn}/studentProgress.json`.
+
+### 17.3 Tests
+
+- **Integration** (`StudentProgressApiTests`, against a disposable database):
+  - the latest attempt is counted, not the best, and in-progress attempts are not results;
+  - roll-up through the tree;
+  - an MCQ-only test is hidden until its close;
+  - a CQ test is hidden even when closed and fully graded, until the release; then MCQ and CQ appear separately;
+  - history order, filters and paging;
+  - an archived quiz and a hidden topic leave the coverage but keep their history;
+  - another Student without an entitlement sees the coverage but not the first Student's attempts;
+  - out-of-scope and revoked classes return 404;
+  - no approved class gives empty answers;
+  - Staff get 403, anonymous callers 401, invalid requests 400;
+  - every response is `no-store` and contains no question content.
+- **Unit:**
+  - `StudentProgressCalculatorTests`: roll-up, class anchors, hidden anchors, release gating, MCQ and CQ apart, tests
+    not yet open, kind parsing;
+  - frontend `tests/unit/student-progress.spec.ts`.
+- **E2E:** the mocked spec `tests/e2e/student-progress.spec.ts` runs in both languages, on desktop and mobile. The
+  stub's numbers are seeded, not computed.
+
+### 17.4 Interpretations to confirm and remaining work
+
+- **Interpretations (reported to the owner):**
+  - "Available" includes quizzes and tests the Student can see but cannot take yet without a subscription. They are
+    listed as locked, like the existing lists.
+  - A test counts as available once its window opens.
+  - The class breakdown is a path segment (`/me/progress/classes/{classId}`).
+- **Not in L7a:**
+  - lesson and video tracking (D1);
+  - mistakes and revision (L8);
+  - the L9 dashboard aggregations (continue watching, upcoming tests);
+  - analytics (G5).

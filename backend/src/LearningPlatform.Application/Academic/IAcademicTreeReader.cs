@@ -70,3 +70,26 @@ public sealed record VisibleChapterRow(Guid Id, IReadOnlyList<VisibleText> Texts
 
 /// <summary>A visible topic with its visible subtopics in display order.</summary>
 public sealed record VisibleTopicRow(Guid Id, IReadOnlyList<VisibleText> Texts, IReadOnlyList<VisibleNodeRow> Subtopics);
+
+/// <summary>
+/// L7a: the whole visible tree of one class in a single read (subjects, chapters, topics and the ids of their subtopics,
+/// in display order), with exactly the visibility of <see cref="IAcademicTreeReader"/>: the class must be one of the
+/// <c>approvedClassIds</c>, and every node and each ancestor Published, not deleted, of an Active edition, with a
+/// translation in the requested languages or its edition's primary language. Only those translations are read.
+/// Not cached (a per-Student progress view reads it once per request). Purpose-built (Decision I3).
+/// </summary>
+public interface IVisibleClassTreeReader
+{
+    Task<IReadOnlyList<VisibleTreeSubject>> GetVisibleTreeAsync(
+        Guid classId, IReadOnlyCollection<Guid> approvedClassIds, IReadOnlyCollection<string> languages,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>A visible subject of the tree, with its edition's primary language and its visible chapters.</summary>
+public sealed record VisibleTreeSubject(Guid Id, string EditionPrimaryLanguage, IReadOnlyList<VisibleText> Texts, IReadOnlyList<VisibleTreeChapter> Chapters);
+
+/// <summary>A visible chapter of the tree and its visible topics.</summary>
+public sealed record VisibleTreeChapter(Guid Id, IReadOnlyList<VisibleText> Texts, IReadOnlyList<VisibleTreeTopic> Topics);
+
+/// <summary>A visible topic of the tree and the ids of its visible subtopics.</summary>
+public sealed record VisibleTreeTopic(Guid Id, IReadOnlyList<VisibleText> Texts, IReadOnlyList<Guid> SubtopicIds);

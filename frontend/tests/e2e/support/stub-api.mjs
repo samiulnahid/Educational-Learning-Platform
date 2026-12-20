@@ -42,6 +42,7 @@ import { createClassAccessStub } from "./stub-class-access.mjs";
 import { createContentStub, createStudentContentStub } from "./stub-content.mjs";
 import { createQuizStub } from "./stub-quiz.mjs";
 import { createTestStub } from "./stub-test.mjs";
+import { createProgressStub } from "./stub-progress.mjs";
 
 if (process.env.LP_STUB_API !== "test-only") {
   console.error(
@@ -1282,6 +1283,14 @@ async function control(req, res, url) {
         return problem(res, 400, "stub.invalid");
       return send(res, 200, { id: tests.seed(decodeURIComponent(id), spec) });
     }
+    if (req.method === "POST" && what === "progress" && roleName) {
+      // L7a: a Student's progress and attempt history, like direct SQL (seeded numbers, not computed).
+      const spec = (await readJson(req)) ?? {};
+      if (!Array.isArray(spec.classes) || !Array.isArray(spec.attempts))
+        return problem(res, 400, "stub.invalid");
+      progress.seed(decodeURIComponent(id), decodeURIComponent(roleName), spec);
+      return send(res, 204);
+    }
     if (req.method === "POST" && what === "tests" && roleName && segments[6] === "close") {
       // L6.1: the passage of time — the test's window closes now, so its results are released.
       return tests.close(decodeURIComponent(id), decodeURIComponent(roleName))
@@ -1400,6 +1409,16 @@ const tests = createTestStub({
   readJson,
 });
 
+// L7a: Student results and progress (stub-progress.mjs), seeded per Student, scoped by the approved classes.
+const progress = createProgressStub({
+  worldOf,
+  users,
+  sessionFromAccess,
+  approvedClassIdsOf: (user) => classAccess.meFields(user)?.approvedClassIds ?? [],
+  send,
+  problem,
+});
+
 async function handle(req, res) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   if (url.pathname.startsWith("/__stub/")) return control(req, res, url);
@@ -1470,29 +1489,38 @@ async function handle(req, res) {
   const quizPath = quizzes.isPath(url.pathname);
   // L6.1: timed tests (admin and Student).
   const testPath = tests.isPath(url.pathname);
-  const route = testPath
-    ? (target) => tests.handle(req, target, cookies, url)
-    : quizPath
-      ? (target) => quizzes.handle(req, target, cookies, url)
-      : contentPath
-        ? (target) => content.handle(req, target, cookies, url)
-        : studentContentPath
-          ? (target) => studentContent.handle(req, target, cookies, url)
-          : academicPath
-            ? (target) => academic(req, target, cookies, url)
-            : studentAcademicPath
-              ? (target) => studentAcademic.handle(req, target, cookies, url)
-              : classAccessPath
-                ? (target) => classAccess.handle(req, target, cookies, url)
-                : req.method === "PUT" && roleMatch
-                  ? (target) =>
-                      updateRolePermissions(req, target, cookies, decodeURIComponent(roleMatch[1]))
-                  : req.method === "GET" && auditMatch
+  // L7a: Student results and progress.
+  const progressPath = progress.isPath(url.pathname);
+  const route = progressPath
+    ? (target) => progress.handle(req, target, cookies, url)
+    : testPath
+      ? (target) => tests.handle(req, target, cookies, url)
+      : quizPath
+        ? (target) => quizzes.handle(req, target, cookies, url)
+        : contentPath
+          ? (target) => content.handle(req, target, cookies, url)
+          : studentContentPath
+            ? (target) => studentContent.handle(req, target, cookies, url)
+            : academicPath
+              ? (target) => academic(req, target, cookies, url)
+              : studentAcademicPath
+                ? (target) => studentAcademic.handle(req, target, cookies, url)
+                : classAccessPath
+                  ? (target) => classAccess.handle(req, target, cookies, url)
+                  : req.method === "PUT" && roleMatch
                     ? (target) =>
-                        auditMatch[1] === undefined
-                          ? listAuditLogs(req, target, cookies, url)
-                          : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
-                    : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
+                        updateRolePermissions(
+                          req,
+                          target,
+                          cookies,
+                          decodeURIComponent(roleMatch[1]),
+                        )
+                    : req.method === "GET" && auditMatch
+                      ? (target) =>
+                          auditMatch[1] === undefined
+                            ? listAuditLogs(req, target, cookies, url)
+                            : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
+                      : (target) => routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
   if (fault && (await applyFault(fault, req, res, route))) return;
   if (
     (req.method === "PUT" && roleMatch) ||
@@ -1501,6 +1529,7 @@ async function handle(req, res) {
     contentPath ||
     quizPath ||
     testPath ||
+    progressPath ||
     studentContentPath ||
     studentAcademicPath ||
     classAccessPath
