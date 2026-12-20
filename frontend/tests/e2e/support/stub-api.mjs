@@ -1358,6 +1358,7 @@ const studentAcademic = createStudentAcademicStub({
 const studentContent = createStudentContentStub({
   users,
   sessionFromAccess,
+  verifyStateChange,
   approvedClassIdsOf: (user) => classAccess.meFields(user)?.approvedClassIds ?? [],
   anchorClassOf: (...args) => studentAcademic.anchorClassOf(...args),
   itemsOf: (worldName) => content.itemsOf(worldName),

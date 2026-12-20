@@ -22,10 +22,11 @@
 // appends a chunk under Cloudflare's chunk rules; the last byte makes it Processing), the first …/refresh after that
 // makes it Ready (600 s), …/video removes it, …/preview answers the fake
 // provider's placeholder for a Ready video. Submit, approve and restore need a Ready video (422 content.video.not_ready);
-// a new version keeps a usable video. Never in a Student response.
+// a new version keeps a usable video. L3.2b-1: a published video lesson is read by Students (title and description,
+// never the video's ids) and played through createStudentContentStub's playback route.
 // Not production code.
 
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const PATH =
   /^\/api\/v1\/content\/items(?:\/([^/]+)(?:\/(archive|preview|versions)(?:\/([^/]+)(?:\/([a-z-]+)(?:\/([^/]+))?)?)?)?)?$/;
@@ -1196,6 +1197,7 @@ export function createContentStub({
       kind,
       files,
       entitled = false,
+      video,
     },
   ) {
     const content = state(worldName);
@@ -1217,8 +1219,16 @@ export function createContentStub({
     };
     if (question) item.contentType = "McqQuestion";
     if (cqQuestion) item.contentType = "CqQuestion";
+    // L3.2b-1: a published video lesson; `provider` is TEST-ONLY (which provider's address the playback answers).
+    if (video) item.contentType = "Video";
     const version = newVersion(item, "seed", translations);
     if (!question && !cqQuestion) version.kind = kind ?? "Note";
+    if (video)
+      version.video = {
+        id: randomUUID(),
+        status: video.status ?? "Ready",
+        provider: video.provider ?? "Fake",
+      };
     version.assets = (files ?? []).map((file) => ({
       id: randomUUID(),
       versionId: version.id,
@@ -1271,10 +1281,15 @@ export function createContentStub({
  * version are listed, oldest first, titles only; the text needs a preview or an entitlement (the stub has none:
  * subscriptions do not exist yet), else `403 content.subscription_required`; text in the interface language, else
  * the platform default, marked as a fallback.
+ * L3.2b-1: published video lessons too, never as a preview (OB-7 (b)); `POST …/video-playback` (Origin and CSRF
+ * token) answers a ten-minute address for a Subscribed video lesson whose video is Ready: 404 for anything else that
+ * is not a visible published video lesson, 403 content.subscription_required, 422 content.video.playback_not_ready.
+ * The limits (429) and an unavailable provider (503) are injected as faults by the tests.
  */
 export function createStudentContentStub({
   users,
   sessionFromAccess,
+  verifyStateChange,
   approvedClassIdsOf,
   anchorClassOf,
   itemsOf,
@@ -1284,10 +1299,12 @@ export function createStudentContentStub({
   const LIST = "/api/v1/me/content";
   const ITEM = /^\/api\/v1\/me\/content\/items\/([^/]+)$/;
   const FILE = /^\/api\/v1\/me\/content\/items\/([^/]+)\/files\/([^/]+)$/;
-  const isPath = (pathname) => pathname === LIST || ITEM.test(pathname) || FILE.test(pathname);
+  const PLAYBACK = /^\/api\/v1\/me\/content\/items\/([^/]+)\/video-playback$/;
+  const isPath = (pathname) =>
+    pathname === LIST || ITEM.test(pathname) || FILE.test(pathname) || PLAYBACK.test(pathname);
 
   const published = (item) =>
-    (item.contentType ?? "TextNote") === "TextNote" &&
+    ["TextNote", "Video"].includes(item.contentType ?? "TextNote") &&
     item.status === "Active" &&
     item.publishedVersionId &&
     item.versions.find((version) => version.id === item.publishedVersionId);
@@ -1302,11 +1319,21 @@ export function createStudentContentStub({
     if (!session) return problem(res, 401, "auth.unauthenticated");
     const user = users.get(session.userId);
     if (user.role !== "Student") return problem(res, 403, "auth.forbidden");
-    if (req.method !== "GET") return problem(res, 404, "stub.not_found");
+    const playback = PLAYBACK.exec(url.pathname);
+    if (playback ? req.method !== "POST" : req.method !== "GET")
+      return problem(res, 404, "stub.not_found");
+    if (playback && !verifyStateChange(req, res, cookies)) return;
     const approved = approvedClassIdsOf(user);
     const language = String(req.headers["accept-language"] ?? "bn").startsWith("en") ? "en" : "bn";
     const items = [...itemsOf(user.world).values()];
-    const access = (item) => (item.entitled ? "Subscribed" : item.isPreview ? "Preview" : "Locked");
+    const contentTypeOf = (item) => item.contentType ?? "TextNote";
+    // A video lesson is never a preview (OB-7 (b)).
+    const access = (item) =>
+      item.entitled
+        ? "Subscribed"
+        : item.isPreview && contentTypeOf(item) !== "Video"
+          ? "Preview"
+          : "Locked";
     const readable = (item) => {
       const version = item && published(item);
       return version &&
@@ -1315,6 +1342,27 @@ export function createStudentContentStub({
         ? version
         : undefined;
     };
+
+    // L3.2b-1: a playback address for a visible, Subscribed video lesson whose published video is Ready.
+    if (playback) {
+      const item = items.find((candidate) => candidate.id === decodeURIComponent(playback[1]));
+      const version = readable(item);
+      if (!version || contentTypeOf(item) !== "Video")
+        return problem(res, 404, "content.item.not_found");
+      if (access(item) !== "Subscribed") return problem(res, 403, "content.subscription_required");
+      if (version.video?.status !== "Ready")
+        return problem(res, 422, "content.video.playback_not_ready");
+      const secret = randomBytes(16).toString("hex");
+      res.setHeader("Cache-Control", "no-store");
+      return send(res, 200, {
+        provider: version.video.provider,
+        url:
+          version.video.provider === "Fake"
+            ? `fake://preview/${secret}`
+            : `https://customer-stub.cloudflarestream.com/${secret}/iframe`,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      });
+    }
 
     // L2.1: a file of the published version, for a Student with an entitlement only (a preview never opens files).
     const file = FILE.exec(url.pathname);
@@ -1350,7 +1398,7 @@ export function createStudentContentStub({
       const text = choose(version.translations, language);
       return send(res, 200, {
         id: item.id,
-        contentType: "TextNote",
+        contentType: contentTypeOf(item),
         anchorKind: item.anchorKind,
         anchorId: item.anchorId,
         classId: item.classId,
@@ -1406,7 +1454,7 @@ export function createStudentContentStub({
         const text = choose(published(item).translations, language);
         return {
           id: item.id,
-          contentType: "TextNote",
+          contentType: contentTypeOf(item),
           anchorKind: item.anchorKind,
           anchorId: item.anchorId,
           access: access(item),

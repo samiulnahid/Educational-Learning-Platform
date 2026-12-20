@@ -5,7 +5,9 @@ namespace LearningPlatform.Contracts.Content;
 // Subscribed | Locked; kind (L2.1) Note | Overview | LearningObjectives | Explanation | Definition | Formula | FormulaSheet |
 // Example | Application | CommonMistakes | StepByStep. A Student never sees drafts, history, review data or authors. Files
 // (L2.1) are listed and served only with Subscribed access, and only those of the published version (OB-7: a preview
-// opens the text, never the files).
+// opens the text, never the files). contentType TextNote | Video (L3.2b-1): a video lesson's text is its title and
+// description, its kind is always Note (it has none), and it is never a Preview (OB-7 (b)): it opens, and plays, only
+// with Subscribed access.
 
 /// <summary>The published items of one anchor of an approved class, in the authors' order (L2.1), then by creation.</summary>
 public sealed record StudentContentListRequest
@@ -60,3 +62,11 @@ public sealed record StudentContentItemDetailResponse(
     DateTimeOffset? PublishedAt,
     string Kind,
     IReadOnlyList<StudentContentFileResponse> Files);
+
+/// <summary>
+/// L3.2b-1: a short-lived address to watch a video lesson, for a Student with <c>Subscribed</c> access. <c>Provider</c>
+/// names the video provider (<c>Fake</c> in development and tests, whose address plays nothing); the address is a
+/// credential, opened by the browser in a new tab and never stored, logged or audited. <c>ExpiresAt</c> is when it stops
+/// working (UTC).
+/// </summary>
+public sealed record StudentVideoPlaybackResponse(string Provider, string Url, DateTimeOffset ExpiresAt);

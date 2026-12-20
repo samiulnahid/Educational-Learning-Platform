@@ -21,8 +21,9 @@ public interface IVideoProvider
     Task<VideoProviderStatus> GetStatusAsync(string providerVideoId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// A short-lived address for staff to watch a ready video (the reviewer preview), created server-side after the
-    /// caller's authorization. Never for Students: Student playback and its signed tokens come with L3.2b.
+    /// A short-lived signed address to watch a ready video, created server-side only after the caller's authorization:
+    /// the staff (reviewer) preview, and (L3.2b-1, decision P1) a Student's playback of a published video lesson. Signing
+    /// keys (self-signed tokens) are a later batch. The address is a credential: never stored, logged or audited.
     /// </summary>
     Task<VideoPreviewTicket> CreatePreviewAsync(string providerVideoId, TimeSpan lifetime, CancellationToken cancellationToken = default);
 }
@@ -82,8 +83,8 @@ public enum VideoProviderState
 public sealed record VideoProviderStatus(VideoProviderState State, long? SizeBytes = null, int? DurationSeconds = null);
 
 /// <summary>
-/// A staff preview address. <c>Provider</c> names the provider (<c>Fake</c> in development and tests), so the admin
-/// interface knows whether it can embed the address.
+/// A staff preview or (L3.2b-1) Student playback address. <c>Provider</c> names the provider (<c>Fake</c> in development
+/// and tests), so the interface knows whether the address can be opened or is a placeholder.
 /// </summary>
 public sealed record VideoPreviewTicket(string Provider, string Url, DateTimeOffset ExpiresAt);
 

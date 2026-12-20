@@ -3,7 +3,12 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { AnchorKind } from "@/features/content/api";
-import { getMyContentItem, listMyContent, myContentFilePath } from "@/features/student-content/api";
+import {
+  getMyContentItem,
+  listMyContent,
+  myContentFilePath,
+  requestMyVideoPlayback,
+} from "@/features/student-content/api";
 import { apiClient, apiUrl } from "@/lib/api/client";
 
 /**
@@ -49,5 +54,16 @@ export function useDownloadMyContentFile() {
       }
       return present;
     },
+  });
+}
+
+/**
+ * L3.2b-1: asks for a short-lived address to watch a video lesson. The answer stays in this mutation's memory only (it
+ * is a credential): never in the query cache, storage or a log. Not retried: every request counts toward the limits.
+ */
+export function usePlayMyVideo() {
+  return useMutation({
+    mutationFn: (itemId: string) => requestMyVideoPlayback(apiClient, itemId),
+    retry: false,
   });
 }

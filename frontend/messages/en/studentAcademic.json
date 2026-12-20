@@ -63,7 +63,24 @@
       "Example": "Example",
       "Application": "Application",
       "CommonMistakes": "Common mistakes",
-      "StepByStep": "Step-by-step"
+      "StepByStep": "Step-by-step",
+      "Video": "Video"
+    },
+    "descriptionLabel": "About this video",
+    "videoHeading": "Watch the video",
+    "playHelp": "The video opens in a new tab. Its link works for a short time only and is just for you.",
+    "play": "Play video",
+    "playPending": "Preparing the video…",
+    "playOpen": "Open the video in a new tab",
+    "playExpires": "The link stops working at {date}.",
+    "playPlaceholder": "Development video service: there is nothing to play. Playback works.",
+    "playErrors": {
+      "locked": "This video needs a subscription.",
+      "unavailable": "This video is no longer available. Go back to your classes.",
+      "notReady": "This video is not ready to play yet. Try again later.",
+      "providerUnavailable": "The video service is not available right now. Try again later.",
+      "tooMany": "Too many requests to play videos. Wait a minute and try again.",
+      "error": "The video could not be started. Try again."
     },
     "files": "Files",
     "filesHelp": "Files attached to this lesson. They download to your device.",

@@ -7,6 +7,7 @@ using LearningPlatform.Application.Content;
 using LearningPlatform.Application.Content.Videos;
 using LearningPlatform.Application.Identity.Authorization;
 using LearningPlatform.Application.Subscription;
+using LearningPlatform.Contracts.Common;
 using LearningPlatform.Contracts.Content;
 using LearningPlatform.Domain.Academic;
 using LearningPlatform.Domain.Identity;
@@ -30,7 +31,8 @@ namespace LearningPlatform.IntegrationTests.Content;
 /// <summary>
 /// Own container with the fake video provider (Testing environment only), processing that finishes at once, an 8 MiB size
 /// limit (above Cloudflare's 5 MiB smallest chunk, so a resumed two-chunk upload fits; a larger declared size is refused
-/// at reservation, with no body), an adjustable clock (the A11 grace) and the test entitlement double.
+/// at reservation, with no body), an adjustable clock (the A11 grace), the test entitlement double and (L3.2b-1) the
+/// approved Student playback limits.
 /// </summary>
 public sealed class VideoApiFactory : ContainersApiFactory
 {
@@ -54,6 +56,12 @@ public sealed class VideoApiFactory : ContainersApiFactory
         builder.UseSetting("Video:MaxDurationSeconds", MaxDurationSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.UseSetting("Video:Fake:ProcessingSeconds", "0");
         builder.UseSetting("Video:Fake:DurationSeconds", "600");
+        // L3.2b-1: the approved playback limits (5 per Student and lesson, 20 per Student), with an hour-long window so a
+        // minute boundary can never fall inside a limit test; the minute itself is the production default.
+        builder.UseSetting("RateLimiting:VideoPlaybackPerVideo:PermitLimit", "5");
+        builder.UseSetting("RateLimiting:VideoPlaybackPerVideo:WindowSeconds", "3600");
+        builder.UseSetting("RateLimiting:VideoPlaybackPerStudent:PermitLimit", "20");
+        builder.UseSetting("RateLimiting:VideoPlaybackPerStudent:WindowSeconds", "3600");
         builder.ConfigureTestServices(services =>
         {
             services.RemoveAll<ISubscriptionEntitlements>();
@@ -132,7 +140,8 @@ public sealed class VideoLogEvents : ILogEventSink
 /// Ready) with its audit; L3.2a's resumable (tus) fake upload, the declared size and the A11 grace for a lost upload; submit, approve and publish refused until the video is Ready (API and database); the author,
 /// token, type and class-scope rules; concurrent and stale reservations; provider failures failing closed; the size and
 /// duration limits; a new version carrying the video; removal; the database's reservation and link rules; the
-/// idempotent status function; that no Student endpoint returns a video; and that the fake upload token never reaches a
+/// idempotent status function; L3.2b-1 Student video lessons and playback (entitlement only, never a preview, the
+/// published version's Ready video, the limits, the audit); and that the fake upload token never reaches a
 /// log (hence <see cref="VideoLogCapture"/>).
 /// </summary>
 [Collection(VideoLogCapture.Name)]
@@ -565,22 +574,239 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
             $"INSERT INTO content.version_videos (version_id, video_id, linked_at) VALUES ('{versionId}', '{reserved.Video.Id}', now())").MessageText.Replace("\n", " ", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
-    // ---------------------------------------------------------------- Students
+    // ---------------------------------------------------------------- Students (L3.2b-1: video lessons and playback)
 
     [Fact]
-    public async Task Students_NeverSeeAVideoLesson()
+    public async Task Students_SeeAPublishedVideoLesson_OpenOnlyWithTheirEntitlement_NeverAsAPreview()
     {
         var (author, reviewer) = await TwoAdminsAsync(Class6);
-        var published = await PublishedVideoAsync(author, reviewer, Anchors(Class6).Topic, "Published video");
+        var anchors = Anchors(Class6);
+        var published = await PublishedVideoAsync(author, reviewer, anchors.Topic, "Published video");
+        var student = await StudentAsync(Class6);
+        var list = $"/api/v1/me/content?anchorKind=Topic&anchorId={anchors.Topic}";
+
+        // Without an entitlement: listed by its title, locked; neither its text nor its video opens.
+        var entry = Assert.Single((await ReadAsync<PagedResponse<StudentContentItemResponse>>(await _api.SendAsync(HttpMethod.Get, list, student))).Items);
+        Assert.Equal((published.Item.Id, "Video", "Locked", "Published video", "Note"), (entry.Id, entry.ContentType, entry.Access, entry.Text.Title, entry.Kind));
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, StudentItem(published.Item.Id), student), HttpStatusCode.Forbidden, ContentErrorCodes.SubscriptionRequired);
+        await AssertProblemAsync(await PlayRawAsync(student, published.Item.Id), HttpStatusCode.Forbidden, ContentErrorCodes.SubscriptionRequired);
+
+        // P4, OB-7 (b): a free-preview designation never unlocks a video, even one stored behind the API's back.
+        _api.Db.Execute($"UPDATE content.items SET is_preview = true WHERE id = '{published.Item.Id}'");
+        Assert.Equal("Locked", Assert.Single((await ReadAsync<PagedResponse<StudentContentItemResponse>>(await _api.SendAsync(HttpMethod.Get, list, student))).Items).Access);
+        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, StudentItem(published.Item.Id), student), HttpStatusCode.Forbidden, ContentErrorCodes.SubscriptionRequired);
+        await AssertProblemAsync(await PlayRawAsync(student, published.Item.Id), HttpStatusCode.Forbidden, ContentErrorCodes.SubscriptionRequired);
+        Assert.Equal("0", PlaybackAudits(published.Item.Id));
+
+        // With the entitlement: the title and description of the published version, no files, Subscribed (never Preview).
+        factory.Entitlements.Grant(student.UserId, Class6);
+        Assert.Equal("Subscribed", Assert.Single((await ReadAsync<PagedResponse<StudentContentItemResponse>>(await _api.SendAsync(HttpMethod.Get, list, student))).Items).Access);
+        var detail = await ReadAsync<StudentContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Get, StudentItem(published.Item.Id), student));
+        Assert.Equal(("Video", "Subscribed", "Published video", "What the lesson covers.", 0), (detail.ContentType, detail.Access, detail.Title, detail.Body, detail.Files.Count));
+
+        // No staff video endpoint is open to a Student.
+        await AssertProblemAsync(await RefreshRawAsync(student, published), HttpStatusCode.Forbidden, "auth.forbidden");
+        await AssertProblemAsync(await PreviewRawAsync(student, published), HttpStatusCode.Forbidden, "auth.forbidden");
+    }
+
+    [Fact]
+    public async Task PlayVideo_WithTheEntitlement_GivesAFreshTenMinuteAddress_AuditedWithMetadataOnly_NeverLoggedOrStored()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var published = await PublishedVideoAsync(author, reviewer, Anchors(Class6).Topic, "Playable");
         var student = await StudentAsync(Class6);
         factory.Entitlements.Grant(student.UserId, Class6);
 
-        await AssertProblemAsync(await _api.SendAsync(HttpMethod.Get, $"/api/v1/me/content/items/{published.Item.Id}", student),
-            HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        var addresses = new List<string>();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            using var response = await PlayRawAsync(student, published.Item.Id);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            var playback = (await response.Content.ReadFromJsonAsync<StudentVideoPlaybackResponse>())!;
+            Assert.Equal(VideoOptions.FakeProvider, playback.Provider);
+            Assert.StartsWith("fake://preview/", playback.Url, StringComparison.Ordinal);
+            // P2: ten minutes from now (the provider's clock).
+            Assert.InRange(playback.ExpiresAt - factory.Clock.GetUtcNow(), TimeSpan.FromMinutes(9), TimeSpan.FromMinutes(10));
+            addresses.Add(playback.Url);
+        }
 
-        // And no staff video endpoint is open to a Student.
-        await AssertProblemAsync(await RefreshRawAsync(student, published), HttpStatusCode.Forbidden, "auth.forbidden");
-        await AssertProblemAsync(await PreviewRawAsync(student, published), HttpStatusCode.Forbidden, "auth.forbidden");
+        Assert.Equal(2, addresses.Distinct(StringComparer.Ordinal).Count());
+
+        // P5: one audit event per issue: the Student, the item, the time and the outcome; never the address.
+        var issued = _api.Db.Rows(
+            "SELECT entity_type, actor_user_id::text, actor_role, outcome, " +
+            "(SELECT coalesce(string_agg(key, ',' ORDER BY key), '') FROM jsonb_object_keys(coalesce(metadata, '{}'::jsonb)) AS key), " +
+            "coalesce(changes::text, '{}') FROM audit.audit_logs " +
+            $"WHERE entity_id = '{published.Item.Id}' AND action = 'content.video_playback_issued' ORDER BY occurred_at");
+        Assert.Equal(2, issued.Count);
+        // The audit writer's own trace id is the only metadata (correlation); no address, token or provider id.
+        Assert.All(issued, row => Assert.Equal(["content_item", student.UserId.ToString(), "Student", "Success", "traceId", "{}"], row));
+        foreach (var address in addresses)
+        {
+            Assert.Equal("0", _api.Db.Single($"SELECT count(*) FROM audit.audit_logs WHERE audit_logs::text LIKE '%{address[15..]}%'"));
+            Assert.DoesNotContain(factory.Logs.All, line => line.Contains(address[15..], StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task PlayVideo_IsNotFound_ForAnythingButAVisiblePublishedVideoLessonOfAnApprovedClass()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6, Class9);
+        var anchors = Anchors(Class6);
+        var published = await PublishedVideoAsync(author, reviewer, anchors.Topic, "Scoped");
+        var draft = await CreateAsync(author, "Topic", anchors.Topic, "Never published");
+        var otherClass = await PublishedVideoAsync(author, reviewer, Anchors(Class9).Topic, "Another class");
+        var note = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, Items, author,
+            new CreateTextNoteRequest("Topic", anchors.Topic, [new(DefaultLanguage, "A text lesson", "Text.")])), HttpStatusCode.Created);
+        note = await ActAsync(reviewer, await ActAsync(author, note, null, "submit"), null, "approve-and-publish");
+
+        var student = await StudentAsync(Class6);
+        factory.Entitlements.Grant(student.UserId, Class6);
+        factory.Entitlements.Grant(student.UserId, Class9);
+        foreach (var itemId in new[] { Guid.NewGuid(), draft.Item.Id, otherClass.Item.Id, note.Item.Id })
+        {
+            await AssertProblemAsync(await PlayRawAsync(student, itemId), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        }
+
+        // A Student without any approved class, and a lesson below an academic item that is no longer published.
+        var unapproved = await TestSessions.CreateAsync(factory, SystemRoles.Student);
+        TestClassAccess.ConfirmEmail(_api.Db, unapproved.UserId);
+        factory.Entitlements.Grant(unapproved.UserId, Class6);
+        await AssertProblemAsync(await PlayRawAsync(unapproved, published.Item.Id), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+        _api.Db.Execute($"UPDATE academic.topics SET status = 'Draft', published_at = NULL WHERE id = '{anchors.Topic}'");
+        await AssertProblemAsync(await PlayRawAsync(student, published.Item.Id), HttpStatusCode.NotFound, ContentErrorCodes.ItemNotFound);
+
+        // Staff use the admin preview: the Student endpoint refuses them; without a session it is 401.
+        await AssertProblemAsync(await PlayRawAsync(author, otherClass.Item.Id), HttpStatusCode.Forbidden, "auth.forbidden");
+        using (var client = factory.CreateClient())
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, PlaybackPath(published.Item.Id));
+            request.Headers.Add("Origin", TestFrontend.Origin);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(request)).StatusCode);
+        }
+
+        Assert.Equal("0", _api.Db.Single($"SELECT count(*) FROM audit.audit_logs WHERE action = 'content.video_playback_issued' AND actor_user_id IN ('{student.UserId}', '{unapproved.UserId}', '{author.UserId}')"));
+    }
+
+    [Fact]
+    public async Task PlayVideo_PlaysOnlyThePublishedVersionsReadyVideo()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var published = await PublishedVideoAsync(author, reviewer, Anchors(Class6).Topic, "Published version");
+        var student = await StudentAsync(Class6);
+        factory.Entitlements.Grant(student.UserId, Class6);
+
+        // A newer Draft with its own upload still waiting: the published version's video still plays.
+        var withDraft = await ReadAsync<ContentItemDetailResponse>(await _api.SendAsync(HttpMethod.Post, $"{Items}/{published.Item.Id}/versions", author,
+            new CreateContentVersionRequest(Version(published, 1).Id, published.Item.Version)), HttpStatusCode.Created);
+        var pending = await ReadAsync<ContentVideoUploadResponse>(await ReserveRawAsync(author, withDraft, Version(withDraft, 2)));
+        Assert.Equal("AwaitingUpload", pending.Video.Status);
+        Assert.Equal(HttpStatusCode.OK, (await PlayRawAsync(student, published.Item.Id)).StatusCode);
+
+        // The published version's video not Ready (or missing), which the database never allows on its own: 422.
+        var video = Version(published, 1).Video!.Id;
+        _api.Db.Execute($"BEGIN; SET LOCAL session_replication_role = replica; UPDATE content.videos SET status = 'Processing', ready_at = NULL WHERE id = '{video}'; COMMIT;");
+        await AssertProblemAsync(await PlayRawAsync(student, published.Item.Id), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoPlaybackNotReady);
+        _api.Db.Execute($"BEGIN; SET LOCAL session_replication_role = replica; DELETE FROM content.version_videos WHERE version_id = '{Version(published, 1).Id}'; COMMIT;");
+        await AssertProblemAsync(await PlayRawAsync(student, published.Item.Id), HttpStatusCode.UnprocessableEntity, ContentErrorCodes.VideoPlaybackNotReady);
+        Assert.Equal("1", PlaybackAudits(published.Item.Id));
+    }
+
+    [Fact]
+    public async Task PlayVideo_ProviderUnavailable_Is503_AndNothingIsAudited()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var published = await PublishedVideoAsync(author, reviewer, Anchors(Class6).Topic, "Provider down");
+        var student = await StudentAsync(Class6);
+        factory.Entitlements.Grant(student.UserId, Class6);
+
+        // The fake provider down throws what an unconfigured provider (UnavailableVideoProvider) throws.
+        factory.Provider.Unavailable = true;
+        try
+        {
+            using var response = await PlayRawAsync(student, published.Item.Id);
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            await AssertProblemAsync(response, HttpStatusCode.ServiceUnavailable, ContentErrorCodes.VideoProviderUnavailable);
+        }
+        finally
+        {
+            factory.Provider.Unavailable = false;
+        }
+
+        Assert.Equal("0", PlaybackAudits(published.Item.Id));
+        Assert.Equal(HttpStatusCode.OK, (await PlayRawAsync(student, published.Item.Id)).StatusCode);
+    }
+
+    [Fact]
+    public async Task PlayVideo_LimitsFivePerLessonAndTwentyPerStudent_429_RecordingEachViolationOnce()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var anchors = Anchors(Class6);
+        var first = await PublishedVideoAsync(author, reviewer, anchors.Topic, "Limited one");
+        var second = await PublishedVideoAsync(author, reviewer, anchors.Topic, "Limited two");
+        var student = await StudentAsync(Class6);
+        var other = await StudentAsync(Class6);
+        factory.Entitlements.Grant(student.UserId, Class6);
+        factory.Entitlements.Grant(other.UserId, Class6);
+
+        // Five per lesson; every request counts toward the twenty per Student, refused ones too.
+        var statuses = new List<HttpStatusCode>();
+        for (var attempt = 1; attempt <= 20; attempt++)
+        {
+            using var response = await PlayRawAsync(student, first.Item.Id);
+            statuses.Add(response.StatusCode);
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            if (attempt == 6)
+            {
+                Assert.True(int.Parse(response.Headers.GetValues("Retry-After").Single(), CultureInfo.InvariantCulture) >= 1);
+                await AssertProblemAsync(response, HttpStatusCode.TooManyRequests, "rate_limit.exceeded");
+            }
+        }
+
+        Assert.Equal([.. Enumerable.Repeat(HttpStatusCode.OK, 5), .. Enumerable.Repeat(HttpStatusCode.TooManyRequests, 15)], statuses);
+
+        // The twenty-first request, on another lesson too, is over the Student's limit.
+        await AssertProblemAsync(await PlayRawAsync(student, second.Item.Id), HttpStatusCode.TooManyRequests, "rate_limit.exceeded");
+        await AssertProblemAsync(await PlayRawAsync(student, first.Item.Id), HttpStatusCode.TooManyRequests, "rate_limit.exceeded");
+
+        // Another Student is not affected.
+        Assert.Equal(HttpStatusCode.OK, (await PlayRawAsync(other, first.Item.Id)).StatusCode);
+
+        // Five issues; each limit's violation recorded once (a security event), however many requests were refused.
+        Assert.Equal("5", PlaybackAudits(first.Item.Id, student.UserId));
+        Assert.Equal("0", PlaybackAudits(second.Item.Id, student.UserId));
+        Assert.Equal(
+            [$"{first.Item.Id}|Failure|per_video", $"{second.Item.Id}|Failure|per_student"],
+            _api.Db.Rows(
+                "SELECT entity_id || '|' || outcome || '|' || (metadata ->> 'rule') FROM audit.audit_logs " +
+                $"WHERE actor_user_id = '{student.UserId}' AND action = 'content.video_playback_rate_limited' ORDER BY occurred_at")
+                .Select(row => row[0]).ToArray());
+    }
+
+    [Fact]
+    public async Task PlayVideo_NeedsTheCsrfToken_AndRefusesWithoutOneBeforeAnythingRuns()
+    {
+        var (author, reviewer) = await TwoAdminsAsync(Class6);
+        var published = await PublishedVideoAsync(author, reviewer, Anchors(Class6).Topic, "CSRF");
+        var student = await StudentAsync(Class6);
+        factory.Entitlements.Grant(student.UserId, Class6);
+
+        for (var attempt = 0; attempt < 6; attempt++)
+        {
+            using var client = factory.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Post, PlaybackPath(published.Item.Id));
+            request.Headers.Add("Origin", TestFrontend.Origin);
+            request.Headers.Add("Cookie", student.Cookie);
+            await AssertProblemAsync(await client.SendAsync(request), HttpStatusCode.Forbidden, "auth.csrf_invalid");
+        }
+
+        // Refused before the endpoint: nothing issued or recorded, and no request counted toward the limits.
+        Assert.Equal("0", _api.Db.Single($"SELECT count(*) FROM audit.audit_logs WHERE actor_user_id = '{student.UserId}' AND action LIKE 'content.video_playback%'"));
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await PlayRawAsync(student, published.Item.Id)).StatusCode);
+        }
     }
 
     // ---------------------------------------------------------------- the endpoints
@@ -848,6 +1074,19 @@ public sealed class VideoContentApiTests(VideoApiFactory factory) : IClassFixtur
 
     private Task<HttpResponseMessage> PreviewRawAsync(TestSessions.SignedIn caller, ContentItemDetailResponse item) =>
         SendAsync(caller, $"{VersionPath(item, Version(item, 1))}/preview");
+
+    private static string StudentItem(Guid itemId) => $"/api/v1/me/content/items/{itemId}";
+
+    private static string PlaybackPath(Guid itemId) => $"/api/v1/me/content/items/{itemId}/video-playback";
+
+    /// <summary>A Student's playback request, as the browser sends it (Origin and CSRF token).</summary>
+    private Task<HttpResponseMessage> PlayRawAsync(TestSessions.SignedIn caller, Guid itemId) => SendAsync(caller, PlaybackPath(itemId));
+
+    /// <summary>The number of playback issues recorded for an item (by one Student, when given).</summary>
+    private string PlaybackAudits(Guid itemId, Guid? studentId = null) =>
+        _api.Db.Single(
+            $"SELECT count(*) FROM audit.audit_logs WHERE entity_id = '{itemId}' AND action = 'content.video_playback_issued'" +
+            (studentId is { } id ? $" AND actor_user_id = '{id}'" : string.Empty));
 
     /// <summary>The whole file as one (final) tus chunk from offset 0.</summary>
     private Task<HttpResponseMessage> UploadAsync(TestSessions.SignedIn caller, string uploadUrl, int size) =>

@@ -45,6 +45,7 @@ public static class ContentErrorCodes
     public const string VideoTooLarge = "content.video.too_large";
     public const string VideoUploadOffsetMismatch = "content.video.upload_offset_mismatch";
     public const string VideoInvalidUploadChunk = "content.video.invalid_upload_chunk";
+    public const string VideoPlaybackNotReady = "content.video.playback_not_ready";
     public const string Forbidden = "auth.forbidden";
 }
 
@@ -102,6 +103,8 @@ public static class ContentErrors
     public static readonly Error VideoUploadOffsetMismatch = Error.Conflict(ContentErrorCodes.VideoUploadOffsetMismatch, "The upload continued from the wrong position. Try the upload again.");
     /// <summary>L3.2a, the development fake provider's resumable upload: a missing tus header, or a chunk against the chunk rules or past the declared length.</summary>
     public static readonly Error VideoInvalidUploadChunk = Error.Validation(ContentErrorCodes.VideoInvalidUploadChunk, "A part of the upload was not valid. Try the upload again.");
+    /// <summary>L3.2b-1: a Student's video lesson has no ready video to play (its published version's video is not Ready).</summary>
+    public static readonly Error VideoPlaybackNotReady = Error.BusinessRule(ContentErrorCodes.VideoPlaybackNotReady, "This video is not ready to play. Try again later.");
     public static readonly Error VideoProviderUnavailable = Error.Unavailable(ContentErrorCodes.VideoProviderUnavailable, "The video service is not available. Try again later.");
     public static readonly Error AssetStorageUnavailable = Error.Unavailable(ContentErrorCodes.AssetStorageUnavailable, "File storage is not available. Try again later.");
     /// <summary>The shared 403 code; its title is the framework default, so the API localizes it like every other 403.</summary>
@@ -138,4 +141,14 @@ public static class ContentAuditEvents
     public const string VideoStatusChanged = "content.video_status_changed";
     /// <summary>L3.1: the Draft's video was removed.</summary>
     public const string VideoRemoved = "content.video_removed";
+    /// <summary>
+    /// L3.2b-1: a Student was given a playback address for a video lesson (metadata only: the Student, the item, the time
+    /// and the outcome; never the address, a token or the provider's id).
+    /// </summary>
+    public const string VideoPlaybackIssued = "content.video_playback_issued";
+    /// <summary>
+    /// L3.2b-1 security event: a Student's playback requests went over a limit (<c>rule</c>: <c>per_video</c> or
+    /// <c>per_student</c>); recorded at most once per Student, rule and limit window.
+    /// </summary>
+    public const string VideoPlaybackRateLimited = "content.video_playback_rate_limited";
 }

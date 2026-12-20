@@ -23,6 +23,9 @@ namespace LearningPlatform.Application.Content.Student;
 /// content.subscription_required</c> with nothing of its text (OB-7 (a)). Never a draft, history, review data or author.
 /// L2.1: lessons come in the authors' order with their kind; the files of the published version are listed and
 /// served only with <c>Subscribed</c> access (both checks), never for a preview (OB-7) and never another version's.
+/// L3.2b-1: published video lessons are listed and read too (title and description); a video is never a preview
+/// (OB-7 (b)), whatever its designation, so it opens only with <c>Subscribed</c> access. Playback is
+/// <see cref="StudentVideoPlaybackHandlers"/>.
 /// </summary>
 public sealed class StudentContentHandlers(
     StudentClassScope studentScope,
@@ -71,7 +74,7 @@ public sealed class StudentContentHandlers(
                     row.ContentType.ToString(),
                     row.AnchorKind.ToString(),
                     row.AnchorId,
-                    AccessOf(subscribed, row.IsPreview),
+                    ItemAccessOf(subscribed, row.ContentType, row.IsPreview),
                     new StudentContentTitleResponse(title.Text, title.Language, title.Language != languages.Interface),
                     row.Kind.ToString());
             }).ToArray(),
@@ -98,7 +101,8 @@ public sealed class StudentContentHandlers(
             return ContentErrors.ItemNotFound;
         }
 
-        var access = AccessOf(await entitlements.HasActiveEntitlementAsync(StudentId, published.ClassId, cancellationToken), published.IsPreview);
+        var access = ItemAccessOf(
+            await entitlements.HasActiveEntitlementAsync(StudentId, published.ClassId, cancellationToken), published.ContentType, published.IsPreview);
         if (access == AccessLocked)
         {
             return ContentErrors.SubscriptionRequired;
@@ -173,6 +177,13 @@ public sealed class StudentContentHandlers(
     /// <summary>An entitlement covers everything of the class; otherwise only a preview is readable.</summary>
     internal static string AccessOf(bool subscribed, bool isPreview) =>
         subscribed ? AccessSubscribed : isPreview ? AccessPreview : AccessLocked;
+
+    /// <summary>
+    /// The access of a published lesson: <see cref="AccessOf"/>, except that a video lesson is never a preview (OB-7 (b),
+    /// L3.2b-1): the designation never unlocks a video, even if one were stored.
+    /// </summary>
+    internal static string ItemAccessOf(bool subscribed, ContentType contentType, bool isPreview) =>
+        AccessOf(subscribed, isPreview && contentType != ContentType.Video);
 
     /// <summary>The interface language, else the platform default, else the first language in ordinal order.</summary>
     internal static (string Language, string Text) Choose(IReadOnlyList<(string Language, string Text)> texts, (string Interface, string Default) languages)

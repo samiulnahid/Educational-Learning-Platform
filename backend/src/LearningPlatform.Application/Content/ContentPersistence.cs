@@ -106,12 +106,13 @@ public interface IContentReadQueries
     /// I-12: the current published version of an item, only when the item is Active, its pointer names a Published
     /// version and its whole anchor chain is visible now (an L1 node and every ancestor Published, edition Active), so
     /// a later L1 unpublish hides it. <c>null</c> otherwise. The Student read (C.2) uses it; the caller checks class
-    /// access and entitlement. Only TextNote items: a question (L4) is never read on its own by a Student.
+    /// access and entitlement. Only TextNote and (L3.2b-1) Video items: a question (L4) is never read on its own by a
+    /// Student. A video's translations are its title and description.
     /// </summary>
     Task<PublishedTextNote?> GetVisiblePublishedAsync(Guid itemId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// C.2: the Active TextNote items (never questions, L4) anchored exactly to one anchor that have a Published version, in
+    /// C.2: the Active TextNote and (L3.2b-1) Video items (never questions, L4) anchored exactly to one anchor that have a Published version, in
     /// their order (L2.1: the authors' order, then creation), paged in SQL,
     /// each with its published version's titles (never bodies, never any other version). The caller has already
     /// checked that the anchor is visible (published chain) and in the Student's approved classes. A fixed number of

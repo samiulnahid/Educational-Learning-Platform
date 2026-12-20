@@ -113,6 +113,8 @@ const BACKEND_ACTIONS = [
   "content.version_retracted",
   "content.version_submitted",
   "content.version_withdrawn",
+  "content.video_playback_issued",
+  "content.video_playback_rate_limited",
   "content.video_removed",
   "content.video_status_changed",
   "content.video_upload_reserved",
@@ -169,7 +171,7 @@ const invalid = (error: unknown) =>
 test.describe("action, outcome and entity-type labels", () => {
   test("the frontend knows exactly the 47 backend action codes", () => {
     expect([...AUDIT_ACTIONS]).toEqual(BACKEND_ACTIONS);
-    expect(new Set(AUDIT_ACTIONS).size).toBe(74);
+    expect(new Set(AUDIT_ACTIONS).size).toBe(76);
   });
 
   test("every action has a label in both languages, and nothing else is in the catalog", () => {
@@ -180,8 +182,8 @@ test.describe("action, outcome and entity-type labels", () => {
       for (const value of Object.values(catalog.actions)) expect(value.trim()).not.toBe("");
     }
     // Labels are distinct, so the filter's options and the list never show two equal names.
-    expect(new Set(Object.values(enAudit.actions)).size).toBe(74);
-    expect(new Set(Object.values(bnAudit.actions)).size).toBe(74);
+    expect(new Set(Object.values(enAudit.actions)).size).toBe(76);
+    expect(new Set(Object.values(bnAudit.actions)).size).toBe(76);
     // Bangla labels are in Bangla script; English labels have none.
     for (const value of Object.values(bnAudit.actions)) expect(value).toMatch(/[ঀ-৿]/);
     for (const value of Object.values(enAudit.actions)) expect(value).not.toMatch(/[ঀ-৿]/);

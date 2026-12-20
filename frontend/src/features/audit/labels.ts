@@ -71,6 +71,8 @@ export const AUDIT_ACTIONS = [
   "content.version_retracted",
   "content.version_submitted",
   "content.version_withdrawn",
+  "content.video_playback_issued",
+  "content.video_playback_rate_limited",
   "content.video_removed",
   "content.video_status_changed",
   "content.video_upload_reserved",
