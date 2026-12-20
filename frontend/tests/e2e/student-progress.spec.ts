@@ -17,6 +17,7 @@ const CLASS_9 = "00000000-0000-7000-8000-000000001009";
 const QUIZ_ATTEMPT = "00000000-0000-7000-8000-00000000b001";
 const TEST_ATTEMPT = "00000000-0000-7000-8000-00000000b002";
 const CQ_ATTEMPT = "00000000-0000-7000-8000-00000000b003";
+const CQ_ONLY_ATTEMPT = "00000000-0000-7000-8000-00000000b004";
 
 const totals = (
   practice: [number, number, number, number],
@@ -203,12 +204,24 @@ test.describe("Student results and progress", () => {
       ).toBeVisible();
       const subject = tree.getByTestId("subject-progress");
       await expect(subject).toContainText(locale === "en" ? "Mathematics" : "গণিত");
+      // The disclosure's label is the subject's name alone; its totals follow it and show while it is closed.
+      await expect(subject.locator("summary")).toHaveText(locale === "en" ? "Mathematics" : "গণিত");
+      await expect(tree.getByTestId("subject-totals")).toBeVisible();
+      await expect(subject.locator("summary").getByRole("heading")).toHaveCount(0);
       await subject.locator("summary").click();
       const chapter = subject.getByTestId("chapter-progress");
       await expect(chapter).toContainText(locale === "en" ? "Algebra" : "বীজগণিত");
       await expect(chapter.getByTestId("topic-progress")).toContainText(
         format(t.totals.quizzesAttempted, { attempted: "1", available: "1" }),
       );
+      // Headings never skip a level going down: class h2, chapter h3, topic h4 (tree totals are labels).
+      await expect(
+        chapter.getByRole("heading", { level: 3, name: locale === "en" ? "Algebra" : "বীজগণিত" }),
+      ).toBeVisible();
+      await expect(
+        chapter.getByRole("heading", { level: 4, name: locale === "en" ? "Equations" : "সমীকরণ" }),
+      ).toBeVisible();
+      await expect(subject.getByRole("heading", { name: t.totals.practiceTitle })).toHaveCount(0);
 
       const history = page.getByRole("list", { name: t.history.listLabel });
       const items = history.getByTestId("history-item");
@@ -252,6 +265,53 @@ test.describe("Student results and progress", () => {
       expect(errors).toEqual([]);
     });
   }
+
+  test("a test with CQs only shows its CQ marks and no MCQ line", async ({ page }) => {
+    const world = newWorld();
+    const { user } = await signInAs(page.context(), "Student", { language: "en", world });
+    await setClassAccess(world, user.id, { approved: [CLASS_6] });
+    const cqOnly = totals([0, 0, 0, 0], [1, 1, 0, 0, 0, 7, 10]);
+    await seedProgress(world, user.id, {
+      classes: [{ classId: CLASS_6, totals: cqOnly, subjects: [] }],
+      attempts: [
+        {
+          kind: "Test",
+          attemptId: CQ_ONLY_ATTEMPT,
+          activityId: "00000000-0000-7000-8000-00000000d004",
+          classId: CLASS_6,
+          title: "Creative test",
+          language: "en",
+          isFallback: false,
+          status: "Submitted",
+          attemptNumber: 1,
+          questionCount: 2,
+          startedAt: "2026-12-19T10:00:00Z",
+          finishedAt: "2026-12-19T10:30:00Z",
+          resultsAvailable: true,
+          correctCount: 0,
+          mcqQuestionCount: 0,
+          cqMarks: 7,
+          cqMaxMarks: 10,
+        },
+      ],
+    });
+    const t = p("en");
+
+    await page.goto("/student");
+    const card = page.getByTestId("dashboard-class-progress");
+    await expect(card.getByTestId("progress-cq")).toContainText(
+      format(t.totals.marksOf, { marks: "7", max: "10" }),
+    );
+    await expect(card.getByTestId("progress-mcq")).toHaveCount(0);
+    // The dashboard's totals sit one level below the class heading.
+    await expect(card.getByRole("heading", { level: 4, name: t.totals.testsTitle })).toBeVisible();
+
+    await page.goto("/student/progress");
+    const item = page.getByTestId("history-item");
+    await expect(item.getByTestId("history-result")).toHaveText(
+      format(t.history.cqResult, { marks: "7", max: "10" }),
+    );
+  });
 
   test("the navigation opens My progress", async ({ page }) => {
     await studentWithProgress(page, "en");

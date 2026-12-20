@@ -1219,6 +1219,10 @@ The first slice of L7 (module roadmap §1). The owner approved it on 2026-12-20 
     queries, one per level.
   - `Assessment/StudentProgressPersistence.cs`: the history pages both attempt kinds together in SQL (`UNION ALL` of
     keys ordered by start time, then id). It then loads only that page's rows, MCQ counts, CQ totals and titles.
+  - The published quizzes and tests are projected to the columns progress needs (class, anchor columns and, for tests,
+    the window). Each test also gets an `EXISTS` for a CQ question and its explicit release time, all in one statement
+    per kind. Texts and question rows are not loaded. The projected `ProgressTest` uses the same release rule as
+    `TestRow` (`TestSchedule.ResultsReleased`).
   - The latest results reuse `IQuizAttemptReadQueries.GetStatesAsync` and `ITestAttemptReadQueries.GetStatesAsync`.
   - No migration: the existing indexes on the Student and class ids are used.
 - **API:** `StudentProgressController` serves `GET /api/v1/me/progress`, `GET /api/v1/me/progress/classes/{classId}`
@@ -1229,6 +1233,9 @@ The first slice of L7 (module roadmap §1). The owner approved it on 2026-12-20 
   - `/student/progress` has a class chooser, the subject → chapter → topic breakdown and the attempt history. The
     history has kind filters and paging, and each attempt links to its existing attempt page.
   - Navigation has "My progress". Messages live in `messages/{en,bn}/studentProgress.json`.
+  - Headings never skip a level going down. Each subject's `<summary>` holds only its name, and its totals follow as a
+    group named after the subject, shown while collapsed. Totals in the tree use plain labels, not headings.
+  - A test with only CQs shows its CQ marks and no MCQ line, in the history and in the totals.
 
 ### 17.3 Tests
 
@@ -1246,8 +1253,8 @@ The first slice of L7 (module roadmap §1). The owner approved it on 2026-12-20 
   - every response is `no-store` and contains no question content.
 - **Unit:**
   - `StudentProgressCalculatorTests`: roll-up, class anchors, hidden anchors, release gating, MCQ and CQ apart, tests
-    not yet open, kind parsing;
-  - frontend `tests/unit/student-progress.spec.ts`.
+    not yet open, kind parsing, and the projected test's release rule matching `TestRow`'s in every case;
+  - frontend `tests/unit/student-progress.spec.ts`, including the result display for tests with only CQs.
 - **E2E:** the mocked spec `tests/e2e/student-progress.spec.ts` runs in both languages, on desktop and mobile. The
   stub's numbers are seeded, not computed.
 

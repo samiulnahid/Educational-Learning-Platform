@@ -48,7 +48,7 @@ internal sealed class TestTally
 
     public int CqMaxMarks { get; private set; }
 
-    public void Add(TestRow test, StudentTestState? state, DateTimeOffset now)
+    public void Add(ProgressTest test, StudentTestState? state, DateTimeOffset now)
     {
         Available++;
         if (state?.LastFinishedAttemptId is null)
@@ -60,7 +60,7 @@ internal sealed class TestTally
 
         // Never a number before the release: an MCQ-only test at its window's close, a test with CQs by the explicit
         // release (which needs every CQ graded). D3: MCQ correct counts and CQ marks are summed apart.
-        if (!TestSchedule.ResultsReleased(test, now))
+        if (!test.ResultsReleased(now))
         {
             AwaitingResults++;
             return;
@@ -135,7 +135,7 @@ internal sealed class StudentProgressCalculator
         IReadOnlyList<VisibleTreeSubject> tree,
         IEnumerable<ProgressActivity> quizzes,
         IReadOnlyDictionary<Guid, StudentQuizState> quizStates,
-        IEnumerable<TestRow> tests,
+        IEnumerable<ProgressTest> tests,
         IReadOnlyDictionary<Guid, StudentTestState> testStates,
         DateTimeOffset now)
     {
@@ -153,7 +153,7 @@ internal sealed class StudentProgressCalculator
             }
         }
 
-        foreach (var test in tests.Where(test => test.ClassId == classId && test.Settings.OpensAt <= now))
+        foreach (var test in tests.Where(test => test.ClassId == classId && test.OpensAt <= now))
         {
             foreach (var tally in calculator.TalliesFor(test.AnchorKind, test.AnchorId))
             {

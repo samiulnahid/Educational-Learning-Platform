@@ -1,6 +1,7 @@
 using LearningPlatform.Application.Assessment;
 using LearningPlatform.Application.Assessment.Progress;
 using LearningPlatform.Domain.Assessment;
+using LearningPlatform.Domain.Content;
 using LearningPlatform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,13 +22,19 @@ internal sealed class StudentProgressReadQueries(AppDbContext db) : IStudentProg
             return [];
         }
 
-        var quizzes = await db.Set<Quiz>().AsNoTracking()
+        var rows = await db.Set<Quiz>().AsNoTracking()
             .Where(quiz => ids.Contains(quiz.ClassId) && quiz.Status == QuizStatus.Published)
+            .Select(quiz => new { quiz.Id, quiz.ClassId, quiz.AnchorKind, quiz.SubjectId, quiz.ChapterId, quiz.TopicId, quiz.SubtopicId })
             .ToListAsync(cancellationToken);
-        return quizzes.Select(quiz => new ProgressActivity(quiz.Id, quiz.ClassId, quiz.AnchorKind, quiz.AnchorId)).ToArray();
+        return rows.Select(row => new ProgressActivity(
+            row.Id, row.ClassId, row.AnchorKind, AnchorOf(row.AnchorKind, row.ClassId, row.SubjectId, row.ChapterId, row.TopicId, row.SubtopicId))).ToArray();
     }
 
-    public async Task<IReadOnlyList<TestRow>> ListPublishedTestsAsync(IReadOnlyCollection<Guid> classIds, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// One statement: the columns progress needs, with an <c>EXISTS</c> for a CQ question (the same item-type rule as
+    /// <see cref="TestReads.WithContentAsync"/>) and the explicit release (at most one row per test). No texts or questions.
+    /// </summary>
+    public async Task<IReadOnlyList<ProgressTest>> ListPublishedTestsAsync(IReadOnlyCollection<Guid> classIds, CancellationToken cancellationToken = default)
     {
         var ids = Ids(classIds);
         if (ids.Length == 0)
@@ -35,10 +42,34 @@ internal sealed class StudentProgressReadQueries(AppDbContext db) : IStudentProg
             return [];
         }
 
-        var tests = await db.Set<Test>().AsNoTracking()
+        var rows = await db.Set<Test>().AsNoTracking()
             .Where(test => ids.Contains(test.ClassId) && test.Status == QuizStatus.Published)
+            .Select(test => new
+            {
+                test.Id,
+                test.ClassId,
+                test.AnchorKind,
+                test.SubjectId,
+                test.ChapterId,
+                test.TopicId,
+                test.SubtopicId,
+                test.OpensAt,
+                test.ClosesAt,
+                HasCqQuestions = db.Set<TestQuestion>().Any(question => question.TestId == test.Id
+                    && db.Set<ContentItem>().Any(item => item.Id == question.ItemId && item.ContentType == ContentType.CqQuestion)),
+                ResultsReleasedAt = db.Set<TestResultRelease>().Where(release => release.TestId == test.Id)
+                    .Select(release => (DateTimeOffset?)release.ReleasedAt).FirstOrDefault(),
+            })
             .ToListAsync(cancellationToken);
-        return await TestReads.WithContentAsync(db, tests, cancellationToken);
+        return rows.Select(row => new ProgressTest(
+            row.Id,
+            row.ClassId,
+            row.AnchorKind,
+            AnchorOf(row.AnchorKind, row.ClassId, row.SubjectId, row.ChapterId, row.TopicId, row.SubtopicId),
+            row.OpensAt,
+            row.ClosesAt,
+            row.HasCqQuestions,
+            row.ResultsReleasedAt)).ToArray();
     }
 
     public async Task<AttemptHistoryPage> ListAttemptsAsync(
@@ -122,6 +153,16 @@ internal sealed class StudentProgressReadQueries(AppDbContext db) : IStudentProg
             db, await db.Set<Test>().AsNoTracking().Where(test => testActivityIds.Contains(test.Id)).ToListAsync(cancellationToken), cancellationToken);
         return new AttemptHistoryPage(rows, total, quizzes.ToDictionary(quiz => quiz.Id), tests.ToDictionary(test => test.Id));
     }
+
+    /// <summary>The anchor id from the anchor columns: the same rule as <see cref="Quiz.AnchorId"/> and <see cref="Test.AnchorId"/>.</summary>
+    private static Guid AnchorOf(ContentAnchorKind kind, Guid classId, Guid? subjectId, Guid? chapterId, Guid? topicId, Guid? subtopicId) => kind switch
+    {
+        ContentAnchorKind.Class => classId,
+        ContentAnchorKind.Subject => subjectId!.Value,
+        ContentAnchorKind.Chapter => chapterId!.Value,
+        ContentAnchorKind.Topic => topicId!.Value,
+        _ => subtopicId!.Value,
+    };
 
     private static Guid[] Ids(IReadOnlyCollection<Guid> classIds)
     {

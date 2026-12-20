@@ -3,9 +3,11 @@ import { expect, test } from "@playwright/test";
 import { listMyAttempts, PROGRESS_PATHS } from "@/features/student-progress/api";
 import {
   historyItemHref,
+  historyResult,
   percentOf,
   practiceAccuracy,
   practiceCoverage,
+  showsMcqAccuracy,
   testCoverage,
   testMcqAccuracy,
 } from "@/features/student-progress/labels";
@@ -60,6 +62,39 @@ test("coverage and accuracy come from the matching counts, MCQ and CQ never mixe
   expect(testCoverage(tests)).toBe(33);
   // The CQ marks (10%) never change the MCQ accuracy (80%).
   expect(testMcqAccuracy(tests)).toBe(80);
+});
+
+test("a test with CQs only shows no MCQ line; mixed and MCQ-only tests keep theirs", () => {
+  const released = {
+    resultsAvailable: true,
+    correctCount: 0,
+    mcqQuestionCount: 0,
+    cqMarks: 7,
+    cqMaxMarks: 10,
+  };
+  expect(historyResult(released)).toEqual({ mcq: null, cq: { marks: 7, max: 10 } });
+  expect(historyResult({ ...released, correctCount: 1, mcqQuestionCount: 2 })).toEqual({
+    mcq: { correct: 1, total: 2 },
+    cq: { marks: 7, max: 10 },
+  });
+  expect(
+    historyResult({
+      resultsAvailable: true,
+      correctCount: 3,
+      mcqQuestionCount: 5,
+      cqMarks: null,
+      cqMaxMarks: null,
+    }),
+  ).toEqual({ mcq: { correct: 3, total: 5 }, cq: null });
+  // Unreleased: nothing, whatever numbers were passed.
+  expect(historyResult({ ...released, resultsAvailable: false })).toEqual({ mcq: null, cq: null });
+
+  // Totals: CQ marks released with no MCQ result hide the MCQ line; nothing released keeps "no released results".
+  expect(showsMcqAccuracy({ ...zero.tests, cqMarks: 7, cqMaxMarks: 10 })).toBe(false);
+  expect(showsMcqAccuracy(zero.tests)).toBe(true);
+  expect(
+    showsMcqAccuracy({ ...zero.tests, mcqCorrectCount: 1, mcqQuestionCount: 2, cqMaxMarks: 10 }),
+  ).toBe(true);
 });
 
 test("an attempt links to its own quiz or test attempt page", () => {

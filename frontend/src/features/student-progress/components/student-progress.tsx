@@ -23,6 +23,8 @@ import {
   myProgressHref,
   practiceAccuracy,
   practiceCoverage,
+  historyResult,
+  showsMcqAccuracy,
   testCoverage,
   testMcqAccuracy,
 } from "@/features/student-progress/labels";
@@ -59,19 +61,26 @@ function Percent({ value }: { value: number | null }) {
   );
 }
 
-/** One scope's practice and test totals; `compact` for the rows of the subject tree. */
+/**
+ * One scope's practice and test totals. `labelLevel` is the heading level of its "Practice quizzes" and "Tests" labels,
+ * one below the heading of the scope it sits under; `compact` (the rows of the subject tree, whose names are already
+ * headings or the disclosure's label) shows them as plain labels, never headings.
+ */
 export function ProgressTotalsView({
   totals,
   compact = false,
+  labelLevel = "h3",
 }: {
   totals: ProgressTotals;
   compact?: boolean;
+  labelLevel?: "h3" | "h4";
 }) {
   const t = useTranslations("studentProgress.totals");
   const locale = useLocale() as Locale;
   const n = (value: number) => formatNumber(value, locale);
   const { practice, tests } = totals;
   const hasCq = tests.cqMaxMarks > 0;
+  const Label = compact ? "p" : labelLevel;
 
   return (
     <div
@@ -79,13 +88,13 @@ export function ProgressTotalsView({
       data-testid="progress-totals"
     >
       <section className="grid gap-1" data-testid="progress-practice">
-        <h3
+        <Label
           className={
             compact ? "text-xs font-medium text-muted-foreground" : "text-sm font-semibold"
           }
         >
           {t("practiceTitle")}
-        </h3>
+        </Label>
         {practice.available === 0 ? (
           <p className="text-sm text-muted-foreground">{t("noQuizzes")}</p>
         ) : (
@@ -125,13 +134,13 @@ export function ProgressTotalsView({
       </section>
 
       <section className="grid gap-1" data-testid="progress-tests">
-        <h3
+        <Label
           className={
             compact ? "text-xs font-medium text-muted-foreground" : "text-sm font-semibold"
           }
         >
           {t("testsTitle")}
-        </h3>
+        </Label>
         {tests.available === 0 ? (
           <p className="text-sm text-muted-foreground">{t("noTests")}</p>
         ) : (
@@ -148,24 +157,26 @@ export function ProgressTotalsView({
                 </span>
               </dd>
             </div>
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <dt className="text-muted-foreground">{t("mcqAccuracy")}</dt>
-              <dd className="flex flex-wrap items-baseline gap-x-2">
-                {tests.mcqQuestionCount === 0 ? (
-                  <span className="text-muted-foreground">{t("noReleasedResults")}</span>
-                ) : (
-                  <>
-                    <Percent value={testMcqAccuracy(tests)} />
-                    <span>
-                      {t("correctOf", {
-                        correct: n(tests.mcqCorrectCount),
-                        total: n(tests.mcqQuestionCount),
-                      })}
-                    </span>
-                  </>
-                )}
-              </dd>
-            </div>
+            {showsMcqAccuracy(tests) ? (
+              <div className="flex flex-wrap items-baseline gap-x-2" data-testid="progress-mcq">
+                <dt className="text-muted-foreground">{t("mcqAccuracy")}</dt>
+                <dd className="flex flex-wrap items-baseline gap-x-2">
+                  {tests.mcqQuestionCount === 0 ? (
+                    <span className="text-muted-foreground">{t("noReleasedResults")}</span>
+                  ) : (
+                    <>
+                      <Percent value={testMcqAccuracy(tests)} />
+                      <span>
+                        {t("correctOf", {
+                          correct: n(tests.mcqCorrectCount),
+                          total: n(tests.mcqQuestionCount),
+                        })}
+                      </span>
+                    </>
+                  )}
+                </dd>
+              </div>
+            ) : null}
             {hasCq ? (
               <div className="flex flex-wrap items-baseline gap-x-2" data-testid="progress-cq">
                 <dt className="text-muted-foreground">{t("cqMarks")}</dt>
@@ -237,7 +248,7 @@ export function DashboardProgress() {
                     {label}
                   </Link>
                 </h3>
-                <ProgressTotalsView totals={summaryClass.totals} />
+                <ProgressTotalsView totals={summaryClass.totals} labelLevel="h4" />
               </article>
             </li>
           );
@@ -354,17 +365,13 @@ function ClassProgressView({ classId }: { classId: string }) {
       ) : (
         <ul aria-label={t("tree.subjectsLabel")} className="grid gap-3">
           {data.subjects.map((subject) => (
-            <li key={subject.id}>
-              <details
-                className="group rounded-xl border bg-card p-4"
-                data-testid="subject-progress"
-              >
-                <summary className="grid cursor-pointer gap-2 focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none">
-                  <span className="text-base font-semibold">
-                    <span lang={subject.text.language}>{subject.text.name}</span>
-                    <FallbackNote text={subject.text} inline />
-                  </span>
-                  <ProgressTotalsView totals={subject.totals} compact />
+            <li key={subject.id} className="rounded-xl border bg-card p-4">
+              {/* The summary is only the subject's name (its accessible label); the subject's totals follow the
+                  disclosure, still shown while it is closed, as a group named after the subject. */}
+              <details className="group" data-testid="subject-progress">
+                <summary className="cursor-pointer text-base font-semibold focus-visible:rounded-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none">
+                  <span lang={subject.text.language}>{subject.text.name}</span>
+                  <FallbackNote text={subject.text} inline />
                 </summary>
                 {subject.chapters.length === 0 ? (
                   <p className="mt-3 text-sm text-muted-foreground">{t("tree.noChapters")}</p>
@@ -375,10 +382,10 @@ function ClassProgressView({ classId }: { classId: string }) {
                   >
                     {subject.chapters.map((chapter) => (
                       <li key={chapter.id} className="grid gap-2" data-testid="chapter-progress">
-                        <h4 className="text-sm font-semibold">
+                        <h3 className="text-sm font-semibold">
                           <span lang={chapter.text.language}>{chapter.text.name}</span>
                           <FallbackNote text={chapter.text} inline />
-                        </h4>
+                        </h3>
                         <ProgressTotalsView totals={chapter.totals} compact />
                         {chapter.topics.length > 0 ? (
                           <ul
@@ -391,10 +398,10 @@ function ClassProgressView({ classId }: { classId: string }) {
                                 className="grid gap-1"
                                 data-testid="topic-progress"
                               >
-                                <h5 className="text-sm font-medium">
+                                <h4 className="text-sm font-medium">
                                   <span lang={topic.text.language}>{topic.text.name}</span>
                                   <FallbackNote text={topic.text} inline />
-                                </h5>
+                                </h4>
                                 <ProgressTotalsView totals={topic.totals} compact />
                               </li>
                             ))}
@@ -405,6 +412,14 @@ function ClassProgressView({ classId }: { classId: string }) {
                   </ul>
                 )}
               </details>
+              <div
+                role="group"
+                aria-label={subject.text.name}
+                className="mt-2"
+                data-testid="subject-totals"
+              >
+                <ProgressTotalsView totals={subject.totals} compact />
+              </div>
             </li>
           ))}
         </ul>
@@ -496,6 +511,7 @@ function HistoryRow({ item }: { item: AttemptHistoryItem }) {
   const t = useTranslations("studentProgress.history");
   const locale = useLocale() as Locale;
   const n = (value: number) => formatNumber(value, locale);
+  const result = historyResult(item);
 
   return (
     <li
@@ -528,15 +544,14 @@ function HistoryRow({ item }: { item: AttemptHistoryItem }) {
         ) : !item.resultsAvailable ? (
           <span className="text-muted-foreground">{t("awaitingRelease")}</span>
         ) : (
-          <>
-            {t("mcqResult", {
-              correct: n(item.correctCount ?? 0),
-              total: n(item.mcqQuestionCount ?? 0),
-            })}
-            {item.cqMaxMarks != null && item.cqMaxMarks > 0
-              ? ` · ${t("cqResult", { marks: n(item.cqMarks ?? 0), max: n(item.cqMaxMarks) })}`
-              : null}
-          </>
+          [
+            result.mcq
+              ? t("mcqResult", { correct: n(result.mcq.correct), total: n(result.mcq.total) })
+              : null,
+            result.cq ? t("cqResult", { marks: n(result.cq.marks), max: n(result.cq.max) }) : null,
+          ]
+            .filter((part) => part !== null)
+            .join(" · ")
         )}
         {item.status === "Expired" ? (
           <span className="ms-2 text-muted-foreground">({t("expired")})</span>

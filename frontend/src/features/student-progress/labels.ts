@@ -34,6 +34,39 @@ export const testCoverage = (tests: TestProgress) => percentOf(tests.attempted, 
 export const testMcqAccuracy = (tests: TestProgress) =>
   percentOf(tests.mcqCorrectCount, tests.mcqQuestionCount);
 
+/**
+ * Whether the totals show an MCQ accuracy line: yes when released MCQ results exist, and while nothing is released yet
+ * ("no released results"); no when the only released results are CQ marks (tests with CQs only), which show on their own.
+ */
+export const showsMcqAccuracy = (tests: TestProgress) =>
+  tests.mcqQuestionCount > 0 || tests.cqMaxMarks === 0;
+
+/**
+ * The parts of a history item's result, each only when it applies: the MCQ part only when the attempt had MCQs, the CQ
+ * part only when the test has CQs. Both are `null` until the results are available (the API sends no numbers before).
+ */
+export function historyResult(
+  item: Pick<
+    AttemptHistoryItem,
+    "resultsAvailable" | "correctCount" | "mcqQuestionCount" | "cqMarks" | "cqMaxMarks"
+  >,
+): {
+  mcq: { correct: number; total: number } | null;
+  cq: { marks: number; max: number } | null;
+} {
+  if (!item.resultsAvailable) return { mcq: null, cq: null };
+  return {
+    mcq:
+      item.mcqQuestionCount != null && item.mcqQuestionCount > 0
+        ? { correct: item.correctCount ?? 0, total: item.mcqQuestionCount }
+        : null,
+    cq:
+      item.cqMaxMarks != null && item.cqMaxMarks > 0
+        ? { marks: item.cqMarks ?? 0, max: item.cqMaxMarks }
+        : null,
+  };
+}
+
 /** The page that shows an attempt (the existing quiz or test attempt page; its own access checks apply). */
 export const historyItemHref = (item: Pick<AttemptHistoryItem, "kind" | "attemptId">) =>
   item.kind === "Quiz" ? attemptHref(item.attemptId) : testAttemptHref(item.attemptId);

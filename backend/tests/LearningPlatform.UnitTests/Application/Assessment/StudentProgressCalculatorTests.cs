@@ -138,25 +138,41 @@ public sealed class StudentProgressCalculatorTests
     public void IsValidKind_OtherValues_AreRefused(string kind) =>
         Assert.False(StudentAttemptListRequestRules.IsValidKind(kind));
 
-    private static StudentProgressCalculator Calculate(TestRow test, StudentTestState? state) =>
-        StudentProgressCalculator.Calculate(
-            ClassId, Tree, [], new Dictionary<Guid, StudentQuizState>(), [test],
-            state is null ? new Dictionary<Guid, StudentTestState>() : new Dictionary<Guid, StudentTestState> { [test.Id] = state }, Now);
-
-    private static TestRow Test(Guid classId, DateTimeOffset closes, DateTimeOffset? opens = null, bool withCq = false, DateTimeOffset? released = null)
+    [Theory]
+    [InlineData(false, false, -1)]
+    [InlineData(false, false, 1)]
+    [InlineData(true, false, -1)]
+    [InlineData(true, false, 1)]
+    [InlineData(true, true, -1)]
+    [InlineData(true, true, 1)]
+    [InlineData(false, true, 1)]
+    public void ResultsReleased_ProjectedTest_MatchesTheFullTestRule(bool withCq, bool released, int closesInMinutes)
     {
+        var closes = Now.AddMinutes(closesInMinutes);
+        DateTimeOffset? releasedAt = released ? Now.AddSeconds(-1) : null;
         var questions = new List<TestQuestionRow> { new(1, Guid.NewGuid(), Guid.NewGuid()) };
         if (withCq)
         {
             questions.Add(new(2, Guid.NewGuid(), Guid.NewGuid(), ContentType.CqQuestion));
         }
 
-        return new TestRow(
-            Guid.NewGuid(), classId, ContentAnchorKind.Chapter, Chapter, QuizStatus.Published, false,
-            new TestSettings(30, opens ?? Now.AddHours(-1), closes, 1), Guid.NewGuid(), Now.AddDays(-1), Now.AddDays(-1), Guid.NewGuid(), 1,
-            [new("bn", "T", null)], questions, released);
+        var full = new TestRow(
+            Guid.NewGuid(), ClassId, ContentAnchorKind.Chapter, Chapter, QuizStatus.Published, false,
+            new TestSettings(30, Now.AddHours(-1), closes, 1), Guid.NewGuid(), Now.AddDays(-1), Now.AddDays(-1), Guid.NewGuid(), 1,
+            [new("bn", "T", null)], questions, releasedAt);
+        var projected = Test(ClassId, closes, withCq: withCq, released: releasedAt);
+
+        Assert.Equal(TestSchedule.ResultsReleased(full, Now), projected.ResultsReleased(Now));
     }
 
-    private static StudentTestState Finished(TestRow test, int correct, int mcq, int cqMarks = 0, int cqMax = 0) =>
-        new(1, null, null, Guid.NewGuid(), correct, test.Questions.Count, Now.AddMinutes(-2), mcq, cqMarks, cqMax);
+    private static StudentProgressCalculator Calculate(ProgressTest test, StudentTestState? state) =>
+        StudentProgressCalculator.Calculate(
+            ClassId, Tree, [], new Dictionary<Guid, StudentQuizState>(), [test],
+            state is null ? new Dictionary<Guid, StudentTestState>() : new Dictionary<Guid, StudentTestState> { [test.Id] = state }, Now);
+
+    private static ProgressTest Test(Guid classId, DateTimeOffset closes, DateTimeOffset? opens = null, bool withCq = false, DateTimeOffset? released = null) =>
+        new(Guid.NewGuid(), classId, ContentAnchorKind.Chapter, Chapter, opens ?? Now.AddHours(-1), closes, withCq, released);
+
+    private static StudentTestState Finished(ProgressTest test, int correct, int mcq, int cqMarks = 0, int cqMax = 0) =>
+        new(1, null, null, Guid.NewGuid(), correct, test.HasCqQuestions ? 2 : 1, Now.AddMinutes(-2), mcq, cqMarks, cqMax);
 }
