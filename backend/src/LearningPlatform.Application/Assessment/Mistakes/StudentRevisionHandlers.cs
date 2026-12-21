@@ -23,8 +23,9 @@ namespace LearningPlatform.Application.Assessment.Mistakes;
 /// <para>
 /// The lifecycle follows a practice quiz attempt: the questions (the exact mistaken versions) and their shuffled option
 /// order are fixed at the start, under <c>FOR SHARE</c> locks of the versions; one InProgress revision per Student and
-/// class (starting again resumes it); nothing reveals the key before submission; submission grades every question once on
-/// the server under the attempt's row lock, and a submitted revision is final. An InProgress revision needs the same
+/// class (starting again resumes it, with the same access check as reading it); nothing reveals the key before
+/// submission; submission grades every question once on the server under the attempt's row lock, and a submitted
+/// revision is final. An InProgress revision needs the same
 /// access as starting; a submitted one only the approved class (the Student's own result).
 /// </para>
 /// </summary>
@@ -62,7 +63,7 @@ public sealed class StudentRevisionHandlers(
 
         if (await attemptReads.FindInProgressAsync(StudentId, request.ClassId, cancellationToken) is { } existing)
         {
-            return await AttemptAsync(existing, cancellationToken);
+            return await ResumeAsync(existing, cancellationToken);
         }
 
         await studentTests.FinishExpiredAttemptsAsync(cancellationToken);
@@ -115,7 +116,7 @@ public sealed class StudentRevisionHandlers(
         if (started.Value == Guid.Empty)
         {
             return await attemptReads.FindInProgressAsync(StudentId, request.ClassId, cancellationToken) is { } winner
-                ? await AttemptAsync(winner, cancellationToken)
+                ? await ResumeAsync(winner, cancellationToken)
                 : AssessmentErrors.RevisionQuestionsChanged;
         }
 
@@ -212,6 +213,16 @@ public sealed class StudentRevisionHandlers(
         }
 
         return attempt;
+    }
+
+    /// <summary>
+    /// Resumes the Student's InProgress revision of the class only with the same access a GET of it needs (an entitlement,
+    /// or every question still from a free preview), else 403: starting again never bypasses that check.
+    /// </summary>
+    private async Task<Result<StudentRevisionAttemptResponse>> ResumeAsync(Guid attemptId, CancellationToken cancellationToken)
+    {
+        var current = await AccessibleAttemptAsync(attemptId, cancellationToken);
+        return current.IsFailure ? current.Error! : await AttemptAsync(current.Value!, cancellationToken);
     }
 
     private static AttemptRow AsQuizAttempt(RevisionAttemptRow attempt) =>

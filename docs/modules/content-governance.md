@@ -1376,7 +1376,7 @@ The first slice of L8 (module roadmap §1). The owner approved it on 2026-12-20 
 
 ### 18.4 Confirmed interpretations and remaining work
 
-- **Interpretations (reported to the owner):**
+- **Interpretations (confirmed by the owner, 2026-12-20):**
   - an unanswered question graded incorrect counts as a mistake;
   - a mistake belongs to the class of the attempt in which it was made;
   - the log needs only the approved class, like L7a; revision needs an active entitlement or the applicable
@@ -1384,3 +1384,17 @@ The first slice of L8 (module roadmap §1). The owner approved it on 2026-12-20 
   - an `Updated` mistake stays open (the Student cannot practise that version again); answering the new version
     correctly does not resolve it.
 - **Not in L8a:** spaced-revision scheduling (decision 8); CQ mistakes (decision 9); mistakes by subject or chapter.
+- **Independent review of `9450f78` (2026-12-21) and the owner's decisions on it:**
+  - *Finding 1 (fixed):* starting a revision again resumed an InProgress revision without the access check of reading
+    it; both resume paths (including the one after losing a concurrent start) now use that check, so a lapsed
+    entitlement or ended preview gives 403 `content.subscription_required` on start too.
+    The concurrent-start path has no dedicated race test; it uses the same helper as the tested resume path.
+  - *Finding 4 (fixed as defence in depth):* the free-preview exception counts a quiz or test only while it is
+    Published. Archiving or unpublishing already clears the flag, and `ck_quizzes_preview_published` /
+    `ck_tests_preview_published` refuse a preview flag on any other status, so the case could not occur.
+  - *Finding 5 (fixed):* every step of the mistake query is per version and class.
+  - *Known limitation (finding 2, accepted):* an InProgress revision never expires and cannot be discarded. While it
+    is inaccessible (for example the entitlement lapsed), it blocks a new revision of that class until access is
+    restored. Expiry, discard or replacement are for future consideration.
+  - *Accepted behaviour (finding 3):* the questions are fixed when a revision starts, like a quiz attempt; a later
+    reservation for a test or hiding does not change an already started revision.

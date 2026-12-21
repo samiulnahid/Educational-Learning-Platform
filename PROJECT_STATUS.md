@@ -445,7 +445,8 @@ entitlement, free-preview exception); log and revision both; no spaced schedulin
     `R2LiveSmokeTests`). One failure was the stale migration and table counts in `MigrationSafetyTests`, since fixed
     (the class then passed 8/8). The other two pass on rerun: `StudentAcademicCacheTests` (one case, under load) and
     `VideoStatusSyncTests.Claim_IsBounded…`, which also fails intermittently on an unmodified `main` (2 of 6 runs).
-    The new `StudentMistakesApiTests` pass 3/3; `ApiGrantsTests` pass with the new tables.
+    The new `StudentMistakesApiTests` pass 3/3; `ApiGrantsTests` pass with the new tables. That run was before the
+    commit; the full suite on commit `9450f78` then passed 2159, failed 0, skipped 6 (2026-12-20).
   - **Frontend (isolated copy):** typecheck, ESLint, `i18n:check` (17 namespaces) and Prettier pass for every L8a file.
     `schema.ts` was regenerated; the diff only adds lines.
   - **Frontend unit:** 494 pass, 1 fails: the known `quiz.spec.ts:220` failure, which also fails on an unmodified
@@ -454,9 +455,21 @@ entitlement, free-preview exception); log and revision both; no spaced schedulin
     full run 1108 passed and 12 failed: the 11 known baseline failures, plus one dark-theme contrast check in
     `student-academic-a11y` that then passed 90/90 when repeated.
   - The API was not started against a persistent database, and no migration was applied to one.
-- **Remaining:** one local commit on the branch (approved 2026-12-20); push and PR, each only with the owner's
-  approval. The owner confirmed the four interpretations in §18.4 of the module doc (2026-12-20). The full integration
-  suite was not rerun after the `MigrationSafetyTests` count fix; only that class (8/8) was.
+- **Independent review of `9450f78` (2026-12-21):** REQUEST CHANGES for one Major finding. Fixed, uncommitted:
+  starting a revision again now applies the same access check as reading it (finding 1); the free-preview exception
+  counts only a Published quiz or test (finding 4, defence in depth: the database already refuses the flag otherwise);
+  the mistake query is per version and class (finding 5). Accepted by the owner: an inaccessible InProgress revision
+  blocks a new one in its class until access returns (known limitation, finding 2); questions are fixed at start
+  (finding 3). See §18.4 of the module doc. The path after losing a concurrent start has no dedicated race test; it
+  uses the same access-check helper as the tested resume path. A second independent review of the fixes: APPROVE WITH
+  NON-BLOCKING FINDINGS (test name and assertion, a comment, this status; all addressed).
+  - **Verification of the fixes (disposable Testcontainers):** backend unit 1363/1363; focused integration
+    (`StudentMistakesApiTests`, `MigrationSafetyTests`, `ApiGrantsTests`) 198/198; full integration 2160 passed,
+    0 failed, 6 skipped (the opt-in `R2LiveSmokeTests`); `StudentMistakesApiTests` 4/4 (rerun after the final test,
+    comment and documentation cleanup).
+- **Remaining:** the review fixes are implemented and independently reviewed but NOT committed; committing them, push
+  and PR each need the owner's approval. The owner confirmed the four interpretations in §18.4 of the module doc
+  (2026-12-20).
 
 ### L7a: Student results and progress (merged into `main` by PR #24 at `2cfb516`, 2026-12-20)
 

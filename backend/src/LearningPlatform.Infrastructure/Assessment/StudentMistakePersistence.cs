@@ -17,7 +17,9 @@ namespace LearningPlatform.Infrastructure.Assessment;
 /// never one. Unanswered questions were graded incorrect when the attempt was submitted or expired.</item>
 /// <item><b>Per version:</b> the wrong answers' count, first and last time; open when the latest answer is wrong (an exact
 /// tie counts as wrong); resolved at the first correct answer after the latest wrong one; the attempt of the latest wrong
-/// answer; whether any answer came from a quiz or test that is a free preview now.</item>
+/// answer; whether any answer came from a quiz or test that is a Published free preview now. The Published check is a
+/// redundant safeguard: archiving or unpublishing clears the preview flag, and <c>ck_quizzes_preview_published</c> and
+/// <c>ck_tests_preview_published</c> refuse it on any other status. Every step is per version and class.</item>
 /// </list>
 /// </summary>
 internal sealed class StudentMistakeReadQueries(AppDbContext db) : IStudentMistakeReadQueries
@@ -34,13 +36,13 @@ internal sealed class StudentMistakeReadQueries(AppDbContext db) : IStudentMista
         var rows = await db.Database.SqlQuery<Row>(
             $"""
             WITH answers AS (
-                SELECT q.version_id, q.item_id, a.class_id, a.submitted_at AS answered_at, q.is_correct, 'Quiz' AS kind, a.id AS attempt_id, z.is_preview
+                SELECT q.version_id, q.item_id, a.class_id, a.submitted_at AS answered_at, q.is_correct, 'Quiz' AS kind, a.id AS attempt_id, (z.is_preview AND z.status = 'Published') AS is_preview
                 FROM assessment.attempt_questions q
                 JOIN assessment.quiz_attempts a ON a.id = q.attempt_id
                 JOIN assessment.quizzes z ON z.id = a.quiz_id
                 WHERE a.student_id = {studentId} AND a.status = 'Submitted' AND a.class_id = ANY ({ids}) AND q.is_correct IS NOT NULL
                 UNION ALL
-                SELECT ans.version_id, tq.item_id, a.class_id, a.finished_at, ans.is_correct, 'Test', a.id, t.is_preview
+                SELECT ans.version_id, tq.item_id, a.class_id, a.finished_at, ans.is_correct, 'Test', a.id, (t.is_preview AND t.status = 'Published')
                 FROM assessment.test_attempt_answers ans
                 JOIN assessment.test_attempts a ON a.id = ans.attempt_id
                 JOIN assessment.tests t ON t.id = a.test_id
@@ -68,24 +70,24 @@ internal sealed class StudentMistakeReadQueries(AppDbContext db) : IStudentMista
                 HAVING count(*) FILTER (WHERE NOT is_correct) > 0
             ),
             latest AS (
-                SELECT DISTINCT ON (version_id) version_id, is_correct AS latest_correct
+                SELECT DISTINCT ON (version_id, class_id) version_id, class_id, is_correct AS latest_correct
                 FROM answers
-                ORDER BY version_id, answered_at DESC, is_correct ASC
+                ORDER BY version_id, class_id, answered_at DESC, is_correct ASC
             ),
             last_wrong AS (
-                SELECT DISTINCT ON (version_id) version_id, kind, attempt_id
+                SELECT DISTINCT ON (version_id, class_id) version_id, class_id, kind, attempt_id
                 FROM answers
                 WHERE NOT is_correct
-                ORDER BY version_id, answered_at DESC, attempt_id DESC
+                ORDER BY version_id, class_id, answered_at DESC, attempt_id DESC
             )
             SELECT t.version_id, t.item_id, t.class_id, t.wrong_count::int AS wrong_count, t.first_wrong_at, t.last_wrong_at,
                    NOT l.latest_correct AS is_open,
                    CASE WHEN l.latest_correct THEN (SELECT min(c.answered_at) FROM answers c
-                                                    WHERE c.version_id = t.version_id AND c.is_correct AND c.answered_at > t.last_wrong_at) END AS resolved_at,
+                                                    WHERE c.version_id = t.version_id AND c.class_id = t.class_id AND c.is_correct AND c.answered_at > t.last_wrong_at) END AS resolved_at,
                    w.kind AS last_wrong_kind, w.attempt_id AS last_wrong_attempt_id, t.preview_sourced
             FROM totals t
-            JOIN latest l ON l.version_id = t.version_id
-            JOIN last_wrong w ON w.version_id = t.version_id
+            JOIN latest l ON l.version_id = t.version_id AND l.class_id = t.class_id
+            JOIN last_wrong w ON w.version_id = t.version_id AND w.class_id = t.class_id
             """).ToListAsync(cancellationToken);
 
         return rows.Select(row => new MistakeRow(

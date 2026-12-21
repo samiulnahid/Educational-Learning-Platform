@@ -30,6 +30,7 @@ public sealed class StudentMistakesApiTests(TimedTestApiFactory factory) : IClas
     private const string Mine = "/api/v1/me";
     // Each fact has its own class (the facts share one disposable database, and a quiz draws on its whole anchor).
     private static readonly Guid Class7 = AcademicReferenceData.ClassId(7);
+    private static readonly Guid Class9 = AcademicReferenceData.ClassId(9);
     private static readonly Guid Class10 = AcademicReferenceData.ClassId(10);
     private static readonly Guid Class11 = AcademicReferenceData.ClassId(11);
     private static readonly Guid Class12 = AcademicReferenceData.ClassId(12);
@@ -215,6 +216,9 @@ public sealed class StudentMistakesApiTests(TimedTestApiFactory factory) : IClas
         await AssertProblemAsync(await Api.SendAsync(HttpMethod.Get, $"{Mine}/revision-attempts/{revision.Id}", student), HttpStatusCode.Forbidden, ContentErrorCodes.SubscriptionRequired);
         await AssertProblemAsync(await Api.SendAsync(HttpMethod.Post, $"{Mine}/revision-attempts/{revision.Id}/submit", student, new SubmitQuizAttemptRequest([])),
             HttpStatusCode.Forbidden, ContentErrorCodes.SubscriptionRequired);
+        // Starting again never resumes it past that check (review finding 1).
+        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Post, $"{Mine}/revision-attempts", student, new StartRevisionRequest(Class12, 1)),
+            HttpStatusCode.Forbidden, ContentErrorCodes.SubscriptionRequired);
         factory.Entitlements.Grant(student.UserId, Class12);
         var submitted = await ReadAsync<StudentRevisionAttemptResponse>(await Api.SendAsync(HttpMethod.Post, $"{Mine}/revision-attempts/{revision.Id}/submit", student,
             new SubmitQuizAttemptRequest(Answer(revision.Questions, keys, correct: _ => true))));
@@ -255,6 +259,34 @@ public sealed class StudentMistakesApiTests(TimedTestApiFactory factory) : IClas
 
         using var unknown = await Api.SendRawAsync(HttpMethod.Post, $"{Mine}/revision-attempts", student, $$"""{"classId":"{{Class7}}","questionCount":1,"extra":1}""");
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+    }
+
+    [Fact]
+    public async Task ArchivingAPreviewQuiz_EndsItsFreePreviewException()
+    {
+        var setup = await SetupAsync(Class9);
+        var question = await PublishedQuestionAsync(setup, setup.Subject);
+        var quiz = await SetPreviewAsync(setup, await PublishedQuizAsync(setup, setup.Subject, 1), true);
+        var student = await _kit.StudentAsync(Class9);
+        await SubmitQuizAsync(student, quiz.Id, attempt => Answer(attempt.Questions, Keys([question]), correct: _ => false));
+        Assert.Equal("Available", Assert.Single((await ListAsync(student, Class9, string.Empty)).Items).Revision);
+
+        // The preview quiz is archived: the exception ends (review finding 4). Archiving clears the flag and an archived
+        // quiz is final, so the flag cannot come back. (The query's Published check is a redundant safeguard that this
+        // test does not exercise on its own.)
+        var archived = await ReadAsync<QuizResponse>(await Api.SendAsync(HttpMethod.Post, $"{Quizzes}/{quiz.Id}/archive", setup.Reviewer,
+            new QuizActionRequest((await ReadAsync<QuizResponse>(await Api.SendAsync(HttpMethod.Get, $"{Quizzes}/{quiz.Id}", setup.Reviewer))).Version)));
+        Assert.Equal(("Archived", false), (archived.Status, archived.IsPreview));
+        Assert.Contains("an Archived quiz is final", _kit.DbError($"UPDATE assessment.quizzes SET is_preview = true WHERE id = '{quiz.Id}'"),
+            StringComparison.Ordinal);
+        var mistake = Assert.Single((await ListAsync(student, Class9, string.Empty)).Items);
+        Assert.Equal(("Open", "Locked"), (mistake.Status, mistake.Revision));
+        await AssertProblemAsync(await Api.SendAsync(HttpMethod.Post, $"{Mine}/revision-attempts", student, new StartRevisionRequest(Class9, 1)),
+            HttpStatusCode.Forbidden, ContentErrorCodes.SubscriptionRequired);
+
+        // With an entitlement the same mistake is practised.
+        factory.Entitlements.Grant(student.UserId, Class9);
+        Assert.Equal(1, (await StartRevisionAsync(student, Class9, 1)).QuestionCount);
     }
 
     // ---------------------------------------------------------------- helpers
