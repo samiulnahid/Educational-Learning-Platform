@@ -895,4 +895,34 @@
   <data name="content.order.items_mismatch.detail" xml:space="preserve">
     <value>নতুন ক্রমে এই একাডেমিক বিষয়ের প্রতিটি পাঠ ঠিক একবার থাকতে হবে, আর কিছু নয়।</value>
   </data>
+  <data name="assessment.revision.no_questions.title" xml:space="preserve">
+    <value>অনুশীলনের কিছু নেই</value>
+  </data>
+  <data name="assessment.revision.no_questions.detail" xml:space="preserve">
+    <value>এই ক্লাসে এখন অনুশীলন করার মতো কোনো খোলা ভুল নেই।</value>
+  </data>
+  <data name="assessment.revision.not_found.title" xml:space="preserve">
+    <value>রিভিশন পাওয়া যায়নি</value>
+  </data>
+  <data name="assessment.revision.not_found.detail" xml:space="preserve">
+    <value>রিভিশনের প্রচেষ্টাটি পাওয়া যায়নি।</value>
+  </data>
+  <data name="assessment.revision.already_submitted.title" xml:space="preserve">
+    <value>আগেই জমা দেওয়া হয়েছে</value>
+  </data>
+  <data name="assessment.revision.already_submitted.detail" xml:space="preserve">
+    <value>এই রিভিশনের প্রচেষ্টাটি আগেই জমা দেওয়া হয়েছে।</value>
+  </data>
+  <data name="assessment.revision.invalid_answer.title" xml:space="preserve">
+    <value>উত্তর সঠিক নয়</value>
+  </data>
+  <data name="assessment.revision.invalid_answer.detail" xml:space="preserve">
+    <value>একটি উত্তরে এমন প্রশ্ন বা বিকল্প আছে যা এই রিভিশনের অংশ নয়।</value>
+  </data>
+  <data name="assessment.revision.questions_changed.title" xml:space="preserve">
+    <value>প্রশ্ন বদলে গেছে</value>
+  </data>
+  <data name="assessment.revision.questions_changed.detail" xml:space="preserve">
+    <value>রিভিশন শুরু হওয়ার সময় একটি প্রশ্ন বদলে গেছে। আবার চেষ্টা করুন।</value>
+  </data>
 </root>

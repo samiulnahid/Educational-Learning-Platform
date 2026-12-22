@@ -414,6 +414,52 @@ A history item has:
 Validation (`400 validation.failed`): `kind` other than `Quiz`/`Test`, `classId` empty, `page` outside 1–100,000,
 `pageSize` outside 1–100.
 
+### Student mistakes and revision practice (L8a)
+
+Owner decisions 1–9 of 2026-12-20 (`docs/modules/content-governance.md` §18). `StudentOnly`, always
+`Cache-Control: no-store`. The Student is the session's user, and every request covers only the Student's **current**
+approved classes, resolved on every request. A class outside them is `404 academic.class.not_found`; a revoked class's
+mistakes and revisions disappear (nothing is deleted).
+
+- **What a mistake is (decisions 1, 2, 9):** a wrong (or unanswered) MCQ answer in a submitted practice quiz, a finished
+  test, or a submitted revision, tracked per question **version**. There is one mistake per version, however often it
+  was answered wrongly (`wrongCount`). CQs never count.
+- **Resolved (decision 3):** when the latest eligible answer of that version is correct; `resolvedAt` is the first
+  correct answer after the latest wrong one. A later wrong answer opens it again (still one mistake).
+- **Tests (decision 4):** a test's answers count only once its results are released (an MCQ-only test when its window
+  closes; a test with CQs by the explicit release). Before that, nothing of the test appears.
+- **Revision (decisions 5, 6, 7):** `revision` on an open mistake is `Available`, `Locked` (no subscription and not met
+  in a current free preview), `Updated` (a newer version is published; the old one cannot be practised) or
+  `Unavailable` (not in the class's practice pool, e.g. reserved for tests or hidden); `null` when resolved. A revision
+  attempt draws a random selection of the `Available` mistakes, shuffles the options, and is graded on submission
+  like a practice quiz. Its answers feed the mistakes. No spaced scheduling (decision 8).
+- **Never in the log:** options, keys, explanations or the Student's answers. A revision attempt sends the key and the
+  explanations only once submitted.
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/me/mistakes/summary` | `StudentOnly` | `StudentMistakeSummaryResponse` | `classes`: each approved class (`classId`, `grade`, `open`, `resolved`, `revisable`, `inProgressRevisionAttemptId`) in grade order |
+| GET | `/api/v1/me/mistakes` | `StudentOnly` | `PagedResponse<StudentMistakeResponse>` | One class's mistakes, latest wrong answer first (fixed order, no `sort`). Query: `classId` (required, an approved class), `status` (`Open` or `Resolved`, exact) |
+| POST | `/api/v1/me/revision-attempts` | `StudentOnly` | `StudentRevisionAttemptResponse` (200) | Body `{ "classId", "questionCount" }` (1–50, no other fields). Starts a revision, or answers the one already in progress in that class |
+| GET | `/api/v1/me/revision-attempts/{attemptId}` | `StudentOnly` | `StudentRevisionAttemptResponse` | The Student's own revision attempt |
+| POST | `/api/v1/me/revision-attempts/{attemptId}/submit` | `StudentOnly` | `StudentRevisionAttemptResponse` | Body `SubmitQuizAttemptRequest` (`answers`: `position`, `optionIds`); graded once |
+
+A mistake has `versionId`, `itemId`, `classId`, `status`, `wrongCount`, `firstWrongAt`, `lastWrongAt`, `resolvedAt`,
+`stem`, `language`, `isFallback` (fallback-aware question text), `revision`, and `lastWrongKind` (`Quiz`, `Test` or
+`Revision`) with `lastWrongAttemptId`. A revision attempt has `id`, `classId`, `grade`, `status` (`InProgress` or
+`Submitted`), `startedAt`, `submittedAt`, `questionCount`, `correctCount` and `questions` (the practice-quiz question
+shape).
+
+Access: the log needs only the approved class (the Student's own results). Starting a revision, or reading or
+submitting one in progress, also needs an active subscription entitlement for the class, unless every question comes
+from a current free preview (`403 content.subscription_required`). A submitted revision needs only the approved class.
+
+Errors: `assessment.revision.no_questions` (422, nothing can be practised now), `assessment.revision.not_found` (404,
+not the Student's own or the class is no longer approved), `assessment.revision.already_submitted` (409),
+`assessment.revision.invalid_answer` (400), `assessment.revision.questions_changed` (409, a question changed while
+starting; try again). Validation (`400 validation.failed`): `classId` missing or empty, `status` other than
+`Open`/`Resolved`, `page` outside 1–100,000, `pageSize` outside 1–100, `questionCount` outside 1–50, unknown body fields.
+
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 
 Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, every unusable reset or invitation link: unknown, expired, used, superseded, other purpose, or an account that can no longer use it), `auth.email_unavailable` (503, email delivery is not configured; returned for every request), `identity.account.email_taken` (409), `identity.invitation.type_forbidden` (403), `identity.invitation.not_found` (404). Sessions and password (S1.6): `auth.session_not_found` (404), `auth.password_incorrect` (400; the same answer for a wrong password and a locked-out account). User management (S1.5): `identity.user.not_found` (404), `identity.user.self_change_forbidden` (422), `identity.user.last_superadmin` (422), `identity.user.superadmin_protected` (422), `identity.user.unblock_forbidden` (403). A password rejected by the policy is `400 validation.failed` with the message on `newPassword` / `password`. Full behavior: [security-zone.md §5.8](../modules/security-zone.md#58-as-implemented-in-s14cs14e-account-tokens-email-password-reset-invitations).

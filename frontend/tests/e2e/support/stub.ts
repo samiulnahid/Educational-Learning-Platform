@@ -462,6 +462,41 @@ export const seedProgress = (
     progress,
   );
 
+export type SeededMistake = {
+  versionId: string;
+  itemId?: string;
+  classId: string;
+  status: "Open" | "Resolved";
+  wrongCount: number;
+  firstWrongAt?: string;
+  lastWrongAt: string;
+  resolvedAt?: string | null;
+  stem: string;
+  language?: string;
+  isFallback?: boolean;
+  revision: "Available" | "Locked" | "Updated" | "Unavailable" | null;
+  lastWrongKind: "Quiz" | "Test" | "Revision";
+  lastWrongAttemptId: string;
+  question: {
+    selectMultiple: boolean;
+    options: { id: string; text: string }[];
+    correctOptionIds: string[];
+    explanation?: string | null;
+  };
+};
+
+/**
+ * L8a: a Student's mistakes with their revision states, like direct SQL. Seeded, not derived (the real derivation,
+ * release gating and revision rules are integration-tested); the stub still applies the approved classes, the filters,
+ * the paging, one revision in progress per class and the grading that resolves or counts a mistake.
+ */
+export const seedMistakes = (world: string, userId: string, mistakes: SeededMistake[]) =>
+  call<void>(
+    "POST",
+    `/worlds/${encodeURIComponent(world)}/mistakes/${encodeURIComponent(userId)}`,
+    { mistakes },
+  );
+
 /** L6.1: the passage of time — the test's window closes now (attempts in progress end), so results are released. */
 export const closeTestWindow = (world: string, testId: string) =>
   call<void>(

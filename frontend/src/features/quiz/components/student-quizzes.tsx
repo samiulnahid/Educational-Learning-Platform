@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckIcon, ChevronDownIcon, ListChecksIcon, LockIcon, XIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -247,12 +247,55 @@ export function QuizAttemptPage({ attemptId }: { attemptId: string }) {
 }
 
 function AttemptForm({ attempt }: { attempt: QuizAttempt }) {
-  const t = useTranslations("quiz.student");
   const tQuiz = useTranslations("quiz");
   const tApi = useTranslations("common.apiErrors");
   const submit = useSubmitAttempt();
-  const [selected, setSelected] = useState<Record<number, string[]>>({});
   const [error, setError] = useState<string>();
+  return (
+    <AttemptAnswerForm
+      title={attempt.quizTitle}
+      questionCount={attempt.questionCount}
+      questions={attempt.questions}
+      pending={submit.isPending}
+      error={error}
+      onSubmit={(answers) => {
+        setError(undefined);
+        void submit
+          .mutateAsync({ id: attempt.id, answers })
+          .catch((failure: unknown) =>
+            setError(quizErrorMessage(failure, tQuiz, (key) => tApi(key))),
+          );
+      }}
+    />
+  );
+}
+
+/** One answer of a submission: the chosen options of a question (none when it was left unanswered). */
+export type AttemptAnswer = { position: number; optionIds: string[] };
+
+/**
+ * The answering form of an attempt in progress (a practice quiz or an L8a revision): every question with its options in
+ * the order the API fixed, a confirmation when questions are left unanswered, and one submission of every answer.
+ * Nothing here grades; the API does when it receives the answers.
+ */
+export function AttemptAnswerForm({
+  title,
+  questionCount,
+  questions,
+  pending,
+  error,
+  onSubmit,
+}: {
+  title: string;
+  questionCount: number;
+  questions: QuizAttemptQuestion[];
+  pending: boolean;
+  error: string | undefined;
+  onSubmit: (answers: AttemptAnswer[]) => void;
+}) {
+  const t = useTranslations("quiz.student");
+  const [selected, setSelected] = useState<Record<number, string[]>>({});
+  const attempt = { questions, questionCount };
   const answered = attempt.questions.filter(
     (question) => (selected[question.position] ?? []).length > 0,
   ).length;
@@ -268,23 +311,18 @@ function AttemptForm({ attempt }: { attempt: QuizAttempt }) {
       return { ...current, [question.position]: next };
     });
 
-  const send = () => {
-    setError(undefined);
-    void submit
-      .mutateAsync({
-        id: attempt.id,
-        answers: attempt.questions.map((question) => ({
-          position: question.position,
-          optionIds: selected[question.position] ?? [],
-        })),
-      })
-      .catch((failure: unknown) => setError(quizErrorMessage(failure, tQuiz, (key) => tApi(key))));
-  };
+  const send = () =>
+    onSubmit(
+      attempt.questions.map((question) => ({
+        position: question.position,
+        optionIds: selected[question.position] ?? [],
+      })),
+    );
 
   return (
     <div className="grid gap-6">
       <PageHeader
-        title={attempt.quizTitle}
+        title={title}
         description={t("attemptDescription", { count: attempt.questionCount })}
       />
       <form
@@ -351,11 +389,11 @@ function AttemptForm({ attempt }: { attempt: QuizAttempt }) {
                 count: attempt.questionCount - answered,
               })}
               confirmLabel={t("submit")}
-              disabled={submit.isPending}
+              disabled={pending}
               onConfirm={send}
             />
           ) : (
-            <Button type="submit" disabled={submit.isPending}>
+            <Button type="submit" disabled={pending}>
               {t("submit")}
             </Button>
           )}
@@ -366,13 +404,49 @@ function AttemptForm({ attempt }: { attempt: QuizAttempt }) {
 }
 
 function AttemptResult({ attempt }: { attempt: QuizAttempt }) {
-  const t = useTranslations("quiz.student");
   const tStudent = useTranslations("studentAcademic");
+  return (
+    <GradedAttempt
+      title={attempt.quizTitle}
+      submittedAt={attempt.submittedAt}
+      correctCount={attempt.correctCount}
+      questionCount={attempt.questionCount}
+      questions={attempt.questions}
+      actions={
+        <Button asChild variant="outline">
+          <Link href={myClassesHref}>{tStudent("states.backToClasses")}</Link>
+        </Button>
+      }
+    />
+  );
+}
+
+/**
+ * The graded result of a submitted attempt (a practice quiz or an L8a revision): the score, and per question the API's
+ * verdict, the key, the Student's own answer and the explanation, all as the API sent them.
+ */
+export function GradedAttempt({
+  title,
+  submittedAt,
+  correctCount,
+  questionCount,
+  questions,
+  actions,
+}: {
+  title: string;
+  submittedAt: string | null | undefined;
+  correctCount: number | null | undefined;
+  questionCount: number;
+  questions: QuizAttemptQuestion[];
+  actions: ReactNode;
+}) {
+  const t = useTranslations("quiz.student");
   const locale = useLocale() as Locale;
+  const attempt = { submittedAt, correctCount, questionCount, questions };
   return (
     <div className="grid gap-6">
       <PageHeader
-        title={attempt.quizTitle}
+        title={title}
         description={
           attempt.submittedAt
             ? t("submittedAt", { date: formatDate(attempt.submittedAt, locale, "long") })
@@ -449,11 +523,7 @@ function AttemptResult({ attempt }: { attempt: QuizAttempt }) {
           );
         })}
       </ol>
-      <div>
-        <Button asChild variant="outline">
-          <Link href={myClassesHref}>{tStudent("states.backToClasses")}</Link>
-        </Button>
-      </div>
+      <div className="flex flex-wrap gap-2">{actions}</div>
     </div>
   );
 }

@@ -7751,6 +7751,390 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/mistakes/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The open, resolved and revisable mistakes of every approved class, in grade order. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentMistakeSummaryResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/mistakes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The mistakes of one approved class, latest wrong answer first; `status`: `Open` or `Resolved`. */
+        get: {
+            parameters: {
+                query?: {
+                    ClassId?: string;
+                    Status?: string;
+                    Page?: number;
+                    PageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentMistakeResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/revision-attempts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts revision practice of an approved class (open mistakes that can be practised now, picked at random), or
+         *     resumes the Student's unsubmitted one. `422 assessment.revision.no_questions` when none can be practised.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StartRevisionRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StartRevisionRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.StartRevisionRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentRevisionAttemptResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/revision-attempts/{attemptId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One of the Student's revision attempts: questions and options before submission; answers, grades, key and explanations after. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentRevisionAttemptResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/revision-attempts/{attemptId}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submits every answer at once; graded on the server and final (`409 assessment.revision.already_submitted` afterwards). */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    attemptId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SubmitQuizAttemptRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.Assessment.SubmitQuizAttemptRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.Assessment.SubmitQuizAttemptRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Assessment.StudentRevisionAttemptResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/progress": {
         parameters: {
             query?: never;
@@ -11993,6 +12377,16 @@ export interface components {
             version: string;
         };
         /**
+         * @description Starts revision practice of an approved class: up to `QuestionCount` (1–50) of the Student's open mistakes that
+         *     can be practised now, picked at random; resumes the Student's unsubmitted revision of the class instead when there is one.
+         */
+        "LearningPlatform.Contracts.Assessment.StartRevisionRequest": {
+            /** Format: uuid */
+            classId: string;
+            /** Format: int32 */
+            questionCount: number;
+        };
+        /**
          * @description One attempt of the Student. `Kind`: `Quiz` or `Test`; `ActivityId`: the quiz or test;
          *     `Title` in `Language` (a fallback when it is not the interface language); `Status`: `InProgress`,
          *     `Submitted` or (a test at its deadline) `Expired`; `AttemptNumber` for a test. `ResultsAvailable`:
@@ -12038,6 +12432,25 @@ export interface components {
             topics: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentTopicProgressResponse"][];
         };
         /**
+         * @description The mistakes of one approved class. `Open` and `Resolved`: mistakes by status; `Revisable`: open
+         *     mistakes that can be practised now (see LearningPlatform.Contracts.Assessment.StudentMistakeResponse.Revision);
+         *     `InProgressRevisionAttemptId`: the Student's unsubmitted revision of the class, if any.
+         */
+        "LearningPlatform.Contracts.Assessment.StudentClassMistakeSummaryResponse": {
+            /** Format: uuid */
+            classId: string;
+            /** Format: int32 */
+            grade: number;
+            /** Format: int32 */
+            open: number;
+            /** Format: int32 */
+            resolved: number;
+            /** Format: int32 */
+            revisable: number;
+            /** Format: uuid */
+            inProgressRevisionAttemptId?: string | null;
+        };
+        /**
          * @description `GET /me/progress/classes/{classId}`: an approved class, its totals (quizzes and tests anchored to the class
          *                 itself included) and its visible subjects in display order.
          */
@@ -12056,6 +12469,42 @@ export interface components {
             /** Format: int32 */
             grade: number;
             totals: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentProgressTotals"];
+        };
+        /**
+         * @description One mistake: a question version the Student answered wrongly. The stem is the Student's own question (shown like a
+         *     submitted attempt; never the options, the key or the explanation here). `Revision` (open mistakes only, else
+         *     `null`): `Available` (can be practised now), `Locked` (needs a subscription; not from a free preview),
+         *     `Updated` (the question has a newer version; the mistake stays as it was) or `Unavailable` (withdrawn,
+         *     hidden or reserved for tests). `LastWrongKind` (`Quiz`, `Test` or `Revision`) and
+         *     `LastWrongAttemptId` name the attempt of the latest wrong answer.
+         */
+        "LearningPlatform.Contracts.Assessment.StudentMistakeResponse": {
+            /** Format: uuid */
+            versionId: string;
+            /** Format: uuid */
+            itemId: string;
+            /** Format: uuid */
+            classId: string;
+            status: string;
+            /** Format: int32 */
+            wrongCount: number;
+            /** Format: date-time */
+            firstWrongAt: string;
+            /** Format: date-time */
+            lastWrongAt: string;
+            /** Format: date-time */
+            resolvedAt?: string | null;
+            stem: string;
+            language: string;
+            isFallback: boolean;
+            revision?: string | null;
+            lastWrongKind: string;
+            /** Format: uuid */
+            lastWrongAttemptId: string;
+        };
+        /** @description `GET /me/mistakes/summary`: every approved class in grade order (none: an empty list). */
+        "LearningPlatform.Contracts.Assessment.StudentMistakeSummaryResponse": {
+            classes: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentClassMistakeSummaryResponse"][];
         };
         /**
          * @description Practice-quiz progress of one scope. `Available`: the published quizzes the Student can see now; `Attempted`:
@@ -12151,6 +12600,28 @@ export interface components {
             questionCount: number;
             /** Format: date-time */
             submittedAt: string;
+        };
+        /**
+         * @description A revision attempt, like a practice quiz attempt: questions and options before submission; the answers, grades, key and
+         *     explanations after (submitted with LearningPlatform.Contracts.Assessment.SubmitQuizAttemptRequest).
+         */
+        "LearningPlatform.Contracts.Assessment.StudentRevisionAttemptResponse": {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            classId: string;
+            /** Format: int32 */
+            grade: number;
+            status: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            submittedAt?: string | null;
+            /** Format: int32 */
+            questionCount: number;
+            /** Format: int32 */
+            correctCount?: number | null;
+            questions: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentQuizQuestionResponse"][];
         };
         /** @description A visible subject, its totals and its visible chapters in display order. */
         "LearningPlatform.Contracts.Assessment.StudentSubjectProgressResponse": {
@@ -12739,6 +13210,31 @@ export interface components {
         "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentAttemptHistoryItemResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
             /** @description Items on the current page. */
             items: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentAttemptHistoryItemResponse"][];
+            /**
+             * Format: int32
+             * @description 1-based page number.
+             */
+            page: number;
+            /**
+             * Format: int32
+             * @description Requested page size.
+             */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Total number of items across all pages.
+             */
+            totalCount: number;
+            /**
+             * Format: int32
+             * @description Total number of pages.
+             */
+            readonly totalPages: number;
+        };
+        /** @description Standard envelope for paginated list responses. */
+        "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentMistakeResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            /** @description Items on the current page. */
+            items: components["schemas"]["LearningPlatform.Contracts.Assessment.StudentMistakeResponse"][];
             /**
              * Format: int32
              * @description 1-based page number.

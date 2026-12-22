@@ -1,0 +1,89 @@
+{
+  "states": {
+    "loading": "Loading your mistakes…"
+  },
+  "page": {
+    "metaTitle": "My mistakes",
+    "title": "My mistakes",
+    "description": "The MCQ questions you answered wrongly in practice quizzes, released tests and revisions. A mistake is resolved when you answer the same question correctly later.",
+    "chooseClass": "Choose a class",
+    "noClassesTitle": "No mistakes to show yet",
+    "noClassesDescription": "Your mistakes will appear here once a class is approved for your account."
+  },
+  "counts": {
+    "open": "Open",
+    "resolved": "Resolved",
+    "revisable": "Ready to practise"
+  },
+  "status": {
+    "Open": "Open",
+    "Resolved": "Resolved"
+  },
+  "revisionState": {
+    "Available": "Ready to practise",
+    "Locked": "Subscription needed",
+    "Updated": "Question updated",
+    "Unavailable": "Not available for practice"
+  },
+  "revisionNote": {
+    "Locked": "Practising this question needs a subscription for this class.",
+    "Updated": "This question has been corrected since you answered it, so this version can no longer be practised.",
+    "Unavailable": "This question cannot be practised now."
+  },
+  "revision": {
+    "sizeLabel": "Questions",
+    "sizeOption": "{count, plural, one {{shown} question} other {{shown} questions}}",
+    "start": "Start revision",
+    "resume": "Resume revision",
+    "inProgressNote": "You have a revision in progress in this class.",
+    "nothingOpen": "You have no open mistakes in this class.",
+    "nothingRevisable": "None of your open mistakes can be practised now."
+  },
+  "log": {
+    "title": "Mistake log",
+    "listLabel": "Your mistakes",
+    "filterLabel": "Show",
+    "filters": {
+      "open": "Open",
+      "resolved": "Resolved",
+      "all": "All"
+    },
+    "wrongCount": "{count, plural, one {Answered wrongly once} other {Answered wrongly {shown} times}}",
+    "lastWrong": {
+      "Quiz": "Last wrong in a practice quiz on {date}",
+      "Test": "Last wrong in a test on {date}",
+      "Revision": "Last wrong in a revision on {date}"
+    },
+    "resolvedAt": "resolved {date}",
+    "empty": {
+      "open": {
+        "title": "No open mistakes",
+        "description": "Questions you answer wrongly will be listed here."
+      },
+      "resolved": {
+        "title": "No resolved mistakes yet",
+        "description": "A mistake is resolved when you answer the same question correctly later."
+      },
+      "all": {
+        "title": "No mistakes yet",
+        "description": "Questions you answer wrongly in this class will be listed here."
+      }
+    }
+  },
+  "attempt": {
+    "metaTitle": "Revision",
+    "title": "Revision · {class}",
+    "loading": "Loading the revision…",
+    "backToMistakes": "Back to my mistakes",
+    "lockedTitle": "This revision needs a subscription",
+    "lockedDescription": "Subscriptions are not available yet. Mistakes from free preview quizzes can still be practised."
+  },
+  "errors": {
+    "assessment_revision_no_questions": "None of your open mistakes in this class can be practised now.",
+    "assessment_revision_not_found": "This revision is not available.",
+    "assessment_revision_already_submitted": "This revision has already been submitted.",
+    "assessment_revision_invalid_answer": "An answer does not belong to this revision. Reload the page and try again.",
+    "assessment_revision_questions_changed": "A question changed while the revision was starting. Try again.",
+    "content_subscription_required": "Practising these mistakes needs a subscription for this class."
+  }
+}
