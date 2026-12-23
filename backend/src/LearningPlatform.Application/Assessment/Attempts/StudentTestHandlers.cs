@@ -92,6 +92,64 @@ public sealed class StudentTestHandlers(
             total);
     }
 
+    /// <summary>L9a: how far ahead <see cref="UpcomingAsync"/> looks (owner decision, 2026-12-22).</summary>
+    public static readonly TimeSpan UpcomingWindow = TimeSpan.FromDays(14);
+
+    /// <summary>
+    /// L9a <c>GET /me/tests/upcoming</c>: the tests of every approved class that <see cref="ListAsync"/> would list on their
+    /// anchor (Published, the anchor visible now) and that are open now or open within <see cref="UpcomingWindow"/>, by
+    /// opening time, with the same state, access (<c>Locked</c> without an entitlement unless a free preview) and results
+    /// rule. Never a question; results only once released (the same response as the anchor list).
+    /// </summary>
+    public async Task<PagedResponse<StudentTestResponse>> UpcomingAsync(StudentUpcomingTestListRequest request, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var approved = await studentScope.GetApprovedClassIdsAsync(cancellationToken);
+        if (approved.Count == 0)
+        {
+            return new PagedResponse<StudentTestResponse>([], request.Page, request.PageSize, 0);
+        }
+
+        await FinishExpiredAttemptsAsync(cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        var candidates = await tests.ListUpcomingAsync(approved, now, now + UpcomingWindow, cancellationToken);
+
+        // The anchor list's visibility rule, checked once per anchor.
+        var visible = new Dictionary<(ContentAnchorKind, Guid), bool>();
+        var listed = new List<TestRow>();
+        foreach (var test in candidates)
+        {
+            var key = (test.AnchorKind, test.AnchorId);
+            if (!visible.TryGetValue(key, out var isVisible))
+            {
+                isVisible = await anchors.CheckPublishableAsync(ContentWorkflowPolicy.NodeKindOf(test.AnchorKind), test.AnchorId, cancellationToken)
+                    == AnchorPublishability.Publishable;
+                visible[key] = isVisible;
+            }
+
+            if (isVisible)
+            {
+                listed.Add(test);
+            }
+        }
+
+        var page = listed.Skip((request.Page - 1) * request.PageSize).Take(request.PageSize).ToArray();
+        var subscribed = new Dictionary<Guid, bool>();
+        foreach (var classId in page.Select(test => test.ClassId).Distinct())
+        {
+            subscribed[classId] = await entitlements.HasActiveEntitlementAsync(StudentId, classId, cancellationToken);
+        }
+
+        var states = await attemptReads.GetStatesAsync(StudentId, page.Select(test => test.Id).ToArray(), cancellationToken);
+        var languages = await LanguagesAsync(cancellationToken);
+        return new PagedResponse<StudentTestResponse>(
+            page.Select(test => ToResponse(
+                test, StudentContentHandlers.AccessOf(subscribed[test.ClassId], test.IsPreview), languages, states.GetValueOrDefault(test.Id), now)).ToArray(),
+            request.Page,
+            request.PageSize,
+            listed.Count);
+    }
+
     /// <summary>
     /// Starts an attempt, or resumes the Student's InProgress one. Refused before the window opens (<c>422
     /// assessment.test.not_open</c>), after it closes (<c>422 assessment.test.closed</c>), past the attempt limit (<c>422

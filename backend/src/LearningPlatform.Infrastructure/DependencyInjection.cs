@@ -103,6 +103,11 @@ public static class DependencyInjection
         services.AddScoped<Application.Assessment.Mistakes.IStudentMistakeReadQueries, Assessment.StudentMistakeReadQueries>();
         services.AddScoped<Application.Assessment.Mistakes.IRevisionAttemptRepository, Assessment.RevisionAttemptRepository>();
         services.AddScoped<Application.Assessment.Mistakes.IRevisionAttemptReadQueries, Assessment.RevisionAttemptReadQueries>();
+        services.AddScoped<Application.StudentTools.IStudentToolTargetReads, StudentTools.StudentToolTargetReads>();
+        services.AddScoped<Application.StudentTools.IBookmarkRepository, StudentTools.BookmarkRepository>();
+        services.AddScoped<Application.StudentTools.IBookmarkReadQueries, StudentTools.BookmarkReadQueries>();
+        services.AddScoped<Application.StudentTools.INoteRepository, StudentTools.NoteRepository>();
+        services.AddScoped<Application.StudentTools.INoteReadQueries, StudentTools.NoteReadQueries>();
         services.AddScoped<Application.Assessment.ITestRepository, Assessment.TestRepository>();
         services.AddScoped<Application.Assessment.ITestReadQueries, Assessment.TestReadQueries>();
         services.AddScoped<Application.Assessment.ITestAttemptRepository, Assessment.TestAttemptRepository>();

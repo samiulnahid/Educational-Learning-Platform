@@ -8729,6 +8729,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/tests/upcoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * L9a: the tests of every approved class that are open now or open within the next 14 days, by opening time, with the
+         *     same state, access and results rule as the anchor list. Never a question or an unreleased result.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    Page?: number;
+                    PageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.Assessment.StudentTestResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/tests/{testId}/attempts": {
         parameters: {
             query?: never;
@@ -9176,6 +9245,643 @@ export interface paths {
             };
         };
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/bookmarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The Student's bookmarks in the approved classes (or one: `classId`), newest first; `kind`: `Lesson`, `Quiz` or `Test`. */
+        get: {
+            parameters: {
+                query?: {
+                    ClassId?: string;
+                    Kind?: string;
+                    Page?: number;
+                    PageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.StudentTools.StudentBookmarkResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/bookmarks/{kind}/{targetId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the Student has bookmarked the lesson, quiz or test. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: string;
+                    targetId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.StudentTools.StudentBookmarkStatusResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /**
+         * Bookmarks a lesson, quiz or test visible in an approved class (a Locked one too); idempotent. `404` (the
+         *     target's own not-found code) when it is not visible; `422 student_tools.bookmark.limit_reached` at 1,000.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: string;
+                    targetId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.StudentTools.StudentBookmarkResponse"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Removes the bookmark (removing one that does not exist succeeds too); `404` for a bookmark of a class no longer approved. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    kind: string;
+                    targetId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/bookmarks/{bookmarkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes one of the Student's own bookmarks by its id, whatever its target's state or class (a placeholder of a class
+         *     no longer approved included). Nothing of the target is read or opened; nothing to remove, or another Student's id,
+         *     is `204` too, so the answer reveals nothing.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bookmarkId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Student's lesson notes, last changed first: every note they hold, or those of one approved class (`classId`).
+         *     A note of a class no longer approved is a bare placeholder (no text, lesson or class) that can only be deleted by id.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    ClassId?: string;
+                    Page?: number;
+                    PageSize?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.StudentTools.StudentNoteResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notes/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Student's note on a lesson; `204` when they have none they may read (none at all, or one in a class no
+         *     longer approved). Only the Student's own notes are consulted, so the answer says nothing about the lesson.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.StudentTools.StudentNoteResponse"];
+                    };
+                };
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        /**
+         * Creates the note on a lesson visible in an approved class (no `version`) or replaces its text (the version last
+         *     read; `409 student_tools.note.version_conflict` when stale). Plain text, 1–5,000 characters.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["LearningPlatform.Contracts.StudentTools.SaveStudentNoteRequest"];
+                    "text/json": components["schemas"]["LearningPlatform.Contracts.StudentTools.SaveStudentNoteRequest"];
+                    "application/*+json": components["schemas"]["LearningPlatform.Contracts.StudentTools.SaveStudentNoteRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LearningPlatform.Contracts.StudentTools.StudentNoteResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Content */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        /** Deletes the Student's note on a lesson for good. */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/notes/by-id/{noteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Deletes one of the Student's own notes by its id for good, whatever its lesson's state or class (a placeholder of a
+         *     class no longer approved included). Nothing of the lesson is read or opened; nothing to delete, or another Student's
+         *     id, is `204` too, so the answer reveals nothing.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    noteId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description No Content */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Microsoft.AspNetCore.Mvc.ProblemDetails"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -13431,6 +14137,56 @@ export interface components {
              */
             readonly totalPages: number;
         };
+        /** @description Standard envelope for paginated list responses. */
+        "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.StudentTools.StudentBookmarkResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            /** @description Items on the current page. */
+            items: components["schemas"]["LearningPlatform.Contracts.StudentTools.StudentBookmarkResponse"][];
+            /**
+             * Format: int32
+             * @description 1-based page number.
+             */
+            page: number;
+            /**
+             * Format: int32
+             * @description Requested page size.
+             */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Total number of items across all pages.
+             */
+            totalCount: number;
+            /**
+             * Format: int32
+             * @description Total number of pages.
+             */
+            readonly totalPages: number;
+        };
+        /** @description Standard envelope for paginated list responses. */
+        "LearningPlatform.Contracts.Common.PagedResponse`1[[LearningPlatform.Contracts.StudentTools.StudentNoteResponse, LearningPlatform.Contracts, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+            /** @description Items on the current page. */
+            items: components["schemas"]["LearningPlatform.Contracts.StudentTools.StudentNoteResponse"][];
+            /**
+             * Format: int32
+             * @description 1-based page number.
+             */
+            page: number;
+            /**
+             * Format: int32
+             * @description Requested page size.
+             */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Total number of items across all pages.
+             */
+            totalCount: number;
+            /**
+             * Format: int32
+             * @description Total number of pages.
+             */
+            readonly totalPages: number;
+        };
         /** @description Archive the item (nothing Draft, Submitted or Published remains). `Version` is the item's. */
         "LearningPlatform.Contracts.Content.ArchiveContentItemRequest": {
             version: string;
@@ -14321,6 +15077,82 @@ export interface components {
             defaultLanguage: string;
             /** @description Enabled languages, in display order. */
             languages: components["schemas"]["LearningPlatform.Contracts.Platform.LanguageResponse"][];
+        };
+        /**
+         * @description `PUT /me/notes/{itemId}`: creates the Student's note on a lesson (`Version` omitted or `null`) or replaces
+         *                 its text (`Version`: the version last read; a stale one is `409 student_tools.note.version_conflict`). Plain
+         *                 text, trimmed and NFC-normalized, 1–5,000 characters.
+         */
+        "LearningPlatform.Contracts.StudentTools.SaveStudentNoteRequest": {
+            body: string;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        /**
+         * @description One bookmark. `Kind`: `Lesson`, `Quiz` or `Test`; `State`: `Available`, `Locked` or
+         *     `Unavailable`. `Title`, `Language`, `IsFallback`, `SubjectId` and `LessonKind` are
+         *     `null` for an Unavailable target. `TargetId`, `ClassId` and `Grade` are `null` too when the
+         *     bookmark's class is no longer approved: such a placeholder says nothing of its target or class and can only be removed
+         *     (`DELETE /me/bookmarks/{id}`). `SubjectId` is the target's subject (`null` for a class-wide quiz or
+         *     test); `LessonKind` is a lesson's kind (`Video` for a video lesson).
+         */
+        "LearningPlatform.Contracts.StudentTools.StudentBookmarkResponse": {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** Format: uuid */
+            targetId?: string | null;
+            /** Format: uuid */
+            classId?: string | null;
+            /** Format: int32 */
+            grade?: number | null;
+            state: string;
+            title?: string | null;
+            language?: string | null;
+            isFallback?: boolean | null;
+            /** Format: uuid */
+            subjectId?: string | null;
+            lessonKind?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Whether the Student has bookmarked one target (the bookmark toggle). */
+        "LearningPlatform.Contracts.StudentTools.StudentBookmarkStatusResponse": {
+            bookmarked: boolean;
+            /** Format: uuid */
+            bookmarkId?: string | null;
+            /** Format: date-time */
+            createdAt?: string | null;
+        };
+        /**
+         * @description The Student's note on one lesson. `Id` is the note's own id (for `DELETE /me/notes/by-id/{id}`).
+         *     `LessonState`: `Available`, `Locked` or `Unavailable`; `LessonTitle`, `Language`,
+         *     `IsFallback` and `SubjectId` are `null` when the lesson is Unavailable. The body is the Student's own
+         *     plain text. `ItemId`, `ClassId`, `Grade`, `Body` and `Version` are `null` only in the
+         *     unfiltered list, for a note whose class is no longer approved: such a placeholder (`LessonState``Unavailable`) says nothing of its text, lesson or class and can only be deleted by its id.
+         */
+        "LearningPlatform.Contracts.StudentTools.StudentNoteResponse": {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            itemId?: string | null;
+            /** Format: uuid */
+            classId?: string | null;
+            /** Format: int32 */
+            grade?: number | null;
+            body?: string | null;
+            /** Format: int32 */
+            version?: number | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            lessonState: string;
+            lessonTitle?: string | null;
+            language?: string | null;
+            isFallback?: boolean | null;
+            /** Format: uuid */
+            subjectId?: string | null;
         };
         /** @description Result of a single dependency check. */
         "LearningPlatform.Contracts.System.HealthCheckResponse": {

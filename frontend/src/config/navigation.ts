@@ -1,4 +1,5 @@
 import {
+  BookmarkIcon,
   BookOpenIcon,
   GraduationCapIcon,
   LibraryBigIcon,
@@ -7,6 +8,7 @@ import {
   LayoutDashboardIcon,
   MegaphoneIcon,
   NotebookPenIcon,
+  NotebookTextIcon,
   ScrollTextIcon,
   ShieldCheckIcon,
   ShieldUserIcon,
@@ -104,6 +106,8 @@ export const panelConfigs: Record<PanelArea, PanelConfig> = {
             icon: NotebookPenIcon,
             matches: ["/student/revision-attempts"],
           },
+          { labelKey: "panels.myBookmarks", href: "/student/bookmarks", icon: BookmarkIcon },
+          { labelKey: "panels.myNotes", href: "/student/notes", icon: NotebookTextIcon },
           { labelKey: "panels.security", href: "/student/security", icon: KeyRoundIcon },
         ],
       },

@@ -925,4 +925,31 @@
   <data name="assessment.revision.questions_changed.detail" xml:space="preserve">
     <value>রিভিশন শুরু হওয়ার সময় একটি প্রশ্ন বদলে গেছে। আবার চেষ্টা করুন।</value>
   </data>
+  <data name="validation.student_tools.note.invalid" xml:space="preserve">
+    <value>নোটে 1 থেকে 5,000 অক্ষরের লেখা থাকতে হবে।</value>
+  </data>
+  <data name="student_tools.bookmark.limit_reached.title" xml:space="preserve">
+    <value>বুকমার্কের সীমা পূর্ণ</value>
+  </data>
+  <data name="student_tools.bookmark.limit_reached.detail" xml:space="preserve">
+    <value>আপনি 1,000টি বুকমার্কের সীমায় পৌঁছেছেন। নতুন যোগ করার আগে কয়েকটি সরিয়ে দিন।</value>
+  </data>
+  <data name="student_tools.note.not_found.title" xml:space="preserve">
+    <value>নোট পাওয়া যায়নি</value>
+  </data>
+  <data name="student_tools.note.not_found.detail" xml:space="preserve">
+    <value>নোটটি পাওয়া যায়নি।</value>
+  </data>
+  <data name="student_tools.note.version_conflict.title" xml:space="preserve">
+    <value>নোট বদলে গেছে</value>
+  </data>
+  <data name="student_tools.note.version_conflict.detail" xml:space="preserve">
+    <value>নোটটি অন্য একটি উইন্ডোতে বদলানো হয়েছে। আবার লোড করে চেষ্টা করুন।</value>
+  </data>
+  <data name="student_tools.note.limit_reached.title" xml:space="preserve">
+    <value>নোটের সীমা পূর্ণ</value>
+  </data>
+  <data name="student_tools.note.limit_reached.detail" xml:space="preserve">
+    <value>আপনি 1,000টি নোটের সীমায় পৌঁছেছেন। নতুন যোগ করার আগে কয়েকটি মুছে দিন।</value>
+  </data>
 </root>

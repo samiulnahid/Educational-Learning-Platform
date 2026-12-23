@@ -1,0 +1,105 @@
+{
+  "states": {
+    "loadingBookmarks": "Loading your bookmarks…",
+    "loadingNotes": "Loading your notes…"
+  },
+  "state": {
+    "Available": "Available",
+    "Locked": "Subscription needed",
+    "Unavailable": "No longer available"
+  },
+  "filters": {
+    "kind": "Show",
+    "class": "Class",
+    "allClasses": "All classes",
+    "kinds": {
+      "all": "All",
+      "Lesson": "Lesson",
+      "Quiz": "Practice quiz",
+      "Test": "Test"
+    }
+  },
+  "bookmark": {
+    "bookmark": "Bookmark",
+    "bookmarked": "Bookmarked",
+    "add": "Add bookmark",
+    "remove": "Remove bookmark"
+  },
+  "bookmarks": {
+    "metaTitle": "My bookmarks",
+    "title": "My bookmarks",
+    "description": "The lessons, practice quizzes and tests you bookmarked in your classes. Opening one still follows its usual access rules.",
+    "listLabel": "Your bookmarks",
+    "createdAt": "bookmarked {date}",
+    "unavailableTitle": "Item no longer available",
+    "unavailableNote": "This item has been withdrawn or hidden. You can remove the bookmark.",
+    "lockedNote": "Opening this item needs a subscription for this class.",
+    "remove": "Remove",
+    "removeNamed": "Remove bookmark: {name}",
+    "emptyTitle": "No bookmarks yet",
+    "emptyFilteredTitle": "No bookmarks match this filter",
+    "emptyDescription": "Use the Bookmark button on a lesson, practice quiz or test to find it again here.",
+    "placeholderNote": "You can no longer open this item. You can remove the bookmark."
+  },
+  "notes": {
+    "metaTitle": "My notes",
+    "title": "My notes",
+    "description": "Your private notes on lessons, most recently changed first. Only you can see them.",
+    "listLabel": "Your notes",
+    "updatedAt": "last changed {date}",
+    "unavailableTitle": "Lesson no longer available",
+    "unavailableNote": "This lesson has been withdrawn or hidden. Your note is kept, and you can delete it.",
+    "placeholderNote": "This note's class is no longer open to you, so its text and lesson are not shown. You can delete it permanently; it still counts toward your 1,000 notes until you do.",
+    "emptyTitle": "No notes yet",
+    "emptyFilteredTitle": "No notes in this class",
+    "emptyDescription": "Write a note in the My note panel of a lesson to find it here."
+  },
+  "notePanel": {
+    "title": "My note",
+    "privacy": "Only you can see this note. It is saved as plain text.",
+    "loading": "Loading your note…",
+    "label": "Note",
+    "placeholder": "Write your note…",
+    "counter": "{used} of {max} characters",
+    "updatedAt": "Last saved {date}",
+    "create": "Save note",
+    "save": "Save changes",
+    "saved": "Note saved.",
+    "reload": "Load the latest version (your text is kept)",
+    "delete": "Delete note",
+    "deleteTitle": "Delete this note?",
+    "deleteDescription": "The note is deleted permanently and cannot be restored.",
+    "deleteConfirm": "Delete",
+    "keepAsNew": "Keep my text as a new note",
+    "keptConflict": "Your unsaved text is kept in the box. The latest saved version is shown below; saving replaces it.",
+    "keptDeleted": "This note was deleted in another window. Your text is kept in the box; save it to create the note again.",
+    "latestLabel": "Latest saved version",
+    "discardKept": "Discard my text"
+  },
+  "validation": {
+    "required": "Write something before saving.",
+    "tooLong": "A note can have at most {max} characters.",
+    "invalid": "The note contains characters that cannot be saved."
+  },
+  "dashboard": {
+    "upcomingTitle": "Upcoming tests",
+    "loadingUpcoming": "Loading upcoming tests…",
+    "upcomingEmptyTitle": "No upcoming tests",
+    "upcomingEmptyDescription": "Tests that are open now or open within the next 14 days in your classes appear here.",
+    "mistakesTitle": "My mistakes",
+    "openMistakes": "Open My mistakes",
+    "bookmarksTitle": "Recent bookmarks",
+    "allBookmarks": "All bookmarks",
+    "notesTitle": "Recent notes",
+    "allNotes": "All notes"
+  },
+  "errors": {
+    "student_tools_bookmark_limit_reached": "You have reached the limit of 1,000 bookmarks. Remove some before adding more.",
+    "student_tools_note_not_found": "This note no longer exists.",
+    "student_tools_note_version_conflict": "This note was changed in another window. Load the latest version, then save again.",
+    "student_tools_note_limit_reached": "You have reached the limit of 1,000 notes. Delete some before adding more.",
+    "content_item_not_found": "This lesson is not available.",
+    "assessment_quiz_not_found": "This practice quiz is not available.",
+    "assessment_test_not_found": "This test is not available."
+  }
+}

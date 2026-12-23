@@ -925,4 +925,31 @@
   <data name="assessment.revision.questions_changed.detail" xml:space="preserve">
     <value>A question changed while the revision was starting. Try again.</value>
   </data>
+  <data name="validation.student_tools.note.invalid" xml:space="preserve">
+    <value>The note must have 1 to 5,000 characters of text.</value>
+  </data>
+  <data name="student_tools.bookmark.limit_reached.title" xml:space="preserve">
+    <value>Bookmark limit reached</value>
+  </data>
+  <data name="student_tools.bookmark.limit_reached.detail" xml:space="preserve">
+    <value>You have reached the limit of 1,000 bookmarks. Remove some before adding more.</value>
+  </data>
+  <data name="student_tools.note.not_found.title" xml:space="preserve">
+    <value>Note not found</value>
+  </data>
+  <data name="student_tools.note.not_found.detail" xml:space="preserve">
+    <value>The note was not found.</value>
+  </data>
+  <data name="student_tools.note.version_conflict.title" xml:space="preserve">
+    <value>Note changed</value>
+  </data>
+  <data name="student_tools.note.version_conflict.detail" xml:space="preserve">
+    <value>The note was changed in another window. Reload it and try again.</value>
+  </data>
+  <data name="student_tools.note.limit_reached.title" xml:space="preserve">
+    <value>Note limit reached</value>
+  </data>
+  <data name="student_tools.note.limit_reached.detail" xml:space="preserve">
+    <value>You have reached the limit of 1,000 notes. Delete some before adding more.</value>
+  </data>
 </root>

@@ -79,6 +79,14 @@ public interface ITestReadQueries
     Task<(IReadOnlyList<TestRow> Items, int TotalCount)> ListAsync(
         ContentAnchorKind anchorKind, Guid anchorId, bool publishedOnly, int page, int pageSize, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// L9a: the Published tests of the given classes whose window is open at <paramref name="now"/> or opens by
+    /// <paramref name="until"/> (<c>opens_at &lt;= until AND closes_at &gt; now</c>), by opening time. Unpaged (a bounded
+    /// window); the caller checks each anchor's visibility, then pages.
+    /// </summary>
+    Task<IReadOnlyList<TestRow>> ListUpcomingAsync(
+        IReadOnlyCollection<Guid> classIds, DateTimeOffset now, DateTimeOffset until, CancellationToken cancellationToken = default);
+
     /// <summary>For each item: its class, type and status, its current published version, difficulty, titles and reservation.</summary>
     Task<IReadOnlyDictionary<Guid, TestItemInfo>> GetItemsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default);
 

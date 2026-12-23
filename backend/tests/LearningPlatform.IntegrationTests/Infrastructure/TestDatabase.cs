@@ -34,11 +34,13 @@ public sealed class TestDatabase(string connectionString)
         return rows;
     }
 
-    public void Execute(string sql)
+    /// <param name="sql">The statements to run.</param>
+    /// <param name="commandTimeoutSeconds">The command timeout (Npgsql's default 30 s); bulk seeding passes more.</param>
+    public void Execute(string sql, int commandTimeoutSeconds = 30)
     {
         using var connection = new NpgsqlConnection(connectionString);
         connection.Open();
-        using var command = new NpgsqlCommand(sql, connection);
+        using var command = new NpgsqlCommand(sql, connection) { CommandTimeout = commandTimeoutSeconds };
         command.ExecuteNonQuery();
     }
 

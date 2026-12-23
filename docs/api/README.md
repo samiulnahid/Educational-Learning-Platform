@@ -315,6 +315,7 @@ else `403 content.subscription_required`. Until milestone D every non-preview te
 | Method | Path | Response | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/me/tests?anchorKind=&anchorId=&page=&pageSize=` | `PagedResponse<StudentTestResponse>` | Published tests of one visible anchor: `access`, `state` (`Upcoming`/`Open`/`Closed`), window, `attemptsUsed`, `inProgressAttemptId`, `resultsReleased`, `lastResult` (only once released) |
+| GET | `/api/v1/me/tests/upcoming?page=&pageSize=` | `PagedResponse<StudentTestResponse>` | L9a: the tests of **every** approved class that the anchor list above would show (Published, anchor visible now) and that are open now or open within the next 14 days, by opening time (then id). Same response, `access` (`Locked` without an entitlement unless a free preview) and results rule; never a question. See "Student tools (L9a)" |
 | POST | `/api/v1/me/tests/{testId}/attempts` | `StudentTestAttemptResponse` | Starts an attempt (`422 .not_open`, `.closed`, `.attempt_limit_reached`; `409 .questions_changed` when a pinned version is no longer the published one), or answers the one in progress |
 | GET | `/api/v1/me/test-attempts/{attemptId}` | `StudentTestAttemptResponse` | The Student's own attempt; past its deadline it is first finished as `Expired` with its saved answers. In progress: stems, options and own selections. Finished before release: no questions and no score |
 | PUT | `/api/v1/me/test-attempts/{attemptId}/answers/{position}` | `StudentTestAttemptResponse` | Saves (replaces) one selection (`optionIds`; empty clears). At or after the deadline: `409 assessment.test_attempt.finished` |
@@ -463,6 +464,49 @@ starting; try again). Validation (`400 validation.failed`): `classId` missing or
 Authentication and authorization error codes: `auth.unauthenticated` (401), `auth.forbidden` (403, wrong role or missing permission), `auth.invalid_credentials` (401), `auth.session_invalid` (401), `auth.refresh_in_progress` (409), `auth.csrf_invalid` (403), `auth.origin_invalid` (403), `rate_limit.exceeded` (429), `server.unavailable` (503, sessions cannot be checked).
 
 Account-token and invitation error codes (S1.4): `auth.token_invalid` (400, every unusable reset or invitation link: unknown, expired, used, superseded, other purpose, or an account that can no longer use it), `auth.email_unavailable` (503, email delivery is not configured; returned for every request), `identity.account.email_taken` (409), `identity.invitation.type_forbidden` (403), `identity.invitation.not_found` (404). Sessions and password (S1.6): `auth.session_not_found` (404), `auth.password_incorrect` (400; the same answer for a wrong password and a locked-out account). User management (S1.5): `identity.user.not_found` (404), `identity.user.self_change_forbidden` (422), `identity.user.last_superadmin` (422), `identity.user.superadmin_protected` (422), `identity.user.unblock_forbidden` (403). A password rejected by the policy is `400 validation.failed` with the message on `newPassword` / `password`. Full behavior: [security-zone.md §5.8](../modules/security-zone.md#58-as-implemented-in-s14cs14e-account-tokens-email-password-reset-invitations).
+
+### Student tools: bookmarks and notes (L9a)
+
+Owner decisions of 2026-12-22 (`docs/modules/student-tools.md`). `StudentOnly` (staff `403`, anonymous `401`), always
+`Cache-Control: no-store` (successes and errors). The Student is the session's user; every request covers only the
+Student's **current** approved classes, resolved on every request. A bookmark or note never grants anything: opening its
+target keeps every access check of the target's own page.
+
+- **Targets and states:** a bookmark targets a lesson (`lessons`: a TextNote or Video item), a practice quiz (`quizzes`)
+  or a test (`tests`); a note targets a lesson. A target's `state` now: `Available`, `Locked` (visible, needs a
+  subscription for its class; a video lesson is never a free preview) or `Unavailable` (withdrawn, archived, unpublished,
+  below a hidden anchor, or outside the approved classes). An `Unavailable` target keeps its bookmark or note, but its
+  `title`, `language`, `isFallback`, `subjectId` and `lessonKind` are `null`.
+- **Writes need the target visible in an approved class now** (a Locked one too); otherwise the target page's own
+  not-found error: `404 content.item.not_found`, `assessment.quiz.not_found` or `assessment.test.not_found`.
+- **Limits:** at most 1,000 bookmarks and 1,000 notes per Student, held under concurrency (a per-Student lock, checked
+  again by the database): `422 student_tools.bookmark.limit_reached` / `student_tools.note.limit_reached`.
+- **Notes:** plain text (never rendered as Markdown or HTML), trimmed and NFC-normalized, 1–5,000 characters (UTF-16
+  code units), no NUL, no unpaired surrogate; one note per Student and lesson; optimistic concurrency by `version`
+  (1 on creation, +1 on every change). The text is never written to logs, audit records or error responses
+  (validation errors name the field only). There is no staff endpoint.
+
+| Method | Path | Auth | Response | Purpose |
+|---|---|---|---|---|
+| GET | `/api/v1/me/bookmarks?classId=&kind=&page=&pageSize=` | `StudentOnly` | `PagedResponse<StudentBookmarkResponse>` | The Student's bookmarks, newest first (fixed order). `classId` optional (an approved class, else `404 academic.class.not_found`); `kind` optional, exactly `Lesson`, `Quiz` or `Test`. Without `classId` the list holds **every** bookmark the Student owns: one whose class is no longer approved is a bare placeholder (`state` `Unavailable`; `targetId`, `classId`, `grade` and every content field `null`; the target is never read), so it can be removed by id |
+| GET | `/api/v1/me/bookmarks/{kind}/{targetId}` | `StudentOnly` | `StudentBookmarkStatusResponse` | `{ bookmarked, bookmarkId, createdAt }` (`kind` is `lessons`, `quizzes` or `tests`; another segment is `404`) |
+| PUT | `/api/v1/me/bookmarks/{kind}/{targetId}` | `StudentOnly`, CSRF | `StudentBookmarkResponse` (200) | Adds the bookmark, or answers the existing one (idempotent, also at the limit). No body |
+| DELETE | `/api/v1/me/bookmarks/{kind}/{targetId}` | `StudentOnly`, CSRF | `204` | Removes it; nothing to remove is `204` too; a bookmark of a class no longer approved is the target's `404` (kept) |
+| DELETE | `/api/v1/me/bookmarks/{bookmarkId}` | `StudentOnly`, CSRF | `204` (`no-store`) | Removes the Student's **own** bookmark by its id, whatever its class or target state (the cleanup of placeholders). Deletes only `WHERE id AND student_id` from the session; never reads the target or the class; always `204`, so another Student's id or an unknown id reveals nothing and changes nothing |
+| GET | `/api/v1/me/notes?classId=&page=&pageSize=` | `StudentOnly` | `PagedResponse<StudentNoteResponse>` | The Student's notes, last changed first. `classId` optional (an approved class, else `404 academic.class.not_found`). Without `classId` the list holds **every** note the Student owns: one whose class is no longer approved is a bare placeholder (`lessonState` `Unavailable`; `itemId`, `classId`, `grade`, `body`, `version` and every lesson field `null`; the lesson is never read), so it can be deleted by id |
+| GET | `/api/v1/me/notes/{itemId}` | `StudentOnly` | `StudentNoteResponse` (200) or `204` | The note on the lesson; `204` (no body) when there is none the Student may read (none, or its class is no longer approved). Only the Student's own notes are consulted, so the answer says nothing about the lesson; a `204` keeps lesson pages free of failed-request errors |
+| PUT | `/api/v1/me/notes/{itemId}` | `StudentOnly`, CSRF (64 KB body) | `StudentNoteResponse` (200) | Body `SaveStudentNoteRequest` `{ "body", "version" }` (no other fields). `version` null creates (`409 student_tools.note.version_conflict` if one exists); otherwise the version last read (`409` when stale, `404 student_tools.note.not_found` when deleted) |
+| DELETE | `/api/v1/me/notes/{itemId}` | `StudentOnly`, CSRF | `204` | Deletes the note permanently (`404 student_tools.note.not_found` when none, or when its class is no longer approved) |
+| DELETE | `/api/v1/me/notes/by-id/{noteId}` | `StudentOnly`, CSRF | `204` (`no-store`) | Deletes the Student's **own** note by its id, permanently, whatever its class or lesson state (the cleanup of placeholders and of notes on withdrawn lessons). Deletes only `WHERE id AND student_id` from the session; never reads the lesson or the class; always `204`, so another Student's id or an unknown id reveals nothing and changes nothing. Reading and changing a note keep their approved-class rules |
+
+A bookmark has `id`, `kind`, `targetId`, `classId`, `grade`, `state`, `title`, `language`, `isFallback`, `subjectId`
+(the target's subject; `null` on a class-level target), `lessonKind` (lessons: `Video` or the TextNote kind) and
+`createdAt`. A note has `id`, `itemId`, `classId`, `grade`, `body`, `version`, `createdAt`, `updatedAt`, `lessonState`,
+`lessonTitle`, `language`, `isFallback` and `subjectId`. Validation (`400 validation.failed`): `classId` empty, `kind`
+not exact, `page` outside 1–100,000, `pageSize` outside 1–100, an empty or too long note, `version` below 1, unknown
+body fields. A bookmark's `targetId`, `classId` and `grade`, and a note's `itemId`, `classId`, `grade`, `body` and `version`, are
+nullable only for the list placeholders described above. The note
+validation message (`errors.body`) is localized in Bangla and English (resource `validation.student_tools.note.invalid`).
 
 ### Password reset and invitation bodies (S1.4)
 

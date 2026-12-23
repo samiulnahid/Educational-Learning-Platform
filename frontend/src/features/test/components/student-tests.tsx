@@ -58,6 +58,7 @@ import type { Locale } from "@/i18n/locales";
 import { Link } from "@/i18n/link";
 import { localizeHref } from "@/i18n/paths";
 import { apiClient } from "@/lib/api/client";
+import { BookmarkToggle } from "@/features/student-tools/components/bookmark-toggle";
 
 /**
  * Student timed tests (L6.1): the published tests of an academic item, opened on demand, with their window in the
@@ -168,7 +169,8 @@ function TestList({
 
 const STATE_VARIANT = { Upcoming: "outline", Open: "success", Closed: "secondary" } as const;
 
-function TestEntry({ test }: { test: StudentTest }) {
+/** One test of a Student list (an anchor's tests, or the dashboard's upcoming tests, L9a). */
+export function TestEntry({ test }: { test: StudentTest }) {
   const t = useTranslations("test.student");
   const tApi = useTranslations("common.apiErrors");
   const tTest = useTranslations("test");
@@ -212,6 +214,7 @@ function TestEntry({ test }: { test: StudentTest }) {
           {t(`access.${test.access}`)}
         </Badge>
         <FallbackNote text={test} inline />
+        <BookmarkToggle kind="Test" targetId={test.id} name={test.title} />
       </div>
       {test.description ? (
         <p lang={test.language} className="text-muted-foreground">

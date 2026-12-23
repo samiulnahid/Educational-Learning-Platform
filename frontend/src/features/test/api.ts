@@ -41,6 +41,7 @@ export const TEST_PATHS = {
   candidates: "/api/v1/tests/question-candidates",
   reservation: "/api/v1/tests/question-reservations/{itemId}",
   myTests: "/api/v1/me/tests",
+  myUpcomingTests: "/api/v1/me/tests/upcoming",
   startAttempt: "/api/v1/me/tests/{testId}/attempts",
   attempt: "/api/v1/me/test-attempts/{attemptId}",
   answer: "/api/v1/me/test-attempts/{attemptId}/answers/{position}",
@@ -55,6 +56,8 @@ export const TEST_PATHS = {
 } as const satisfies Record<string, keyof paths>;
 
 export const TEST_PAGE_SIZE = 20;
+/** L9a: the dashboard shows at most five upcoming tests. */
+export const UPCOMING_DASHBOARD_SIZE = 5;
 
 /** The test error codes the interface explains itself (`test.errors.<code with "_">`). */
 export const TEST_ERROR_CODES = [
@@ -230,6 +233,25 @@ export async function listMyTests(
   return parseStudentTestPage(
     await client.get<unknown>(TEST_PATHS.myTests, {
       query: { anchorKind, anchorId, page, pageSize: TEST_PAGE_SIZE },
+      ...options,
+    }),
+  );
+}
+
+/**
+ * L9a: the tests of every approved class that are open now or open within the next 14 days, by opening time (the API
+ * decides the window and every rule of the anchor list: Published, visible anchor, Locked without a subscription unless
+ * a free preview; never a question, results only once released).
+ */
+export async function listMyUpcomingTests(
+  client: Pick<ApiClient, "get">,
+  page: number,
+  pageSize: number,
+  options?: Signal,
+): Promise<StudentTestPage> {
+  return parseStudentTestPage(
+    await client.get<unknown>(TEST_PATHS.myUpcomingTests, {
+      query: { page, pageSize },
       ...options,
     }),
   );
