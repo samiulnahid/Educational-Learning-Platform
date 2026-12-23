@@ -73,7 +73,7 @@ public sealed class GlobalExceptionHandler(
     {
         var errors = exception.Errors
             .GroupBy(e => JsonNamingPolicy.CamelCase.ConvertName(e.PropertyName))
-            .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).Distinct().ToArray());
+            .ToDictionary(g => g.Key, g => g.Select(LocalizedMessage).Distinct().ToArray());
 
         var problem = new ValidationProblemDetails(errors)
         {
@@ -83,5 +83,24 @@ public sealed class GlobalExceptionHandler(
         };
         problem.Extensions[ProblemDetailsEnricher.CodeKey] = ErrorCodes.ValidationFailed;
         return problem;
+    }
+
+    /// <summary>
+    /// A rule's message: the localized resource <c>validation.&lt;error code&gt;</c> when the rule has a custom code with
+    /// such a resource (L9a's note text), else FluentValidation's own message (already in the request's language for its
+    /// built-in rules).
+    /// </summary>
+    private string LocalizedMessage(FluentValidation.Results.ValidationFailure failure)
+    {
+        if (!string.IsNullOrEmpty(failure.ErrorCode))
+        {
+            var text = localizer[$"validation.{failure.ErrorCode}"];
+            if (!text.ResourceNotFound)
+            {
+                return text.Value;
+            }
+        }
+
+        return failure.ErrorMessage;
     }
 }

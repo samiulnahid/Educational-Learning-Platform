@@ -36,6 +36,12 @@ internal static class AdvisoryLocks
     /// </summary>
     public const string TestStartScope = "assessment.test_attempts.start";
 
+    /// <summary>
+    /// L9a: the scope of the Student-tools locks (one per Student: their bookmark and note writes serialize, so the
+    /// per-Student limits hold under concurrency; the database triggers take the same lock).
+    /// </summary>
+    public const string StudentToolsScope = "student_tools.student";
+
     /// <summary>Waits for, then holds until the transaction ends, the lock of <paramref name="roleId"/>.</summary>
     public static Task LockRoleAsync(AppDbContext db, Guid roleId, CancellationToken cancellationToken) =>
         LockAsync(db, RoleScope, roleId, cancellationToken);
@@ -43,6 +49,10 @@ internal static class AdvisoryLocks
     /// <summary>Waits for, then holds until the transaction ends, the lock of <paramref name="classId"/>.</summary>
     public static Task LockClassAsync(AppDbContext db, Guid classId, CancellationToken cancellationToken) =>
         LockAsync(db, ClassScope, classId, cancellationToken);
+
+    /// <summary>Waits for, then holds until the transaction ends, the Student-tools lock of <paramref name="studentId"/>.</summary>
+    public static Task LockStudentToolsAsync(AppDbContext db, Guid studentId, CancellationToken cancellationToken) =>
+        LockAsync(db, StudentToolsScope, studentId, cancellationToken);
 
     /// <summary>Waits for, then holds until the transaction ends, the start lock of <paramref name="studentId"/> on <paramref name="testId"/>.</summary>
     public static async Task LockTestStartAsync(AppDbContext db, Guid testId, Guid studentId, CancellationToken cancellationToken)

@@ -274,7 +274,14 @@ test.describe("quizzes (Student)", () => {
       await expect(entries).toHaveCount(2);
       await expect(entries.first()).toHaveAttribute("data-access", "Preview");
       await expect(entries.nth(1)).toHaveAttribute("data-access", "Locked");
-      await expect(entries.nth(1).getByRole("button")).toHaveCount(0);
+      // Only the L9a bookmark toggle: no start or resume action.
+      await expect(entries.nth(1).getByRole("button")).toHaveCount(1);
+      await expect(entries.nth(1).getByTestId("bookmark-toggle").getByRole("button")).toHaveCount(
+        1,
+      );
+      for (const action of [text.start, text.resume]) {
+        await expect(entries.nth(1).getByRole("button", { name: action })).toHaveCount(0);
+      }
       await expect(page.getByText(text.lockedNote)).toBeVisible();
 
       await entries.first().getByRole("button", { name: text.start }).click();

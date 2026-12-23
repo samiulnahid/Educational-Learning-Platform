@@ -1,3 +1,5 @@
+using LearningPlatform.Domain.Academic;
+using LearningPlatform.Domain.Identity;
 using LearningPlatform.Infrastructure.Persistence;
 using LearningPlatform.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +45,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
     private const string VideosMigration = "20261218124144_Content_Videos";
     private const string VideoStatusSyncMigration = "20261219104252_Content_VideoStatusSync";
     private const string RevisionMigration = "20261220130718_Assessment_Revision";
+    private const string StudentToolsMigration = "20261222004144_StudentTools_BookmarksNotes";
 
     private const string HasPasswordIsGenerated =
         "SELECT 1 FROM pg_attribute WHERE attrelid = 'identity.users'::regclass AND attname = 'has_password' AND attgenerated = 's' AND attnotnull";
@@ -58,7 +61,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE platform.settings SET value = '\"en\"' WHERE key = 'localization.default_language'");
         var s1Migrations = (await db.Database.GetAppliedMigrationsAsync()).Skip(1).ToList();
-        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration, TestsMigration, CqQuestionsMigration, CqGradingMigration, LessonStructureMigration, VideosMigration, VideoStatusSyncMigration, RevisionMigration], s1Migrations);
+        Assert.Equal([IdentityInitialMigration, SessionStampMigration, RolePermissionsMigration, TwoFactorMigration, AcademicInitialMigration, PermissionEligibilityMigration, StudentDeclaredClassMigration, ClassAccessMigration, ContentInitialMigration, NotificationInitialMigration, NotificationDispatchMigration, HasPasswordMigration, ContentAssetsMigration, ContentAssetObjectsMigration, ContentPreviewMigration, QuestionBankMigration, TestsMigration, CqQuestionsMigration, CqGradingMigration, LessonStructureMigration, VideosMigration, VideoStatusSyncMigration, RevisionMigration, StudentToolsMigration], s1Migrations);
 
         await migrator.MigrateAsync(F4Migration);
 
@@ -107,7 +110,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         await ExecuteAsync(target, script);
         await ExecuteAsync(target, script);
 
-        Assert.Equal(["24"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
+        Assert.Equal(["25"], await ListAsync("SELECT count(*)::text FROM public.__ef_migrations_history", target));
         Assert.True(await ExistsAsync(HasPasswordIsGenerated, target));
         Assert.True(await ExistsAsync(
             "SELECT 1 FROM information_schema.columns WHERE table_schema = 'notification' AND table_name = 'outbox_messages' AND column_name = 'claim_id' AND is_nullable = 'YES'",
@@ -127,6 +130,7 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.Equal(["12"], await ListAsync("SELECT count(*)::text FROM identity.permission_role_eligibility", target));
         Assert.Equal(["16"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'content'", target)); // L3.1: + videos, version_videos; L3.2a B2: + video_status_checks
         Assert.Equal(["16"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'assessment'", target));
+        Assert.Equal(["2"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'student_tools'", target)); // L9a: bookmarks, notes
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_trigger WHERE tgname = 'trg_versions_consistency' AND tgdeferrable AND tginitdeferred", target));
         Assert.Equal(["11"], await ListAsync("SELECT count(*)::text FROM information_schema.tables WHERE table_schema = 'academic'", target));
         Assert.Equal(["8|1"], await ListAsync("SELECT (SELECT count(*) FROM academic.classes) || '|' || (SELECT count(*) FROM academic.curriculum_editions)", target));
@@ -317,6 +321,49 @@ public sealed class MigrationSafetyTests(MigrationSafetyApiFactory factory) : IC
         Assert.False(await ExistsAsync(anyTable));
         Assert.False(await ExistsAsync(functions));
         Assert.True(await ExistsAsync("SELECT 1 FROM pg_proc WHERE proname = 'attempt_questions_before_insert'"));
+
+        await migrator.MigrateAsync();
+
+        Assert.True(await ExistsAsync(tables));
+        Assert.True(await ExistsAsync(functions));
+    }
+
+    [Fact]
+    public async Task StudentTools_RefusesRollbackWithStudentData_RollsBackWithoutItsSchema_AndCanBeReapplied()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var migrator = scope.ServiceProvider.GetRequiredService<AppDbContext>().GetService<IMigrator>();
+        const string schema = "SELECT 1 FROM pg_namespace WHERE nspname = 'student_tools'";
+        const string tables =
+            "SELECT 1 WHERE to_regclass('student_tools.bookmarks') IS NOT NULL AND to_regclass('student_tools.notes') IS NOT NULL";
+        const string functions = "SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'student_tools'";
+
+        // A Student's bookmark of a class-wide lesson: the rollback is refused and changes nothing.
+        var author = await TestAccounts.CreateAsync(factory);
+        var student = await TestAccounts.CreateAsync(factory, SystemRoles.Student);
+        var classId = AcademicReferenceData.ClassId(9);
+        var itemId = Guid.NewGuid();
+        await ExecuteAsync(factory.PostgresConnectionString, $"""
+            BEGIN;
+            INSERT INTO content.items (id, class_id, anchor_kind, subject_id, chapter_id, topic_id, subtopic_id, content_type, status, created_by, created_at)
+            VALUES ('{itemId}', '{classId}', 'Class', NULL, NULL, NULL, NULL, 'TextNote', 'Active', '{author.Id}', now());
+            INSERT INTO content.versions (id, item_id, number, state, author_id, source_version_id, created_at)
+            VALUES ('{Guid.NewGuid()}', '{itemId}', 1, 'Draft', '{author.Id}', NULL, now());
+            INSERT INTO student_tools.bookmarks (id, student_id, target_kind, content_item_id, class_id, created_at)
+            VALUES ('{Guid.NewGuid()}', '{student.Id}', 'Lesson', '{itemId}', '{classId}', now());
+            COMMIT;
+            """);
+        var refused = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync(RevisionMigration));
+        Assert.Contains("cannot be rolled back", refused.MessageText, StringComparison.Ordinal);
+        Assert.True(await ExistsAsync(tables));
+        Assert.True(await ExistsAsync(functions));
+
+        await ExecuteAsync(factory.PostgresConnectionString, "DELETE FROM student_tools.bookmarks");
+        await migrator.MigrateAsync(RevisionMigration);
+
+        Assert.False(await ExistsAsync(schema));
+        Assert.False(await ExistsAsync(functions));
+        Assert.True(await ExistsAsync("SELECT 1 WHERE to_regclass('assessment.revision_attempts') IS NOT NULL"));
 
         await migrator.MigrateAsync();
 

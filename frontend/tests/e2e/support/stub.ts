@@ -503,3 +503,59 @@ export const closeTestWindow = (world: string, testId: string) =>
     "POST",
     `/worlds/${encodeURIComponent(world)}/tests/${encodeURIComponent(testId)}/close`,
   );
+
+/** L9a: a bookmark or note target with its state now (seeded, like direct SQL; the real rules are integration-tested). */
+export type SeededToolTarget = {
+  kind: "Lesson" | "Quiz" | "Test";
+  id: string;
+  classId: string;
+  state: "Available" | "Locked" | "Unavailable";
+  title: string;
+  language?: string;
+  isFallback?: boolean;
+  subjectId?: string | null;
+  lessonKind?: string;
+};
+
+/**
+ * L9a: a world's bookmark and note targets and, for a Student (`userId`), their bookmarks, notes and upcoming tests
+ * (StudentTestResponse objects). `extraBookmarks` counts as bookmarks every Student of the world already holds (to
+ * reach the 1,000 limit).
+ */
+export const seedStudentTools = (
+  world: string,
+  spec: {
+    targets?: SeededToolTarget[];
+    bookmarks?: { kind: SeededToolTarget["kind"]; targetId: string; createdAt?: string }[];
+    notes?: { itemId: string; body: string; version?: number; updatedAt?: string }[];
+    upcoming?: Record<string, unknown>[];
+    extraBookmarks?: number;
+  },
+  userId?: string,
+) =>
+  call<void>(
+    "POST",
+    `/worlds/${encodeURIComponent(world)}/student-tools${userId ? `/${encodeURIComponent(userId)}` : ""}`,
+    spec,
+  );
+
+/** L9a: the Student's note changed in another window (its version steps on). */
+export const changeNoteElsewhere = (world: string, userId: string, itemId: string, body: string) =>
+  call<void>(
+    "POST",
+    `/worlds/${encodeURIComponent(world)}/student-tools-note/${encodeURIComponent(userId)}`,
+    { itemId, body },
+  );
+
+/** L9a: a target's state now (withdrawn or hidden: Unavailable). */
+export const setToolTargetState = (
+  world: string,
+  kind: SeededToolTarget["kind"],
+  id: string,
+  state: SeededToolTarget["state"],
+) =>
+  call<void>("POST", `/worlds/${encodeURIComponent(world)}/student-tools-state`, {
+    kind,
+    id,
+    state,
+  });

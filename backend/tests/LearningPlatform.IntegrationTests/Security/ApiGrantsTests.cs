@@ -1,6 +1,7 @@
 using System.Net;
 using LearningPlatform.Application.Identity;
 using LearningPlatform.Domain.Academic;
+using LearningPlatform.Domain.Identity;
 using LearningPlatform.Infrastructure.Persistence;
 using LearningPlatform.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -45,7 +46,7 @@ public class LeastPrivilegeApiFactory : ContainersApiFactory
 /// M1, the API's least-privilege database grants (PROPOSED / NOT APPROVED FOR DEPLOYMENT;
 /// database/scripts/roles/grant-m1-api.PROPOSED.sql), against a real database whose API host connects as <c>lp_api</c>:
 /// <list type="bullet">
-/// <item>the exact privilege inventory (column level, twenty-two table-level DELETEs, seven schemas, CONNECT) and nothing else: no
+/// <item>the exact privilege inventory (column level, twenty-four table-level DELETEs, eight schemas, CONNECT) and nothing else: no
 /// sequence, function, default, Hangfire, migration-history, user_claims or user_logins privilege, no grant option;</item>
 /// <item>the non-obvious requirements, measured: xmin as a column privilege, identity-column inserts without a sequence
 /// privilege, INSERT ... ON CONFLICT's conflict-key and WHERE columns, generated-column read-back, the content triggers
@@ -219,18 +220,23 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         ("assessment.revision_attempt_questions", "SELECT", "attempt_id position item_id version_id option_order selected_option_ids is_correct"),
         ("assessment.revision_attempt_questions", "INSERT", "attempt_id position item_id version_id option_order"),
         ("assessment.revision_attempt_questions", "UPDATE", "selected_option_ids is_correct"),
+        ("student_tools.bookmarks", "SELECT", "id student_id target_kind content_item_id quiz_id test_id class_id created_at"),
+        ("student_tools.bookmarks", "INSERT", "id student_id target_kind content_item_id quiz_id test_id class_id created_at"),
+        ("student_tools.notes", "SELECT", "id student_id content_item_id class_id body version created_at updated_at"),
+        ("student_tools.notes", "INSERT", "id student_id content_item_id class_id body version created_at updated_at"),
+        ("student_tools.notes", "UPDATE", "body version updated_at"),
         ("notification.outbox_messages", "SELECT", "recipient_user_id kind status created_at"),
         ("notification.outbox_messages", "INSERT", "id kind recipient_user_id protected_payload status created_at expires_at status_changed_at next_attempt_at attempts lease_until claim_id"),
         ("notification.outbox_messages", "UPDATE", "status protected_payload lease_until claim_id status_changed_at"),
     ];
 
-    /// <summary>The twenty-two tables whose rows the API really deletes (the only table-level privileges).</summary>
+    /// <summary>The twenty-four tables whose rows the API really deletes (the only table-level privileges).</summary>
     private static readonly string[] DeleteTables =
     [
         "assessment.quiz_rules", "assessment.quiz_translations", "assessment.test_questions", "assessment.test_translations", "content.question_explanations", "content.question_option_translations",
         "content.question_options", "content.cq_parts", "content.cq_part_prompts", "content.cq_part_answers", "academic.chapter_translations", "academic.subject_groups", "academic.subject_translations", "academic.subtopic_translations",
         "academic.topic_translations", "content.text_note_translations", "content.version_assets", "content.version_videos", "identity.recovery_codes", "identity.role_permissions",
-        "identity.user_class_access", "identity.user_tokens",
+        "identity.user_class_access", "identity.user_tokens", "student_tools.bookmarks", "student_tools.notes",
     ];
 
     private const string UserColumns = "access_failed_count concurrency_stamp created_at created_by deleted_at deleted_by email "
@@ -305,7 +311,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         Assert.Equal(
             DeleteTables.Select(table => $"rel {table} r DELETE")
                 .Concat(["db CONNECT", "schema academic USAGE", "schema assessment USAGE", "schema audit USAGE", "schema content USAGE",
-                         "schema identity USAGE", "schema notification USAGE", "schema platform USAGE"])
+                         "schema identity USAGE", "schema notification USAGE", "schema platform USAGE", "schema student_tools USAGE"])
                 .Concat(ApiFunctionPrivileges.Select(function => $"fn {function}"))
                 .Order(StringComparer.Ordinal),
             _db.Column(LpApiOtherPrivileges).Order(StringComparer.Ordinal));
@@ -324,7 +330,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
     [Fact]
     public void Inventory_EveryDeleteTableIsReallyDeletedFrom_AndNoOtherTableCanBe()
     {
-        Assert.Equal(22, DeleteTables.Length);
+        Assert.Equal(24, DeleteTables.Length);
         foreach (var table in GrantedTables())
         {
             var expected = DeleteTables.Contains(table) ? "True" : "False";
@@ -586,7 +592,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "translation creation update", "UPDATE academic.chapter_translations SET created_at = created_at, created_by = created_by" },
         { "version author update", "UPDATE content.versions SET author_id = author_id" },
         { "class access role update", "UPDATE identity.user_class_access SET role_id = role_id" },
-        // Deletes outside the twenty-two tables.
+        // Deletes outside the twenty-four tables.
         { "user delete", "DELETE FROM identity.users" },
         { "session delete", "DELETE FROM identity.sessions" },
         { "refresh token delete", "DELETE FROM identity.refresh_tokens" },
@@ -608,6 +614,12 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "test answer delete", "DELETE FROM assessment.test_attempt_answers" },
         { "revision attempt delete", "DELETE FROM assessment.revision_attempts" },
         { "revision question delete", "DELETE FROM assessment.revision_attempt_questions" },
+        // L9a: a bookmark never changes; a note changes only its text, version and time.
+        { "bookmark update", "UPDATE student_tools.bookmarks SET created_at = created_at" },
+        { "note owner update", "UPDATE student_tools.notes SET student_id = student_id" },
+        { "note lesson update", "UPDATE student_tools.notes SET content_item_id = content_item_id, class_id = class_id" },
+        { "truncate notes", "TRUNCATE student_tools.notes" },
+        { "truncate bookmarks", "TRUNCATE student_tools.bookmarks" },
         { "outbox delete", "DELETE FROM notification.outbox_messages" },
         { "settings delete", "DELETE FROM platform.settings" },
         { "key ring delete", "DELETE FROM platform.data_protection_keys" },
@@ -661,7 +673,7 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         Assert.Null(AsApiConnection("CREATE TEMP TABLE m1_temp_probe (id int)"));
     }
 
-    // ------------------------------------------------------------------ DELETE: each of the twenty-two grants is necessary
+    // ------------------------------------------------------------------ DELETE: each of the twenty-four grants is necessary
 
     public static TheoryData<string, string> DeleteStatements => new()
     {
@@ -688,11 +700,13 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         { "identity.role_permissions", $"DELETE FROM identity.role_permissions WHERE role_id = '{Guid.NewGuid()}' AND permission_id = '{Guid.NewGuid()}'" },
         { "identity.recovery_codes", $"DELETE FROM identity.recovery_codes WHERE user_id = '{Guid.NewGuid()}'" },
         { "identity.user_tokens", $"DELETE FROM identity.user_tokens WHERE user_id = '{Guid.NewGuid()}' AND login_provider = '[AspNetUserStore]' AND name = 'AuthenticatorKey'" },
+        { "student_tools.bookmarks", $"DELETE FROM student_tools.bookmarks WHERE student_id = '{Guid.NewGuid()}' AND content_item_id = '{Guid.NewGuid()}'" },
+        { "student_tools.notes", $"DELETE FROM student_tools.notes WHERE student_id = '{Guid.NewGuid()}' AND content_item_id = '{Guid.NewGuid()}'" },
     };
 
     [Theory]
     [MemberData(nameof(DeleteStatements))]
-    public void Delete_EachOfTheTwentyTwoGrantsIsNecessary(string table, string sql)
+    public void Delete_EachOfTheTwentyFourGrantsIsNecessary(string table, string sql)
     {
         Assert.Null(AsApi(sql));
         Assert.Equal("42501", AsApi(sql, revoke: $"REVOKE DELETE ON {table} FROM lp_api"));
@@ -741,6 +755,47 @@ public sealed class ApiGrantsTests(LeastPrivilegeApiFactory factory) : IClassFix
         // The triggers still enforce their rules for lp_api: an item's class is its anchor's class; nothing is deleted.
         Assert.Equal("23514", AsApi(item.Replace($"'{Class6}', 'Subject'", $"'{Class9}', 'Subject'", StringComparison.Ordinal), setup: subject));
         Assert.Equal("42501", AsApi($"DELETE FROM content.items WHERE id = '{itemId}'", setup: subject + item));
+    }
+
+    [Fact]
+    public async Task StudentToolsTriggers_RunAsLpApi_WithTheirReadsAndLock()
+    {
+        var author = await TestAccounts.CreateAsync(factory);
+        var student = await TestAccounts.CreateAsync(factory, SystemRoles.Student);
+        var itemId = Guid.NewGuid();
+        var bookmarkId = Guid.NewGuid();
+        var noteId = Guid.NewGuid();
+        var lesson = NewSubjectSql(out var subjectId) + $"""
+            INSERT INTO content.items (id, class_id, anchor_kind, subject_id, chapter_id, topic_id, subtopic_id, content_type, status, created_by, created_at)
+            VALUES ('{itemId}', '{Class6}', 'Subject', '{subjectId}', NULL, NULL, NULL, 'TextNote', 'Active', '{author.Id}', now());
+            """;
+
+        // The statements of BookmarkRepository and NoteRepository, verbatim apart from the literal values. The triggers take
+        // the Student's advisory lock (PUBLIC's EXECUTE) and read the account's role and the lesson's class and type.
+        var tools = $"""
+            INSERT INTO student_tools.bookmarks (id, student_id, target_kind, content_item_id, quiz_id, test_id, class_id, created_at)
+            VALUES ('{bookmarkId}', '{student.Id}', 'Lesson', '{itemId}', NULL, NULL, '{Class6}', now())
+            ON CONFLICT DO NOTHING;
+            INSERT INTO student_tools.notes (id, student_id, content_item_id, class_id, body, version, created_at, updated_at)
+            VALUES ('{noteId}', '{student.Id}', '{itemId}', '{Class6}', 'note', 1, now(), now())
+            ON CONFLICT (student_id, content_item_id) DO NOTHING;
+            UPDATE student_tools.notes SET body = 'changed', version = version + 1, updated_at = now() + interval '1 second'
+            WHERE student_id = '{student.Id}' AND content_item_id = '{itemId}' AND version = 1;
+            DELETE FROM student_tools.notes WHERE id = '{noteId}' AND student_id = '{student.Id}';
+            DELETE FROM student_tools.notes WHERE student_id = '{student.Id}' AND content_item_id = '{itemId}';
+            DELETE FROM student_tools.bookmarks WHERE id = '{bookmarkId}' AND student_id = '{student.Id}';
+            """;
+        Assert.Null(AsApi(tools, setup: lesson));
+
+        // Each trigger read is made with lp_api's own rights, so its column grant is necessary.
+        Assert.Equal("42501", AsApi(tools, setup: lesson, revoke: "REVOKE SELECT (role_id) ON identity.users FROM lp_api"));
+        Assert.Equal("42501", AsApi(tools, setup: lesson, revoke: "REVOKE SELECT (content_type) ON content.items FROM lp_api"));
+
+        // The triggers still enforce their rules for lp_api: a bookmark's class is its target's class; a bookmark of a
+        // non-Student account is refused; a bookmark never changes.
+        Assert.Equal("23514", AsApi(tools.Replace($"'{Class6}', now())\nON CONFLICT DO NOTHING", $"'{Class9}', now())\nON CONFLICT DO NOTHING", StringComparison.Ordinal), setup: lesson));
+        Assert.Equal("23514", AsApi(tools.Replace($"'{bookmarkId}', '{student.Id}'", $"'{bookmarkId}', '{author.Id}'", StringComparison.Ordinal), setup: lesson));
+        Assert.Equal("42501", AsApi($"UPDATE student_tools.bookmarks SET created_at = now() WHERE id = '{bookmarkId}'", setup: lesson));
     }
 
     // ------------------------------------------------------------------ the outbox: queue and cancel only

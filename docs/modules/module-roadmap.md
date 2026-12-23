@@ -70,7 +70,7 @@ Full Security Zone specification: [security-zone.md](security-zone.md).
 | L6 | Tests & Examinations | Timed tests, scheduling, CQ submission and manual grading workflow, previous exam papers | L4, L5 |
 | L7 | Results & Progress | Results per attempt, aggregated progress per subject/chapter/topic (video + practice + tests), Dapper read models | L3, L5, L6 |
 | L8 | Mistakes & Revision | Automatic mistake log from wrong answers, revision sets, spaced-revision suggestions | L5, L6, L7 |
-| L9 | Student Tools & Learning Dashboard | Bookmarks, notes-to-self, a Student dashboard aggregating progress, continue-watching and upcoming tests | L7, L8 |
+| L9 | Student Tools & Learning Dashboard | Bookmarks, notes-to-self, a Student dashboard aggregating progress, continue-watching and upcoming tests. **L9a (2026-12-22, implemented, not committed):** bookmarks, plain-text notes, upcoming tests and the Student dashboard ([student-tools.md](student-tools.md)); continue-watching and recent-lesson tracking excluded by the owner | L7, L8 |
 
 ### Phase 3: Subscription & Payment (Zone 3)
 

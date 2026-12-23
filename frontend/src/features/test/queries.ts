@@ -12,6 +12,7 @@ import {
   gradeCqPart,
   listCandidates,
   listMyTests,
+  listMyUpcomingTests,
   listTests,
   releaseTestResults,
   runTestAction,
@@ -40,6 +41,7 @@ export const testKeys = {
     ["test", "candidates", anchorKind, anchorId] as const,
   mine: (anchorKind: AnchorKind, anchorId: string, page: number) =>
     ["test", "mine", anchorKind, anchorId, page] as const,
+  upcoming: (pageSize: number) => ["test", "upcoming", pageSize] as const,
   attempt: (id: string) => ["test", "attempt", id] as const,
   grading: (testId: string) => ["test", "grading", testId] as const,
   gradingAttempt: (attemptId: string) => ["test", "grading-attempt", attemptId] as const,
@@ -149,6 +151,15 @@ export function useMyTests(anchorKind: AnchorKind, anchorId: string, page: numbe
     queryKey: testKeys.mine(anchorKind, anchorId, page),
     queryFn: ({ signal }) => listMyTests(apiClient, anchorKind, anchorId, page, { signal }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** L9a: the upcoming tests across the approved classes (reloaded whenever the dashboard is opened). */
+export function useMyUpcomingTests(pageSize: number) {
+  return useQuery({
+    queryKey: testKeys.upcoming(pageSize),
+    queryFn: ({ signal }) => listMyUpcomingTests(apiClient, 1, pageSize, { signal }),
+    staleTime: 0,
   });
 }
 

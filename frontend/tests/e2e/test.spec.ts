@@ -310,9 +310,19 @@ test.describe("timed tests (Student)", () => {
       const later = entries.filter({ hasText: locale === "en" ? "Later test" : "পরের পরীক্ষা" });
       await expect(freeEntry).toHaveAttribute("data-state", "Open");
       await expect(paid).toHaveAttribute("data-access", "Locked");
-      await expect(paid.getByRole("button")).toHaveCount(0);
+      // Only the L9a bookmark toggle: no start or resume action.
+      await expect(paid.getByRole("button")).toHaveCount(1);
+      await expect(paid.getByTestId("bookmark-toggle").getByRole("button")).toHaveCount(1);
+      for (const action of [text.start, text.startNow, text.resume]) {
+        await expect(paid.getByRole("button", { name: action })).toHaveCount(0);
+      }
       await expect(later).toHaveAttribute("data-state", "Upcoming");
-      await expect(later.getByRole("button")).toHaveCount(0);
+      // Only the L9a bookmark toggle: no start or resume action.
+      await expect(later.getByRole("button")).toHaveCount(1);
+      await expect(later.getByTestId("bookmark-toggle").getByRole("button")).toHaveCount(1);
+      for (const action of [text.start, text.startNow, text.resume]) {
+        await expect(later.getByRole("button", { name: action })).toHaveCount(0);
+      }
       await expect(page.getByText(text.lockedNote)).toBeVisible();
       await expect(page.getByTestId("time-zone-note").first()).toBeVisible();
 
