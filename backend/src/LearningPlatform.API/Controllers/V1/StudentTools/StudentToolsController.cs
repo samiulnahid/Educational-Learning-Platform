@@ -24,7 +24,10 @@ namespace LearningPlatform.API.Controllers.V1.StudentTools;
 [Authorize(Policy = AuthorizationPolicies.StudentOnly)]
 public sealed class StudentToolsController : ApiControllerBase
 {
-    /// <summary>A path segment of a bookmark target: <c>lessons</c>, <c>quizzes</c> or <c>tests</c>.</summary>
+    /// <summary>
+    /// A path segment of a bookmark target: <c>lessons</c>, <c>quizzes</c> or <c>tests</c>. Route constraints ignore letter
+    /// case, so <c>Lessons</c> matches too; <see cref="KindOf"/> maps it the same way and refuses anything else.
+    /// </summary>
     private const string KindSegment = "{kind:regex(^(lessons|quizzes|tests)$)}";
 
     /// <summary>A note's request body: 5,000 characters of text at up to four UTF-8 bytes each, with JSON room.</summary>
@@ -49,8 +52,13 @@ public sealed class StudentToolsController : ApiControllerBase
     public async Task<ActionResult<StudentBookmarkStatusResponse>> BookmarkStatus(
         string kind, Guid targetId, [FromServices] StudentBookmarkHandlers handler, CancellationToken cancellationToken)
     {
+        if (KindOf(kind) is not { } targetKind)
+        {
+            return UnknownKind();
+        }
+
         Response.Headers.CacheControl = "no-store";
-        return Ok(await handler.StatusAsync(KindOf(kind), targetId, cancellationToken));
+        return Ok(await handler.StatusAsync(targetKind, targetId, cancellationToken));
     }
 
     /// <summary>
@@ -64,8 +72,15 @@ public sealed class StudentToolsController : ApiControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<StudentBookmarkResponse>> AddBookmark(
-        string kind, Guid targetId, [FromServices] StudentBookmarkHandlers handler, CancellationToken cancellationToken) =>
-        Answer(await handler.AddAsync(KindOf(kind), targetId, cancellationToken));
+        string kind, Guid targetId, [FromServices] StudentBookmarkHandlers handler, CancellationToken cancellationToken)
+    {
+        if (KindOf(kind) is not { } targetKind)
+        {
+            return UnknownKind();
+        }
+
+        return Answer(await handler.AddAsync(targetKind, targetId, cancellationToken));
+    }
 
     /// <summary>Removes the bookmark (removing one that does not exist succeeds too); <c>404</c> for a bookmark of a class no longer approved.</summary>
     [HttpDelete("bookmarks/" + KindSegment + "/{targetId:guid}")]
@@ -74,8 +89,15 @@ public sealed class StudentToolsController : ApiControllerBase
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveBookmark(
-        string kind, Guid targetId, [FromServices] StudentBookmarkHandlers handler, CancellationToken cancellationToken) =>
-        NoContentOr(await handler.RemoveAsync(KindOf(kind), targetId, cancellationToken));
+        string kind, Guid targetId, [FromServices] StudentBookmarkHandlers handler, CancellationToken cancellationToken)
+    {
+        if (KindOf(kind) is not { } targetKind)
+        {
+            return UnknownKind();
+        }
+
+        return NoContentOr(await handler.RemoveAsync(targetKind, targetId, cancellationToken));
+    }
 
     /// <summary>
     /// Removes one of the Student's own bookmarks by its id, whatever its target's state or class (a placeholder of a class
@@ -165,12 +187,22 @@ public sealed class StudentToolsController : ApiControllerBase
         return NoContent();
     }
 
-    private static BookmarkTargetKind KindOf(string kind) => kind switch
+    /// <summary>
+    /// The kind a path segment names, in any letter case (as the route matches it); <c>null</c> for anything else, never
+    /// a default kind.
+    /// </summary>
+    private static BookmarkTargetKind? KindOf(string kind) =>
+        string.Equals(kind, "lessons", StringComparison.OrdinalIgnoreCase) ? BookmarkTargetKind.Lesson
+        : string.Equals(kind, "quizzes", StringComparison.OrdinalIgnoreCase) ? BookmarkTargetKind.Quiz
+        : string.Equals(kind, "tests", StringComparison.OrdinalIgnoreCase) ? BookmarkTargetKind.Test
+        : null;
+
+    /// <summary>A segment the route let through that names no kind: <c>404</c>, as for one the route refuses, and nothing is read or written.</summary>
+    private NotFoundResult UnknownKind()
     {
-        "lessons" => BookmarkTargetKind.Lesson,
-        "quizzes" => BookmarkTargetKind.Quiz,
-        _ => BookmarkTargetKind.Test,
-    };
+        Response.Headers.CacheControl = "no-store";
+        return NotFound();
+    }
 
     private ActionResult<T> Answer<T>(Result<T> result)
     {

@@ -68,6 +68,15 @@ function upcomingTest(
   };
 }
 
+/** `count` lessons of Class 6 as tool targets, oldest first (`Paged lesson 00` is the oldest). */
+function pagedLessons(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `00000000-0000-7000-8000-${(0xe000 + index).toString(16).padStart(12, "0")}`,
+    title: `Paged lesson ${String(index).padStart(2, "0")}`,
+    at: new Date(Date.UTC(2026, 10, 1, 0, index)).toISOString(),
+  }));
+}
+
 /** A Student with Classes 6 and 9 approved, a subject with a free lesson, a locked lesson and a quiz in Class 6. */
 async function studentWithTools(page: Page, locale: Locale) {
   const world = newWorld();
@@ -381,6 +390,96 @@ test.describe("bookmarks and notes on a lesson", () => {
   }
 });
 
+test.describe("notes list paging", () => {
+  for (const locale of LOCALES) {
+    test(`deleting the only note of a later page shows the last page with notes, keeping the class filter (${locale})`, async ({
+      page,
+    }) => {
+      const errors = trackBrowserErrors(page);
+      const setup = await studentWithTools(page, locale);
+      const t = tt(locale);
+      const tList = catalogs[locale].academic.list;
+      const lessons = pagedLessons(22);
+      const otherClassLesson = "00000000-0000-7000-8000-00000000c109";
+      await seedStudentTools(setup.world, {
+        targets: [
+          ...lessons.map((lesson) => ({
+            kind: "Lesson" as const,
+            id: lesson.id,
+            classId: CLASS(6),
+            state: "Available" as const,
+            title: lesson.title,
+            subjectId: setup.subject.id,
+          })),
+          {
+            kind: "Lesson",
+            id: otherClassLesson,
+            classId: CLASS(9),
+            state: "Available",
+            title: "Class 9 lesson",
+            subjectId: null,
+          },
+        ],
+      });
+      await seedStudentTools(
+        setup.world,
+        {
+          notes: [
+            ...lessons.map((lesson) => ({
+              itemId: lesson.id,
+              body: `Note on ${lesson.title}`,
+              updatedAt: lesson.at,
+            })),
+            { itemId: otherClassLesson, body: "Class 9 note", updatedAt: "2026-12-22T10:00:00Z" },
+          ],
+        },
+        setup.user.id,
+      );
+      const deleteRow = async (index: number) => {
+        await rows.nth(index).getByRole("button", { name: t.notePanel.delete }).click();
+        await page
+          .getByRole("alertdialog")
+          .getByRole("button", { name: t.notePanel.deleteConfirm })
+          .click();
+      };
+
+      await page.goto("/student/notes");
+      const rows = page.getByTestId("note");
+      await expect(rows).toHaveCount(20);
+      const classFilter = page.locator("#note-class");
+      await classFilter.selectOption(CLASS(6));
+      const paging = page.getByRole("navigation", { name: tList.pagination, exact: true });
+      const previous = paging.getByRole("button", { name: tList.previous });
+      await paging.getByRole("button", { name: tList.next }).click();
+      await expect(rows).toHaveCount(2);
+      await expect(rows.nth(1)).toContainText("Note on Paged lesson 00");
+
+      // A note deleted while another is left on the page: the page stays.
+      await deleteRow(1);
+      await expect(rows).toHaveCount(1);
+      await expect(rows.nth(0)).toContainText("Note on Paged lesson 01");
+      await expect(previous).toBeEnabled();
+
+      // The page's only note deleted: the last page with notes (here the only one), the class filter kept.
+      await deleteRow(0);
+      await expect(rows).toHaveCount(20);
+      await expect(rows.nth(0)).toContainText("Note on Paged lesson 21");
+      await expect(paging).toHaveCount(0); // a single page: the total only
+      await expect(classFilter).toHaveValue(CLASS(6));
+      await expect(page.getByText("Class 9 note")).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: t.notes.emptyFilteredTitle })).toHaveCount(0);
+
+      // Page 1 keeps its own empty state: the other notes deleted in another window, then this one here.
+      await seedStudentTools(setup.world, { notes: [] }, setup.user.id);
+      await deleteRow(0);
+      await expect(page.getByRole("heading", { name: t.notes.emptyFilteredTitle })).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      await expect(classFilter).toHaveValue(CLASS(6));
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
 test.describe("bookmarks list", () => {
   for (const locale of LOCALES) {
     test(`kinds are filtered, an unavailable item shows no title, and a bookmark is removed (${locale})`, async ({
@@ -488,6 +587,93 @@ test.describe("bookmarks list", () => {
         .click();
       await expect(rows).toHaveCount(1);
       await expect(rows.nth(0)).toContainText("Fractions");
+      expect(errors).toEqual([]);
+    });
+  }
+
+  for (const locale of LOCALES) {
+    test(`deleting the only bookmark of a later page shows the last page with bookmarks, keeping the kind filter (${locale})`, async ({
+      page,
+    }) => {
+      const errors = trackBrowserErrors(page);
+      const setup = await studentWithTools(page, locale);
+      const t = tt(locale);
+      const tList = catalogs[locale].academic.list;
+      const lessons = pagedLessons(41);
+      await seedStudentTools(setup.world, {
+        targets: lessons.map((lesson) => ({
+          kind: "Lesson" as const,
+          id: lesson.id,
+          classId: CLASS(6),
+          state: "Available" as const,
+          title: lesson.title,
+          subjectId: setup.subject.id,
+        })),
+      });
+      await seedStudentTools(
+        setup.world,
+        {
+          bookmarks: [
+            ...lessons.map((lesson) => ({
+              kind: "Lesson" as const,
+              targetId: lesson.id,
+              createdAt: lesson.at,
+            })),
+            { kind: "Quiz", targetId: setup.quiz, createdAt: "2026-12-22T10:00:00Z" },
+          ],
+        },
+        setup.user.id,
+      );
+      const remove = (index: number, title: string) =>
+        rows
+          .nth(index)
+          .getByRole("button", { name: format(t.bookmarks.removeNamed, { name: title }) })
+          .click();
+
+      await page.goto("/student/bookmarks");
+      const rows = page.getByTestId("bookmark");
+      await expect(rows).toHaveCount(20);
+      const lessonsOnly = page
+        .getByRole("group", { name: t.filters.kind })
+        .getByRole("button", { name: t.filters.kinds.Lesson, exact: true });
+      await lessonsOnly.click();
+      const paging = page.getByRole("navigation", { name: tList.pagination, exact: true });
+      const previous = paging.getByRole("button", { name: tList.previous });
+      const next = paging.getByRole("button", { name: tList.next });
+      await next.click();
+      await expect(rows.nth(0)).toContainText("Paged lesson 20");
+      await next.click();
+      await expect(rows).toHaveCount(1);
+      await expect(rows.nth(0)).toContainText("Paged lesson 00");
+
+      // The page's only bookmark removed: the last page with bookmarks (2 of 2), the kind filter kept.
+      await remove(0, "Paged lesson 00");
+      await expect(rows).toHaveCount(20);
+      await expect(rows.nth(0)).toContainText("Paged lesson 20");
+      await expect(next).toBeDisabled();
+      await expect(previous).toBeEnabled();
+      await expect(lessonsOnly).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator('[data-testid="bookmark"][data-kind="Quiz"]')).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: t.bookmarks.emptyFilteredTitle })).toHaveCount(
+        0,
+      );
+
+      // One removed while others are left: the page stays.
+      await remove(0, "Paged lesson 20");
+      await expect(rows).toHaveCount(19);
+      await expect(rows.nth(0)).toContainText("Paged lesson 19");
+      await expect(previous).toBeEnabled();
+      await expect(next).toBeDisabled();
+
+      // Every other bookmark removed in another window, then this one here: none left, so page 1 and its empty state.
+      await seedStudentTools(setup.world, { bookmarks: [] }, setup.user.id);
+      await remove(0, "Paged lesson 19");
+      await expect(
+        page.getByRole("heading", { name: t.bookmarks.emptyFilteredTitle }),
+      ).toBeVisible();
+      await expect(rows).toHaveCount(0);
+      await expect(paging).toHaveCount(0);
+      await expect(lessonsOnly).toHaveAttribute("aria-pressed", "true");
       expect(errors).toEqual([]);
     });
   }

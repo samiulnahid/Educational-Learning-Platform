@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   BookmarkIcon,
   CalendarClockIcon,
@@ -42,6 +42,7 @@ import {
   myNotesHref,
   noteLessonHref,
   notePreview,
+  pageAfterEmptyPage,
   studentToolErrorMessage,
 } from "@/features/student-tools/labels";
 import {
@@ -74,6 +75,22 @@ const SELECT_CLASS =
   "h-8 min-w-0 rounded-lg border border-input bg-background px-2 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring md:text-sm dark:bg-input/30";
 
 const KIND_ICON = { Lesson: FileTextIcon, Quiz: ListChecksIcon, Test: ClipboardListIcon } as const;
+
+/**
+ * Steps back from an empty later page (its last rows deleted) to the last page with rows, or page 1, keeping the
+ * filters; true while doing so, so the page shows loading rather than a false "nothing yet".
+ */
+function useStepBackFromEmptyPage(
+  page: number,
+  list: Parameters<typeof pageAfterEmptyPage>[1],
+  setPage: (page: number) => void,
+) {
+  const target = pageAfterEmptyPage(page, list);
+  useEffect(() => {
+    if (target !== null) setPage(target);
+  }, [target, setPage]);
+  return target !== null;
+}
 
 /** The Student's approved classes as a filter (the API decides; a class revoked meanwhile is simply not offered). */
 function ClassFilter({
@@ -131,6 +148,7 @@ export function MyBookmarksPage() {
   const [kind, setKind] = useState<BookmarkKind | null>(null);
   const [page, setPage] = useState(1);
   const bookmarks = useMyBookmarks({ classId, kind, page });
+  const steppingBack = useStepBackFromEmptyPage(page, bookmarks.data, setPage);
 
   return (
     <div className="grid gap-6">
@@ -164,7 +182,7 @@ export function MyBookmarksPage() {
       </div>
       {bookmarks.isError && !bookmarks.data ? (
         <LoadFailure error={bookmarks.error} onRetry={() => void bookmarks.refetch()} />
-      ) : !bookmarks.data ? (
+      ) : !bookmarks.data || steppingBack ? (
         <LoadingSkeleton variant="list" label={t("states.loadingBookmarks")} />
       ) : bookmarks.data.items.length === 0 ? (
         <EmptyState
@@ -286,6 +304,7 @@ export function MyNotesPage() {
   const [classId, setClassId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const notes = useMyNotes({ classId, page });
+  const steppingBack = useStepBackFromEmptyPage(page, notes.data, setPage);
 
   return (
     <div className="grid gap-6">
@@ -300,7 +319,7 @@ export function MyNotesPage() {
       />
       {notes.isError && !notes.data ? (
         <LoadFailure error={notes.error} onRetry={() => void notes.refetch()} />
-      ) : !notes.data ? (
+      ) : !notes.data || steppingBack ? (
         <LoadingSkeleton variant="list" label={t("states.loadingNotes")} />
       ) : notes.data.items.length === 0 ? (
         <EmptyState

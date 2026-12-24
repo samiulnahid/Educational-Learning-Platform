@@ -19,6 +19,7 @@ import {
   isVersionConflict,
   noteLessonHref,
   notePreview,
+  pageAfterEmptyPage,
   studentToolErrorMessage,
 } from "@/features/student-tools/labels";
 import {
@@ -310,6 +311,28 @@ test("a note preview is its first line, shortened by characters (never splitting
     `${Array.from("অধ্যায়অধ্যায়অধ্যায়").slice(0, 4).join("")}…`,
   );
   expect(notePreview("\u{1F4D8}\u{1F4D8}", 1)).toBe("\u{1F4D8}…");
+});
+
+test("an empty later page steps back to the last page with rows, or page 1; a page with rows or page 1 stays", () => {
+  const list = (page: number, totalPages: number, rows: number) => ({
+    page,
+    totalPages,
+    items: Array.from({ length: rows }, (_, index) => index),
+  });
+  // The only row of page 2 deleted: 20 rows left, one page.
+  expect(pageAfterEmptyPage(2, list(2, 1, 0))).toBe(1);
+  // Page 4 emptied while 45 rows are left (three pages): the last of them.
+  expect(pageAfterEmptyPage(4, list(4, 3, 0))).toBe(3);
+  // Nothing left at all (the others deleted in another window): page 1, which shows the empty state.
+  expect(pageAfterEmptyPage(3, list(3, 0, 0))).toBe(1);
+  // Never forward or in place, even if the totals disagree with the empty page: stepping back always ends.
+  expect(pageAfterEmptyPage(3, list(3, 5, 0))).toBe(2);
+  // A page that still has rows, page 1 (its own empty state), no data yet, or the previous page's data while the
+  // new page loads: nothing to do.
+  expect(pageAfterEmptyPage(2, list(2, 2, 3))).toBeNull();
+  expect(pageAfterEmptyPage(1, list(1, 0, 0))).toBeNull();
+  expect(pageAfterEmptyPage(2, undefined)).toBeNull();
+  expect(pageAfterEmptyPage(3, list(2, 2, 0))).toBeNull();
 });
 
 test("every tool error code has its own text in both languages; others use the shared messages", () => {

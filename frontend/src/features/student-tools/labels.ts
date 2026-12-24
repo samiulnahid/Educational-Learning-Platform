@@ -35,6 +35,19 @@ export function notePreview(body: string, max = 160): string {
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : firstLine;
 }
 
+/**
+ * The page to show instead of an empty later page (its last rows deleted, here or in another window): the last page that
+ * still has rows, or page 1 when none is left; `null` when the page shown is right (it has rows, it is page 1, or the
+ * list is still the previous page's while the new one loads). Always lower than `page`, so stepping back ends.
+ */
+export function pageAfterEmptyPage(
+  page: number,
+  list: { page: number; totalPages: number; items: readonly unknown[] } | undefined,
+): number | null {
+  if (!list || page <= 1 || list.page !== page || list.items.length > 0) return null;
+  return Math.max(1, Math.min(list.totalPages, page - 1));
+}
+
 const KNOWN = new Set<string>(STUDENT_TOOL_ERROR_CODES);
 
 /** `studentTools.errors.<code with "_">` for the tool error codes, otherwise the shared API message. */

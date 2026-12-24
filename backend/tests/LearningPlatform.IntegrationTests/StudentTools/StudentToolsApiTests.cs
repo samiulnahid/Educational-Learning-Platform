@@ -147,6 +147,53 @@ public sealed class StudentToolsApiTests(TimedTestApiFactory factory) : IClassFi
         await AssertProblemAsync(await NoStoreAsync(HttpMethod.Get, $"{Mine}/bookmarks?classId={Class8}", student), HttpStatusCode.NotFound, AcademicErrorCodes.ClassNotFound);
     }
 
+    [Fact]
+    public async Task BookmarkKinds_InAnyLetterCase_AreTheirOwnKind_AndUnknownKindsAre404_ReadingAndWritingNothing()
+    {
+        var setup = await SetupAsync(Class6);
+        var lesson = await PublishedLessonAsync(setup, "Kind case lesson");
+        Assert.NotNull(await PublishedQuestionAsync(setup, reserve: false));
+        var quiz = await PublishedQuizAsync(setup);
+        var test = await PublishedTestAsync(setup, Now.AddMinutes(-1), Now.AddDays(2));
+        var unbookmarkedTest = await PublishedTestAsync(setup, Now.AddMinutes(-1), Now.AddDays(2));
+        var student = await _kit.StudentAsync(Class6);
+
+        // Lowercase, as the frontend sends; mixed or upper case names the same kind (before the fix, anything but the exact
+        // lowercase "lessons" and "quizzes" fell through to Test).
+        Assert.Equal("Lesson", (await AddAsync(student, "lessons", lesson.Item.Id)).Kind);
+        var quizBookmark = await AddAsync(student, "Quizzes", quiz.Id);
+        Assert.Equal("Quiz", quizBookmark.Kind);
+        Assert.Equal(quizBookmark.Id, (await AddAsync(student, "qUiZzEs", quiz.Id)).Id); // the same bookmark: idempotent
+        Assert.Equal("Test", (await AddAsync(student, "TESTS", test.Id)).Kind);
+        foreach (var (kind, targetId) in new[] { ("lessons", lesson.Item.Id), ("LESSONS", lesson.Item.Id), ("Quizzes", quiz.Id), ("Tests", test.Id) })
+        {
+            Assert.True((await ReadAsync<StudentBookmarkStatusResponse>(await NoStoreAsync(HttpMethod.Get, $"{Mine}/bookmarks/{kind}/{targetId}", student))).Bookmarked, kind);
+        }
+
+        Assert.Equal(["Lesson", "Quiz", "Test"], (await ListBookmarksAsync(student, string.Empty)).Items.Select(item => item.Kind).Order());
+
+        // Unknown kinds are 404 for every method: no status is read, no test is bookmarked, and no bookmark is removed.
+        foreach (var kind in new[] { "lesson", "quiz", "test", "Test", "videos", "testsx", "xtests", "notes" })
+        {
+            foreach (var (method, targetId) in new[] { (HttpMethod.Get, test.Id), (HttpMethod.Put, unbookmarkedTest.Id), (HttpMethod.Delete, test.Id) })
+            {
+                using var refused = await Api.SendAsync(method, $"{Mine}/bookmarks/{kind}/{targetId}", student);
+                Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+                Assert.DoesNotContain("bookmarked", await refused.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        Assert.False((await ReadAsync<StudentBookmarkStatusResponse>(await NoStoreAsync(HttpMethod.Get, $"{Mine}/bookmarks/tests/{unbookmarkedTest.Id}", student))).Bookmarked);
+        Assert.Equal(3, (await ListBookmarksAsync(student, string.Empty)).TotalCount);
+
+        // Removing in another letter case removes that kind's bookmark (before the fix: 204 with nothing removed).
+        Assert.Equal(HttpStatusCode.NoContent, (await NoStoreAsync(HttpMethod.Delete, $"{Mine}/bookmarks/Quizzes/{quiz.Id}", student)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await NoStoreAsync(HttpMethod.Delete, $"{Mine}/bookmarks/LESSONS/{lesson.Item.Id}", student)).StatusCode);
+        Assert.Equal(["Test"], (await ListBookmarksAsync(student, string.Empty)).Items.Select(item => item.Kind));
+        Assert.Equal(HttpStatusCode.NoContent, (await NoStoreAsync(HttpMethod.Delete, $"{Mine}/bookmarks/tests/{test.Id}", student)).StatusCode);
+        Assert.Equal(0, (await ListBookmarksAsync(student, string.Empty)).TotalCount);
+    }
+
     // ---------------------------------------------------------------- notes
 
     [Fact]
