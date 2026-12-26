@@ -1,8 +1,9 @@
 # Student Tools and Learning Dashboard (L9a)
 
 Implemented 2026-12-22 on `feature/l9a-student-tools-dashboard` (worktree `Educational-Learning-Platform-l9a`, from
-`main` at `7632c73`); committed as `0e9de6c` (2026-12-23) with the PR #26 review fixes in `880961c` (2026-12-24, §5c),
-pushed; PR #26 is open and NOT merged. Roadmap row L9 ("Student Tools & Learning Dashboard"), first slice. API reference:
+`main` at `7632c73`); committed as `0e9de6c` (2026-12-23) with the PR #26 review fixes in `880961c` (2026-12-24, §5c)
+and the status documentation in `9983191`; merged into `main` by PR #26 at `5595b2a` (2026-12-26; PR closed). NOT
+deployed: the migration is applied to no persistent database and the grant script stays PROPOSED. Roadmap row L9 ("Student Tools & Learning Dashboard"), first slice. API reference:
 `docs/api/README.md` → "Student tools: bookmarks and notes (L9a)" and the `GET /api/v1/me/tests/upcoming` row under
 "Timed tests (L6.1)".
 
