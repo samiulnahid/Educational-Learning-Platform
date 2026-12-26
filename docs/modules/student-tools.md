@@ -1,7 +1,8 @@
 # Student Tools and Learning Dashboard (L9a)
 
 Implemented 2026-12-22 on `feature/l9a-student-tools-dashboard` (worktree `Educational-Learning-Platform-l9a`, from
-`main` at `7632c73`); NOT committed. Roadmap row L9 ("Student Tools & Learning Dashboard"), first slice. API reference:
+`main` at `7632c73`); committed as `0e9de6c` (2026-12-23) with the PR #26 review fixes in `880961c` (2026-12-24, §5c),
+pushed; PR #26 is open and NOT merged. Roadmap row L9 ("Student Tools & Learning Dashboard"), first slice. API reference:
 `docs/api/README.md` → "Student tools: bookmarks and notes (L9a)" and the `GET /api/v1/me/tests/upcoming` row under
 "Timed tests (L6.1)".
 
@@ -183,6 +184,36 @@ kinds.
 - **UI:** "My notes" deletes each row by its id (with the same confirmation). A placeholder row shows the generic
   "Lesson no longer available" title and an explanation, with no text, class or link. The lesson page's note panel
   still deletes by lesson.
+
+## 5c. PR #26 review fixes (2026-12-24, commit `880961c`)
+
+The independent read-only review of PR #26 (APPROVE WITH NON-BLOCKING FINDINGS) found two defects, both fixed:
+
+- **Bookmark kind letter case.** ASP.NET Core route constraints match case-insensitively, so `Lessons` or `QUIZZES`
+  passed the `{kind:regex(^(lessons|quizzes|tests)$)}` route, but the controller compared exactly and treated any other
+  value as Test (`DELETE …/Lessons/{id}` answered `204` and removed nothing; `PUT …/Quizzes/{id}` answered
+  `404 assessment.test.not_found`). Now `lessons`, `quizzes` and `tests` map to their own kind in any letter case, and
+  any other value is refused with `404` (`no-store`) with nothing read or written; nothing falls back to Test. The
+  route, the OpenAPI document and `schema.ts` are unchanged, and the frontend still sends lowercase. A new integration
+  test covers lowercase, mixed-case and unknown kinds for GET, PUT and DELETE; run against the original controller it
+  failed with the reported symptom.
+- **Paging after a deletion.** Deleting the last row of a later page of `/student/bookmarks` or `/student/notes`
+  reloaded an empty page, which showed a false "No bookmarks/notes yet" and hid the paging control. Now
+  `pageAfterEmptyPage` (`labels.ts`) steps back to the last page that still has rows, or page 1 when none is left.
+  It acts only on data for the current page (never the previous page's data shown while the new one loads), always
+  moves to a lower page (so it cannot loop), and keeps the kind and class filters; a loading skeleton shows meanwhile.
+  Page 1's own empty state, loading and error states are unchanged. Tests: a unit test of the helper, and E2E tests
+  for both lists (desktop and mobile, bn and en).
+
+Verification (focused runs; the full integration, frontend unit and E2E suites were not rerun):
+
+- backend build 0 errors (24 known NU1902/NU1903 advisories); backend unit 1435/1435;
+- integration (disposable Testcontainers): StudentTools 15/15; API conventions, OpenAPI nullability, anonymous
+  allowlist, CSRF and Origin 97/97;
+- frontend typecheck, ESLint, `i18n:check` (1865 keys) and Prettier on the changed files pass; Student Tools unit 11/11;
+- Student Tools E2E final run: 39 passed, 1 failed, 0 skipped. The failure was the unchanged mobile test "deleting a
+  note asks first and removes it for good", a 30-second timeout with no failed assertion (it uses only page 1); rerun
+  alone it passed 10/10 (5 repeats, desktop and mobile). The final full spec run was therefore not completely green.
 
 ## 6. Known limitations
 
