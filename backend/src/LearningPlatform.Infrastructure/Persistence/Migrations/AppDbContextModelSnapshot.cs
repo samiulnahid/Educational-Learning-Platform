@@ -3657,6 +3657,144 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                     b.ToTable("settings", "platform");
                 });
 
+            modelBuilder.Entity("LearningPlatform.Domain.StudentTools.Bookmark", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<Guid?>("ContentItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("content_item_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("QuizId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quiz_id");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<string>("TargetKind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("target_kind");
+
+                    b.Property<Guid?>("TestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("test_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bookmarks");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_bookmarks_class_id");
+
+                    b.HasIndex("ContentItemId")
+                        .HasDatabaseName("ix_bookmarks_content_item_id");
+
+                    b.HasIndex("QuizId")
+                        .HasDatabaseName("ix_bookmarks_quiz_id");
+
+                    b.HasIndex("TestId")
+                        .HasDatabaseName("ix_bookmarks_test_id");
+
+                    b.HasIndex("StudentId", "ContentItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_bookmarks_student_id_content_item_id")
+                        .HasFilter("content_item_id IS NOT NULL");
+
+                    b.HasIndex("StudentId", "QuizId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_bookmarks_student_id_quiz_id")
+                        .HasFilter("quiz_id IS NOT NULL");
+
+                    b.HasIndex("StudentId", "TestId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_bookmarks_student_id_test_id")
+                        .HasFilter("test_id IS NOT NULL");
+
+                    b.HasIndex("StudentId", "ClassId", "CreatedAt")
+                        .HasDatabaseName("ix_bookmarks_student_id_class_id_created_at");
+
+                    b.ToTable("bookmarks", "student_tools", t =>
+                        {
+                            t.HasCheckConstraint("ck_bookmarks_target", "(target_kind = 'Lesson' AND content_item_id IS NOT NULL AND quiz_id IS NULL AND test_id IS NULL) OR (target_kind = 'Quiz' AND quiz_id IS NOT NULL AND content_item_id IS NULL AND test_id IS NULL) OR (target_kind = 'Test' AND test_id IS NOT NULL AND content_item_id IS NULL AND quiz_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_bookmarks_target_kind", "target_kind IN ('Lesson', 'Quiz', 'Test')");
+                        });
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.StudentTools.StudentNote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("body");
+
+                    b.Property<Guid>("ClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("class_id");
+
+                    b.Property<Guid>("ContentItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("content_item_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_notes");
+
+                    b.HasIndex("ClassId")
+                        .HasDatabaseName("ix_notes_class_id");
+
+                    b.HasIndex("ContentItemId")
+                        .HasDatabaseName("ix_notes_content_item_id");
+
+                    b.HasIndex("StudentId", "ContentItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_notes_student_id_content_item_id");
+
+                    b.HasIndex("StudentId", "ClassId", "UpdatedAt")
+                        .HasDatabaseName("ix_notes_student_id_class_id_updated_at");
+
+                    b.ToTable("notes", "student_tools", t =>
+                        {
+                            t.HasCheckConstraint("ck_notes_body", "body ~ '[^[:space:]]' AND char_length(body) <= 5000");
+
+                            t.HasCheckConstraint("ck_notes_updated_at", "updated_at >= created_at");
+
+                            t.HasCheckConstraint("ck_notes_version", "version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("LearningPlatform.Infrastructure.Identity.ApplicationUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4892,6 +5030,65 @@ namespace LearningPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_outbox_messages_users_recipient_user_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.StudentTools.Bookmark", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Academic.Class", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_bookmarks_classes_class_id");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentItem", null)
+                        .WithMany()
+                        .HasForeignKey("ContentItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_bookmarks_items_content_item_id");
+
+                    b.HasOne("LearningPlatform.Domain.Assessment.Quiz", null)
+                        .WithMany()
+                        .HasForeignKey("QuizId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_bookmarks_quizzes_quiz_id");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_bookmarks_users_student_id");
+
+                    b.HasOne("LearningPlatform.Domain.Assessment.Test", null)
+                        .WithMany()
+                        .HasForeignKey("TestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_bookmarks_tests_test_id");
+                });
+
+            modelBuilder.Entity("LearningPlatform.Domain.StudentTools.StudentNote", b =>
+                {
+                    b.HasOne("LearningPlatform.Domain.Academic.Class", null)
+                        .WithMany()
+                        .HasForeignKey("ClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notes_classes_class_id");
+
+                    b.HasOne("LearningPlatform.Domain.Content.ContentItem", null)
+                        .WithMany()
+                        .HasForeignKey("ContentItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notes_items_content_item_id");
+
+                    b.HasOne("LearningPlatform.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_notes_users_student_id");
                 });
 
             modelBuilder.Entity("LearningPlatform.Infrastructure.Identity.ApplicationUser", b =>

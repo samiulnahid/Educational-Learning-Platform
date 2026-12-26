@@ -84,7 +84,8 @@ public sealed class AnonymousEndpointAllowlistTests(ApiFactory factory) : IClass
             : ["*"];
 
     // A route value of the right type, so the request reaches the endpoint: an integer for `:int` (L6.1's answer
-    // position), 64 hex digits for `:length(64)` (the fake video upload token, L3.1/L3.2a), a GUID for everything else.
+    // position), 64 hex digits for `:length(64)` (the fake video upload token, L3.1/L3.2a), the first alternative of a
+    // `:regex(^(a|b)$)` (L9a's bookmark kind), a GUID for everything else.
     private static string FillRoute(string pattern) =>
         System.Text.RegularExpressions.Regex.Replace(
             pattern.TrimStart('/').Replace("{version:apiVersion}", "1", StringComparison.Ordinal),
@@ -93,6 +94,8 @@ public sealed class AnonymousEndpointAllowlistTests(ApiFactory factory) : IClass
             {
                 var value when value.EndsWith(":int}", StringComparison.Ordinal) => "1",
                 var value when value.EndsWith(":length(64)}", StringComparison.Ordinal) => new string('a', 64),
+                var value when System.Text.RegularExpressions.Regex.Match(value, ":regex\\(\\^\\(([^|)]+)") is { Success: true } alternative =>
+                    alternative.Groups[1].Value,
                 _ => Guid.NewGuid().ToString(),
             });
 }

@@ -30,6 +30,8 @@
     "myClasses": "My classes",
     "myProgress": "My progress",
     "myMistakes": "My mistakes",
+    "myBookmarks": "My bookmarks",
+    "myNotes": "My notes",
     "navigationLabel": "{panel} navigation",
     "navigationDescription": "Panel navigation links",
     "openNavigation": "Open navigation",

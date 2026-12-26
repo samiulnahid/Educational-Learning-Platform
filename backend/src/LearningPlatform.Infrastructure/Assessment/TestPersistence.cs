@@ -233,6 +233,23 @@ internal sealed class TestReadQueries(AppDbContext db) : ITestReadQueries
         return (await TestReads.WithContentAsync(db, rows, cancellationToken), total);
     }
 
+    public async Task<IReadOnlyList<TestRow>> ListUpcomingAsync(
+        IReadOnlyCollection<Guid> classIds, DateTimeOffset now, DateTimeOffset until, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(classIds);
+        var ids = classIds.ToArray();
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        var rows = await db.Set<Test>().AsNoTracking()
+            .Where(test => ids.Contains(test.ClassId) && test.Status == QuizStatus.Published && test.OpensAt <= until && test.ClosesAt > now)
+            .OrderBy(test => test.OpensAt).ThenBy(test => test.Id)
+            .ToListAsync(cancellationToken);
+        return await TestReads.WithContentAsync(db, rows, cancellationToken);
+    }
+
     public async Task<IReadOnlyDictionary<Guid, TestItemInfo>> GetItemsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(itemIds);

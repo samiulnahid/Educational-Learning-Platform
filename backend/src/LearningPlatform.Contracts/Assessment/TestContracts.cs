@@ -135,6 +135,17 @@ public sealed record StudentTestListRequest
 }
 
 /// <summary>
+/// L9a <c>GET /me/tests/upcoming</c>: the published tests on visible anchors of every approved class that are open now or
+/// open within the next 14 days, by opening time (the same items as <see cref="StudentTestListRequest"/> lists per anchor).
+/// </summary>
+public sealed record StudentUpcomingTestListRequest
+{
+    public int Page { get; set; } = 1;
+
+    public int PageSize { get; set; } = 20;
+}
+
+/// <summary>
 /// The Student's latest finished attempt of a test; given only once the results are released (MCQ-only tests: the window
 /// closed; tests with CQs: the explicit release). MCQ results and CQ marks are reported separately (L6-D19):
 /// <c>CorrectCount</c> of <c>McqQuestionCount</c>, and <c>CqMarks</c> of <c>CqMaxMarks</c> (null without CQs).

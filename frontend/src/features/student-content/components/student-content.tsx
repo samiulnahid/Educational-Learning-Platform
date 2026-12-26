@@ -46,6 +46,8 @@ import {
 import type { Locale } from "@/i18n/locales";
 import { Link } from "@/i18n/link";
 import { formatDate } from "@/lib/format";
+import { BookmarkToggle } from "@/features/student-tools/components/bookmark-toggle";
+import { LessonNotePanel } from "@/features/student-tools/components/lesson-note-panel";
 
 /**
  * Student lessons (C.2): the published lessons of an academic item, opened on demand, and the reader of one lesson.
@@ -245,17 +247,24 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
 
   if (item.isError && !item.data) {
     if (isSubscriptionRequired(item.error)) {
+      // L9a: a Locked lesson may still be bookmarked and noted (neither grants access to it).
       return (
-        <ErrorState
-          headingLevel="h1"
-          title={t("content.lockedTitle")}
-          message={t("content.lockedDescription")}
-          actions={
-            <Button asChild variant="outline">
-              <Link href={myClassesHref}>{t("states.backToClasses")}</Link>
-            </Button>
-          }
-        />
+        <div className="grid gap-6">
+          <ErrorState
+            headingLevel="h1"
+            title={t("content.lockedTitle")}
+            message={t("content.lockedDescription")}
+            actions={
+              <>
+                <BookmarkToggle kind="Lesson" targetId={itemId} size="default" />
+                <Button asChild variant="outline">
+                  <Link href={myClassesHref}>{t("states.backToClasses")}</Link>
+                </Button>
+              </>
+            }
+          />
+          <LessonNotePanel itemId={itemId} />
+        </div>
       );
     }
     return <LoadFailure headingLevel="h1" error={item.error} onRetry={() => void item.refetch()} />;
@@ -295,6 +304,7 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
           <Badge variant="success">{t("content.access.Preview")}</Badge>
         ) : null}
         <FallbackNote text={lesson} inline />
+        <BookmarkToggle kind="Lesson" targetId={lesson.id} />
       </div>
       {lesson.access === "Preview" ? (
         <p className="text-sm text-muted-foreground">{t("content.previewNote")}</p>
@@ -321,6 +331,7 @@ export function MyContentItemPage({ itemId }: { itemId: string }) {
       {lesson.access === "Subscribed" && lesson.files.length > 0 ? (
         <LessonFiles itemId={lesson.id} files={lesson.files} />
       ) : null}
+      <LessonNotePanel itemId={lesson.id} />
       <div>
         <Button asChild variant="outline">
           <Link href={myClassesHref}>{t("states.backToClasses")}</Link>

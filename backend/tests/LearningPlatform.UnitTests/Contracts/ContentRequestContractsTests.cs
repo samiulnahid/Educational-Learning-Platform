@@ -18,7 +18,8 @@ public sealed class ContentRequestContractsTests
     {
         var data = new TheoryData<Type>();
         foreach (var type in typeof(CreateTextNoteRequest).Assembly.GetTypes()
-                     .Where(type => type.Namespace == typeof(CreateTextNoteRequest).Namespace || type.Namespace == typeof(LearningPlatform.Contracts.Assessment.CreateQuizRequest).Namespace)
+                     .Where(type => type.Namespace == typeof(CreateTextNoteRequest).Namespace || type.Namespace == typeof(LearningPlatform.Contracts.Assessment.CreateQuizRequest).Namespace
+                         || type.Namespace == typeof(LearningPlatform.Contracts.StudentTools.SaveStudentNoteRequest).Namespace)
                      .Where(type => type.Name.EndsWith("Request", StringComparison.Ordinal) || type.Name.EndsWith("Input", StringComparison.Ordinal))
                      .Where(type => !type.Name.EndsWith("ListRequest", StringComparison.Ordinal))
                      .OrderBy(type => type.Name, StringComparer.Ordinal))
@@ -32,7 +33,7 @@ public sealed class ContentRequestContractsTests
     [Fact]
     public void BodyContracts_AreDiscovered()
     {
-        Assert.Equal(38, BodyContracts().Count); // C0–C.2 (10), L4 questions (4), L5 quizzes and attempts (8), L6.1 tests and attempts (6), L6.2 CQs (3), L6.3 CQ answers and grades (2), L2.1 lesson order (1), L3.1 videos (2), L3.2a video upload reservation (1), L8a revision start (1)
+        Assert.Equal(39, BodyContracts().Count); // C0–C.2 (10), L4 questions (4), L5 quizzes and attempts (8), L6.1 tests and attempts (6), L6.2 CQs (3), L6.3 CQ answers and grades (2), L2.1 lesson order (1), L3.1 videos (2), L3.2a video upload reservation (1), L8a revision start (1), L9a note save (1)
     }
 
     [Theory]

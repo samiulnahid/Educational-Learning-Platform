@@ -32,6 +32,7 @@ import type { Locale } from "@/i18n/locales";
 import { Link } from "@/i18n/link";
 import { localizeHref } from "@/i18n/paths";
 import { formatDate } from "@/lib/format";
+import { BookmarkToggle } from "@/features/student-tools/components/bookmark-toggle";
 
 /**
  * Student practice quizzes (L5): the published quizzes of an academic item, opened on demand; starting or resuming an
@@ -161,6 +162,7 @@ function QuizEntry({ quiz }: { quiz: StudentQuiz }) {
           {t("questionCount", { count: quiz.questionCount })}
         </span>
         <FallbackNote text={quiz} inline />
+        <BookmarkToggle kind="Quiz" targetId={quiz.id} name={quiz.title} />
       </div>
       {quiz.description ? (
         <p lang={quiz.language} className="text-muted-foreground">

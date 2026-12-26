@@ -114,3 +114,12 @@ internal sealed class SaveTestAnswerRequestValidator : AbstractValidator<SaveTes
     public SaveTestAnswerRequestValidator() =>
         RuleFor(request => request.OptionIds).NotNull().Must(ids => ids is null || ids.Count <= QuestionRules.MaxOptions);
 }
+
+internal sealed class StudentUpcomingTestListRequestValidator : AbstractValidator<StudentUpcomingTestListRequest>
+{
+    public StudentUpcomingTestListRequestValidator()
+    {
+        RuleFor(request => request.Page).InclusiveBetween(1, PagingLimits.MaxPage);
+        RuleFor(request => request.PageSize).InclusiveBetween(1, PagingLimits.MaxPageSize);
+    }
+}

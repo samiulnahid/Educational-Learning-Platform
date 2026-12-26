@@ -46,6 +46,22 @@ public sealed class StudentTestsController : ApiControllerBase
         Answer(await handler.ListAsync(request, cancellationToken));
 
     /// <summary>
+    /// L9a: the tests of every approved class that are open now or open within the next 14 days, by opening time, with the
+    /// same state, access and results rule as the anchor list. Never a question or an unreleased result.
+    /// </summary>
+    [HttpGet("tests/upcoming")]
+    [ProducesResponseType<PagedResponse<StudentTestResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<PagedResponse<StudentTestResponse>>> Upcoming(
+        [FromQuery] StudentUpcomingTestListRequest request, [FromServices] StudentTestHandlers handler, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await handler.UpcomingAsync(request, cancellationToken));
+    }
+
+    /// <summary>
     /// Starts an attempt (questions and options shuffled for this attempt) or resumes the Student's InProgress one.
     /// <c>422 assessment.test.not_open</c>, <c>assessment.test.closed</c> or <c>assessment.test.attempt_limit_reached</c>
     /// when no attempt may start; <c>409 assessment.test.questions_changed</c> when a question was withdrawn or corrected.

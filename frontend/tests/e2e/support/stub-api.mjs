@@ -44,6 +44,7 @@ import { createQuizStub } from "./stub-quiz.mjs";
 import { createTestStub } from "./stub-test.mjs";
 import { createProgressStub } from "./stub-progress.mjs";
 import { createMistakesStub } from "./stub-mistakes.mjs";
+import { createStudentToolsStub } from "./stub-student-tools.mjs";
 
 if (process.env.LP_STUB_API !== "test-only") {
   console.error(
@@ -1299,6 +1300,36 @@ async function control(req, res, url) {
       progress.seed(decodeURIComponent(id), decodeURIComponent(roleName), spec);
       return send(res, 204);
     }
+    if (req.method === "POST" && what === "student-tools") {
+      // L9a: a world's bookmark and note targets with their state now and, for a Student, their bookmarks, notes and
+      // upcoming tests (seeded, like direct SQL).
+      const spec = (await readJson(req)) ?? {};
+      studentTools.seed(
+        decodeURIComponent(id),
+        roleName ? decodeURIComponent(roleName) : undefined,
+        spec,
+      );
+      return send(res, 204);
+    }
+    if (req.method === "POST" && what === "student-tools-note" && roleName) {
+      // L9a: the note changed in another window (its version steps on).
+      const spec = (await readJson(req)) ?? {};
+      return studentTools.touchNote(
+        decodeURIComponent(id),
+        decodeURIComponent(roleName),
+        spec.itemId,
+        spec.body,
+      )
+        ? send(res, 204)
+        : problem(res, 404, "stub.not_found");
+    }
+    if (req.method === "POST" && what === "student-tools-state" && !roleName) {
+      // L9a: a target's state now (withdrawn, hidden, locked).
+      const spec = (await readJson(req)) ?? {};
+      return studentTools.setTargetState(decodeURIComponent(id), spec.kind, spec.id, spec.state)
+        ? send(res, 204)
+        : problem(res, 404, "stub.not_found");
+    }
     if (req.method === "POST" && what === "tests" && roleName && segments[6] === "close") {
       // L6.1: the passage of time — the test's window closes now, so its results are released.
       return tests.close(decodeURIComponent(id), decodeURIComponent(roleName))
@@ -1438,6 +1469,19 @@ const mistakes = createMistakesStub({
   readJson,
 });
 
+// L9a: Student bookmarks, notes and upcoming tests (stub-student-tools.mjs), seeded per world, scoped by the approved
+// classes.
+const studentTools = createStudentToolsStub({
+  worldOf,
+  users,
+  sessionFromAccess,
+  verifyStateChange,
+  approvedClassIdsOf: (user) => classAccess.meFields(user)?.approvedClassIds ?? [],
+  send,
+  problem,
+  readJson,
+});
+
 async function handle(req, res) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
   if (url.pathname.startsWith("/__stub/")) return control(req, res, url);
@@ -1512,39 +1556,48 @@ async function handle(req, res) {
   const progressPath = progress.isPath(url.pathname);
   // L8a: Student mistakes and revision practice.
   const mistakesPath = mistakes.isPath(url.pathname);
-  const route = mistakesPath
-    ? (target) => mistakes.handle(req, target, cookies, url)
-    : progressPath
-      ? (target) => progress.handle(req, target, cookies, url)
-      : testPath
-        ? (target) => tests.handle(req, target, cookies, url)
-        : quizPath
-          ? (target) => quizzes.handle(req, target, cookies, url)
-          : contentPath
-            ? (target) => content.handle(req, target, cookies, url)
-            : studentContentPath
-              ? (target) => studentContent.handle(req, target, cookies, url)
-              : academicPath
-                ? (target) => academic(req, target, cookies, url)
-                : studentAcademicPath
-                  ? (target) => studentAcademic.handle(req, target, cookies, url)
-                  : classAccessPath
-                    ? (target) => classAccess.handle(req, target, cookies, url)
-                    : req.method === "PUT" && roleMatch
-                      ? (target) =>
-                          updateRolePermissions(
-                            req,
-                            target,
-                            cookies,
-                            decodeURIComponent(roleMatch[1]),
-                          )
-                      : req.method === "GET" && auditMatch
+  // L9a: Student tools (checked first: /me/tests/upcoming is not a test of the tests stub).
+  const studentToolsPath = studentTools.isPath(url.pathname);
+  const route = studentToolsPath
+    ? (target) => studentTools.handle(req, target, cookies, url)
+    : mistakesPath
+      ? (target) => mistakes.handle(req, target, cookies, url)
+      : progressPath
+        ? (target) => progress.handle(req, target, cookies, url)
+        : testPath
+          ? (target) => tests.handle(req, target, cookies, url)
+          : quizPath
+            ? (target) => quizzes.handle(req, target, cookies, url)
+            : contentPath
+              ? (target) => content.handle(req, target, cookies, url)
+              : studentContentPath
+                ? (target) => studentContent.handle(req, target, cookies, url)
+                : academicPath
+                  ? (target) => academic(req, target, cookies, url)
+                  : studentAcademicPath
+                    ? (target) => studentAcademic.handle(req, target, cookies, url)
+                    : classAccessPath
+                      ? (target) => classAccess.handle(req, target, cookies, url)
+                      : req.method === "PUT" && roleMatch
                         ? (target) =>
-                            auditMatch[1] === undefined
-                              ? listAuditLogs(req, target, cookies, url)
-                              : getAuditLog(req, target, cookies, decodeURIComponent(auditMatch[1]))
-                        : (target) =>
-                            routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
+                            updateRolePermissions(
+                              req,
+                              target,
+                              cookies,
+                              decodeURIComponent(roleMatch[1]),
+                            )
+                        : req.method === "GET" && auditMatch
+                          ? (target) =>
+                              auditMatch[1] === undefined
+                                ? listAuditLogs(req, target, cookies, url)
+                                : getAuditLog(
+                                    req,
+                                    target,
+                                    cookies,
+                                    decodeURIComponent(auditMatch[1]),
+                                  )
+                          : (target) =>
+                              routes[`${req.method} ${url.pathname}`]?.(req, target, cookies);
   if (fault && (await applyFault(fault, req, res, route))) return;
   if (
     (req.method === "PUT" && roleMatch) ||
@@ -1555,6 +1608,7 @@ async function handle(req, res) {
     testPath ||
     progressPath ||
     mistakesPath ||
+    studentToolsPath ||
     studentContentPath ||
     studentAcademicPath ||
     classAccessPath

@@ -16,6 +16,7 @@ import bnRoles from "../../../messages/bn/roles.json";
 import bnStudentAcademic from "../../../messages/bn/studentAcademic.json";
 import bnStudentProgress from "../../../messages/bn/studentProgress.json";
 import bnStudentMistakes from "../../../messages/bn/studentMistakes.json";
+import bnStudentTools from "../../../messages/bn/studentTools.json";
 import bnTest from "../../../messages/bn/test.json";
 import enAcademic from "../../../messages/en/academic.json";
 import enAccount from "../../../messages/en/account.json";
@@ -33,6 +34,7 @@ import enRoles from "../../../messages/en/roles.json";
 import enStudentAcademic from "../../../messages/en/studentAcademic.json";
 import enStudentProgress from "../../../messages/en/studentProgress.json";
 import enStudentMistakes from "../../../messages/en/studentMistakes.json";
+import enStudentTools from "../../../messages/en/studentTools.json";
 import enTest from "../../../messages/en/test.json";
 
 /** Shared helpers for the e2e specs that run in both languages. */
@@ -59,6 +61,7 @@ export const catalogs = {
     studentAcademic: bnStudentAcademic,
     studentProgress: bnStudentProgress,
     studentMistakes: bnStudentMistakes,
+    studentTools: bnStudentTools,
     test: bnTest,
   },
   en: {
@@ -78,6 +81,7 @@ export const catalogs = {
     studentAcademic: enStudentAcademic,
     studentProgress: enStudentProgress,
     studentMistakes: enStudentMistakes,
+    studentTools: enStudentTools,
     test: enTest,
   },
 };

@@ -18,7 +18,7 @@
 -- Prerequisites (each is checked; the script refuses, changing nothing, when one is not met):
 --   * PostgreSQL 16 or later; run as a SUPERUSER connected to the target database, after the EF Core migrations
 --     and provision-g1-s4b-roles.sql. The Hangfire installer and the Worker grants may run before or after it.
---   * Ownership model (proposed, M2): the NOLOGIN role lp_schema_owner owns the seven application schemas and every
+--   * Ownership model (proposed, M2): the NOLOGIN role lp_schema_owner owns the eight application schemas and every
 --     table below. lp_api owns nothing. Schema changes are made by a separate one-shot deployment identity
 --     (lp_migrator, SET ROLE lp_schema_owner), never by the API at runtime.
 --
@@ -35,7 +35,7 @@
 -- Every privilege below is one the API's code was shown to use (backend-architecture.md section 8.1.15 names the code
 -- paths). Grants are COLUMN-LEVEL: SELECT for every column a statement reads (including WHERE, RETURNING, ON CONFLICT
 -- and SET expressions, EXCLUDED references included, and every column of an entity EF Core loads whole), INSERT and
--- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly twenty-two tables whose
+-- UPDATE only for the columns the API writes. The only table-level privilege is DELETE, on exactly twenty-four tables whose
 -- rows the API really deletes. No TRUNCATE, REFERENCES, TRIGGER, CREATE, sequence privilege, ownership, grant option
 -- or default privilege anywhere: a new table or column is never reachable by the API until it is granted explicitly.
 --
@@ -53,9 +53,9 @@
 --   * lp_api or lp_schema_owner missing; lp_api with a privileged attribute; any membership involving lp_api;
 --   * any object owned by lp_api: database ownership is checked cluster-wide; schemas, tables and other relations,
 --     functions, types and large objects are checked only in the target database (the one the script runs in);
---   * one of the seven schemas or the granted tables missing, or not owned by lp_schema_owner; a granted column missing;
+--   * one of the eight schemas or the granted tables missing, or not owned by lp_schema_owner; a granted column missing;
 --   * any privilege of lp_api beyond the set below, in any schema including hangfire and public (table-level grants
---     other than the twenty-two DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
+--     other than the twenty-four DELETEs, sequence privileges and grant options included), any default privilege for lp_api;
 --   * any PUBLIC privilege on an application schema (other than schema public's USAGE) or on an application table or
 --     column, CREATE on schema public or on the database for PUBLIC;
 --   * any SECURITY DEFINER function outside pg_catalog and information_schema other than the fourteen approved functions
@@ -407,6 +407,18 @@ LANGUAGE sql IMMUTABLE AS $expected$
             'option_order']),
         ('assessment', 'revision_attempt_questions', 'UPDATE', ARRAY['selected_option_ids', 'is_correct']),
 
+        -- L9a Student tools: bookmarks are added and removed (never changed); notes are added, their text replaced one
+        -- version step at a time (UPDATE of the text, version and time only) and removed. The text is a parameter only.
+        ('student_tools', 'bookmarks', 'SELECT', ARRAY['id', 'student_id', 'target_kind', 'content_item_id', 'quiz_id', 'test_id',
+            'class_id', 'created_at']),
+        ('student_tools', 'bookmarks', 'INSERT', ARRAY['id', 'student_id', 'target_kind', 'content_item_id', 'quiz_id', 'test_id',
+            'class_id', 'created_at']),
+        ('student_tools', 'notes', 'SELECT', ARRAY['id', 'student_id', 'content_item_id', 'class_id', 'body', 'version', 'created_at',
+            'updated_at']),
+        ('student_tools', 'notes', 'INSERT', ARRAY['id', 'student_id', 'content_item_id', 'class_id', 'body', 'version', 'created_at',
+            'updated_at']),
+        ('student_tools', 'notes', 'UPDATE', ARRAY['body', 'version', 'updated_at']),
+
         -- The outbox: the API enqueues account-token emails and cancels superseded ones. It never reads a payload or the
         -- delivery columns (the Worker delivers); SELECT covers only what the cancel statement reads.
         ('notification', 'outbox_messages', 'SELECT', ARRAY['recipient_user_id', 'kind', 'status', 'created_at']),
@@ -422,7 +434,7 @@ LANGUAGE sql IMMUTABLE AS $expanded$
       FROM pg_temp.lp_api_expected_groups() g CROSS JOIN LATERAL unnest(g.columns) AS c(column_name)
 $expanded$;
 
--- The only table-level privileges: DELETE on the twenty-two tables whose rows the API really deletes.
+-- The only table-level privileges: DELETE on the twenty-four tables whose rows the API really deletes.
 CREATE FUNCTION pg_temp.lp_api_expected_tables() RETURNS TABLE (schema_name text, table_name text, privilege text)
 LANGUAGE sql IMMUTABLE AS $tables$
     VALUES
@@ -447,7 +459,9 @@ LANGUAGE sql IMMUTABLE AS $tables$
         ('identity', 'user_class_access', 'DELETE'),      -- a staff class assignment removed
         ('identity', 'role_permissions', 'DELETE'),       -- a permission removed from a role
         ('identity', 'recovery_codes', 'DELETE'),         -- recovery codes regenerated or two-factor disabled
-        ('identity', 'user_tokens', 'DELETE')             -- the two-factor secret removed
+        ('identity', 'user_tokens', 'DELETE'),            -- the two-factor secret removed
+        ('student_tools', 'bookmarks', 'DELETE'),         -- L9a: a Student removes their bookmark
+        ('student_tools', 'notes', 'DELETE')              -- L9a: a Student deletes their note for good
 $tables$;
 
 -- OB-61, L3.1 and L3.2a B2: the only SECURITY DEFINER functions allowed (the same list in the Worker script), and the
@@ -491,7 +505,7 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
     app_schema AS (SELECT * FROM any_schema WHERE nspname <> 'hangfire'),
     expected AS (SELECT * FROM pg_temp.lp_api_expected()),
     expected_table AS (SELECT * FROM pg_temp.lp_api_expected_tables()),
-    granted_schema(name) AS (VALUES ('platform'), ('identity'), ('audit'), ('academic'), ('content'), ('notification'), ('assessment')),
+    granted_schema(name) AS (VALUES ('platform'), ('identity'), ('audit'), ('academic'), ('content'), ('notification'), ('assessment'), ('student_tools')),
     definer AS (SELECT d.signature, pg_catalog.to_regprocedure(d.signature) AS oid FROM pg_temp.lp_api_definer_functions() d),
     executes AS (SELECT e.signature, pg_catalog.to_regprocedure(e.signature) AS oid FROM pg_temp.lp_api_executes() e),
     granted_table AS (SELECT DISTINCT schema_name, table_name FROM expected
@@ -560,7 +574,7 @@ CREATE FUNCTION pg_temp.lp_api_violations(complete boolean) RETURNS SETOF text L
        AND ((x.grantee = (SELECT oid FROM api) AND (x.privilege_type <> 'CONNECT' OR x.is_grantable))
          OR (x.grantee = 0 AND x.privilege_type = 'CREATE'))
     UNION ALL
-    -- Schemas: lp_api USAGE on the seven application schemas only (never hangfire, never public);
+    -- Schemas: lp_api USAGE on the eight application schemas only (never hangfire, never public);
     -- PUBLIC nothing except USAGE on schema public.
     SELECT format('schema %s: lp_api has %s%s', s.nspname, x.privilege_type, CASE WHEN x.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
       FROM any_schema s CROSS JOIN LATERAL pg_catalog.aclexplode(s.nspacl) x
@@ -707,7 +721,7 @@ BEGIN
 END
 $connect$;
 
-GRANT USAGE ON SCHEMA platform, identity, audit, academic, content, notification, assessment TO lp_api;
+GRANT USAGE ON SCHEMA platform, identity, audit, academic, content, notification, assessment, student_tools TO lp_api;
 
 -- OB-61 object tracking: the API's four SECURITY DEFINER functions (no privilege on content.asset_objects itself).
 GRANT EXECUTE ON FUNCTION content.reserve_asset_object(text, interval), content.quarantine_asset_object(text),
